@@ -2,7 +2,7 @@
 
 高数学习相关的 AI 小工具合集。
 
-- 仓库：<https://github.com/yuanyujin10-sketch/gaoshu-ai-study>（私有）
+- 仓库：<https://github.com/yuanyujin10-sketch/gaoshu-ai-study>（公开）
 - 主分支：`main`
 
 ## 协作方式
@@ -29,6 +29,7 @@ git push
 ## 目录
 
 - `教材/` — 高等数学教材与习题解答 PDF
+- `docs/` — 项目文档，其中 [产品规划](docs/产品规划.md) 记录了目前的整体规划
 
 ## 约定
 
