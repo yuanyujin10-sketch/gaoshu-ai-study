@@ -1,0 +1,33 @@
+# 高数 AI 学习包
+
+高数学习相关的 AI 小工具合集。
+
+- 仓库：<https://github.com/yuanyujin10-sketch/gaoshu-ai-study>（私有）
+- 主分支：`main`
+
+## 协作方式
+
+两个人小项目，直接在 `main` 上提交即可；改动大或不确定时可以开分支。
+
+### 第一次拉取
+
+```bash
+git clone https://github.com/yuanyujin10-sketch/gaoshu-ai-study.git
+```
+
+### 日常同步
+
+```bash
+git pull
+git add .
+git commit -m "说明这次改了什么"
+git push
+```
+
+拉取前先 `git pull`，避免两边同时改同一处产生冲突。
+
+## 约定
+
+- 不提交 `.venv/`、`node_modules/`、`dist/`、`build/` 等（见 `.gitignore`）
+- 大文件、模型权重、题库数据不要直接进 Git
+- 提交信息写清楚改了什么

@@ -1,0 +1,49 @@
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+# Node
+node_modules/
+.pnp/
+.pnp.js
+
+# 构建产物
+dist/
+build/
+out/
+*.exe
+
+# 缓存与临时文件
+*.log
+*.tmp
+tmp/
+temp/
+
+# 环境与密钥
+.env
+.env.*
+!.env.example
+
+# 模型/大文件（需要共享请放网盘或 Release）
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+~$*
