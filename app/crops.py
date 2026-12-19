@@ -367,6 +367,7 @@ def build_card_crop(finder: MarkerFinder, card: dict) -> dict:
             "book_pages": book_pages,
             "size": [width, height],
             "coord": card.get("coord"),
+            "coord_long": card.get("coord_long"),
             "heading_path": card.get("heading_path"),
             "md_file": card.get("md_file"),
             "md_line": card.get("md_line"),

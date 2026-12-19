@@ -5,7 +5,7 @@
 - 扫描质量：正文含省略号（… / ...）或检索线索词的题卡一律标记为扫描不成功（incomplete），
   展示时改用单题截图；其余 68 张 `text_ok` 才参与 AI 卡检索
 - 页与坐标：每个题卡用 md 中最近一个“原书第 X 页 · PDF 第 Y 页”页标记反推起始页，
-  用 `##` / `###` 大小标题路径 + 题号生成唯一 `coord`（重复题号加（1）（2）），并记录 `md_line`
+  用 `##` / `###` 大小标题路径 + 题号生成 `coord_long`，并按“章-节-例序号/题序号”生成唯一 `coord`（1-1-例3 / 5-1-第5题 / 5-总习题-第5题；重复题号加（1）（2）），并记录 `md_line`
 - 知识点映射：题卡 → 章节/小节；速成课每个知识点 → 教材小节（自动 BM25 映射）
 """
 from __future__ import annotations
@@ -84,6 +84,26 @@ def _problem_starts(lines: list[str], start: int, end: int) -> list[int]:
 def _coord(prefix: str, path: list[str], suffix: str) -> str:
     parts = [prefix] + [p for p in path if p] + [suffix]
     return " / ".join(parts)
+
+
+def _compact_coord(card: dict) -> str:
+    """题目坐标按“章-节-例序号/题序号”展开：教材 1-1-例3；习题 5-1-第5题；总习题 5-总习题-第5题。"""
+    chap = re.search(r"ch(\d+)", card.get("chapter_id") or "")
+    sec = re.search(r"-s(\d+)", card.get("section_id") or "")
+    if card.get("type") == "textbook_example":
+        m = re.search(r"例\s*(\d+)", card.get("number") or "")
+        if m and chap and sec:
+            return f"{int(chap.group(1))}-{int(sec.group(1))}-例{int(m.group(1))}"
+        return card.get("coord") or ""
+    m = re.match(r"习题\s*(\d+)\s*-\s*(\d+)\s*第\s*(\d+)\s*题", card.get("number") or "")
+    if m:
+        return f"{int(m.group(1))}-{int(m.group(2))}-第{int(m.group(3))}题"
+    m = re.match(r"总习题\s*([一二三四五六七])\s*第\s*(\d+)\s*题", card.get("number") or "")
+    if m:
+        cn = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7}
+        ch = int(chap.group(1)) if chap else cn.get(m.group(1), 0)
+        return f"{ch}-总习题-第{int(m.group(2))}题"
+    return card.get("coord") or ""
 
 
 def _clean_block(lines: list[str]) -> str:
@@ -244,6 +264,14 @@ def build_bank() -> dict:
                     "text_ok": not incomplete,
                 }
             )
+
+    # ---------------- 坐标：按“章-节-例序号/题序号”展开；保留 md 大小标题全路径在 coord_long
+    for c in cards:
+        long_coord = c["coord"]
+        c["coord_long"] = long_coord
+        compact = _compact_coord(c)
+        if compact:
+            c["coord"] = compact
 
     # ---------------- 坐标去重：md 里同一标题下存在重复题号（OCR/原书重号）时按出现顺序加（1）（2）
     coord_counts = Counter(c["coord"] for c in cards)

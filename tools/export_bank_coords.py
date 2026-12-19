@@ -30,8 +30,9 @@ def main() -> None:
     lines: list[str] = []
     lines.append("# 题库坐标映射（md 大小标题 ↔ 题卡 ↔ 截图）")
     lines.append("")
-    lines.append("> 由 `tools/export_bank_coords.py` 生成。坐标 = **md 文件 / 一级标题 / 二级标题 / 题号**；")
-    lines.append("> 每一条题卡在 `data/question_bank.json` 里有唯一 `coord` 和 `md_line`，")
+    lines.append("> 由 `tools/export_bank_coords.py` 生成。坐标 = **章-节-例序号/题序号**：")
+    lines.append("> 教材例题 `1-1-例3`；课后习题 `5-1-第5题`；总习题 `5-总习题-第5题`（同名重复题号加（1）（2））。")
+    lines.append("> 每一条题卡在 `data/question_bank.json` 里有唯一 `coord`、完整标题路径 `coord_long` 和 `md_line`；")
     lines.append("> 文字不完整的题卡对应 `data/question_crops/{题卡id}.png` 单题截图，")
     lines.append("> 截图页位置（原书页 / PDF 页）也记录在 `data/question_crops/{题卡id}.json`。")
     lines.append("")
