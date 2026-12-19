@@ -255,7 +255,7 @@ const state = {
   bankFilter: null,
   currentLecture: null,
   lectureDetail: null,
-  ai: { messages: [], quote: '', context: '', sending: false, mode: 'teacher', saved: {} },
+  ai: { messages: [], quote: '', image: '', context: '', sending: false, mode: 'teacher', saved: {} },
   account: null,
   providers: null,
 };
@@ -755,10 +755,13 @@ function qcardHtml(card) {
   const incomplete = !!card.incomplete;
   let body = '';
   if (incomplete) {
-    body = '<div class="notice" style="margin:8px 0">这一页在资料里是「文字检索稿」，文字不完整；完整题目与解答请看原书页图。</div>' +
-      '<div class="chips"><button class="btn small primary" type="button" data-qpage="' + esc(card.id) + '">查看原书页图</button></div>' +
-      '<div class="qpage-slot" data-qpage-slot="' + esc(card.id) + '"></div>' +
-      '<details class="qcard-sol"><summary>查看文字线索（不完整）</summary><div class="md">' +
+    body = '<div class="qcard-crop" data-qcrop="' + esc(card.id) + '">' +
+        '<div class="muted small qcard-crop-ph"><span class="spinner"></span>正在加载题目截图…</div>' +
+      '</div>' +
+      '<div class="chips" style="margin-top:6px">' +
+        '<button class="btn small ghost" type="button" data-qpage="' + esc(card.id) + '">查看完整原书页</button>' +
+      '</div>' +
+      '<details class="qcard-sol"><summary>查看文字线索（不完整，仅用于搜索）</summary><div class="md">' +
         mdToHtml((card.stem || '') + (card.solution ? '\n\n' + card.solution : '')) + '</div></details>';
   } else {
     body = '<div class="md qcard-stem">' + mdToHtml(card.stem || '') + '</div>' +
@@ -769,13 +772,17 @@ function qcardHtml(card) {
         '<div class="qpage-slot" data-qpage-slot="' + esc(card.id) + '"></div>';
     }
   }
-  const aiBtn = incomplete ? '' : '<button class="btn small primary" type="button" data-qai="' + esc(card.id) + '">AI 讲解</button>';
+  const aiBtn = '<button class="btn small primary" type="button" data-qai="' + esc(card.id) + '"' +
+    (incomplete ? ' title="把题目截图发给 AI 老师讲解"' : '') + '>AI 讲解</button>';
   return '<article class="qcard" data-qcard="' + esc(card.id) + '">' +
     '<div class="qcard-head">' +
       '<span class="tag ' + srcCls + '">' + esc(card.source) + '</span>' +
       '<span class="qcard-no">' + esc(card.number) + '</span>' +
       '<span class="muted small">' + esc(meta) + '</span>' +
-      '<span class="qcard-actions">' + aiBtn + '</span>' +
+      '<span class="qcard-actions">' +
+        '<span class="qcard-drag" draggable="true" data-qdrag="' + esc(card.id) + '" title="拖到右侧 AI 对话框提问">⠿ 拖到 AI</span>' +
+        aiBtn +
+      '</span>' +
     '</div>' + body + '</article>';
 }
 
@@ -792,6 +799,62 @@ function bindQCardActions(root) {
   $$('[data-qpage]', root).forEach((b) => {
     b.onclick = () => toggleQCardPage(b.dataset.qpage, root);
   });
+  $$('[data-qdrag]', root).forEach((d) => {
+    d.addEventListener('dragstart', (ev) => {
+      ev.dataTransfer.effectAllowed = 'copy';
+      ev.dataTransfer.setData('application/x-qcard', d.dataset.qdrag);
+      const cardEl = d.closest('.qcard');
+      let txt = '';
+      if (cardEl) {
+        const stem = cardEl.querySelector('.qcard-stem');
+        txt = (stem ? stem.innerText : '') || cardEl.innerText || '';
+      }
+      ev.dataTransfer.setData('text/plain', txt.slice(0, 2000));
+      const panel = $('#ai-panel');
+      if (panel && panel.classList.contains('hidden')) toggleAIPanel(true);
+    });
+  });
+  $$('[data-qcrop]', root).forEach((el) => observeQCrop(el));
+}
+
+let qCropObserver = null;
+
+function observeQCrop(el) {
+  if (!el || el.dataset.qcropObserved === '1') return;
+  el.dataset.qcropObserved = '1';
+  if (!('IntersectionObserver' in window)) {
+    loadQCrop(el);
+    return;
+  }
+  if (!qCropObserver) {
+    qCropObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          qCropObserver.unobserve(entry.target);
+          loadQCrop(entry.target);
+        }
+      });
+    }, { rootMargin: '200px' });
+  }
+  qCropObserver.observe(el);
+}
+
+async function loadQCrop(el) {
+  if (!el || el.dataset.loading === '1' || el.dataset.loaded === '1') return;
+  el.dataset.loading = '1';
+  const id = el.dataset.qcrop;
+  try {
+    const res = await fetch('/api/bank/crop?card_id=' + encodeURIComponent(id), {
+      headers: { Authorization: 'Bearer ' + state.token },
+    });
+    if (!res.ok) throw new Error('no-crop');
+    const blob = await res.blob();
+    el.innerHTML = '<img class="qpage-img qcrop-img" src="' + URL.createObjectURL(blob) + '" alt="题目截图">';
+    el.dataset.loaded = '1';
+  } catch (e) {
+    el.innerHTML = '<div class="notice" style="margin:0">题目截图生成中或暂不可用；可点下方「查看完整原书页」。</div>';
+    el.dataset.loaded = '1';
+  }
 }
 
 async function toggleQCardPage(cardId, root) {
@@ -817,16 +880,54 @@ async function toggleQCardPage(cardId, root) {
   }
 }
 
-function askAIAboutCard(card) {
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function askAIAboutCard(card) {
+  if (card.incomplete) {
+    await askAIAboutCardImage(card);
+    return;
+  }
   if (state.ai.mode !== 'teacher') setAIMode('teacher');
   const quote = ((card.stem || '') + (card.solution ? '\n\n解答参考：' + card.solution : '')).slice(0, 2800);
   state.ai.quote = quote;
+  state.ai.image = '';
   setAIContext('题库 · ' + (card.section_title || card.chapter_title || '') + ' · ' + card.number);
   toggleAIPanel(true);
   renderAIPanel();
   const inp = $('#ai-input');
   if (inp) inp.value = '请讲解这道题：考点、做题思路、关键步骤和易错点。';
   aiSend();
+}
+
+async function askAIAboutCardImage(card) {
+  try {
+    const res = await fetch('/api/bank/crop?card_id=' + encodeURIComponent(card.id), {
+      headers: { Authorization: 'Bearer ' + state.token },
+    });
+    if (!res.ok) {
+      toast('题目截图暂时生成失败，请稍后再试，或点「查看完整原书页」', 'error');
+      return;
+    }
+    const dataUrl = await blobToDataUrl(await res.blob());
+    if (state.ai.mode !== 'teacher') setAIMode('teacher');
+    state.ai.quote = '';
+    state.ai.image = dataUrl;
+    setAIContext('题库 · ' + (card.section_title || card.chapter_title || '') + ' · ' + card.number);
+    toggleAIPanel(true);
+    renderAIPanel();
+    const inp = $('#ai-input');
+    if (inp) inp.value = '请识别这张题卡截图里的题目，并讲解：考点、做题思路、关键步骤和易错点。';
+    aiSend();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
 }
 
 async function viewBank() {
@@ -1407,7 +1508,7 @@ const AI_SUGGEST = {
   support: ['怎么配置 API Key？', '在哪里上传复习资料？', '怎么生成复习计划？', '拍照搜题用不了怎么办？'],
 };
 const AI_EMPTY = {
-  teacher: '我是你的高数 AI 老师。<br>选中讲义或考点里的任意一段文字，点「引用问 AI」，就能针对它提问；<br>也可以直接在下面输入问题。我会结合当前页面、教材、习题和速成课回答。',
+  teacher: '我是你的高数 AI 老师。<br>选中讲义或考点里的任意一段文字，点「引用问 AI」，就能针对它提问；<br>也可以直接在下面输入问题、上传/拖入图片，或把左边的题卡拖过来。我会结合当前页面、教材、习题和速成课回答。',
   support: '我是高数 AI 学习包的 AI 客服。<br>软件怎么用、功能在哪里、API Key 怎么配，都可以问我；<br>有不满或建议，点右上角「反馈 / 申诉」，我会整理成文档提交给开发者。',
 };
 
@@ -1424,6 +1525,8 @@ function updateAIModeUI() {
   }
   const fb = $('#ai-feedback-btn');
   if (fb) fb.classList.toggle('hidden', mode !== 'support');
+  const tools = document.querySelector('.ai-input-tools');
+  if (tools) tools.classList.toggle('hidden', mode !== 'teacher');
   const inp = $('#ai-input');
   if (inp) {
     inp.placeholder = mode === 'support'
@@ -1440,6 +1543,7 @@ function setAIMode(mode) {
     state.ai.messages = state.ai.saved[mode] || [];
     state.ai.mode = mode;
     state.ai.quote = '';
+    state.ai.image = '';
   }
   updateAIModeUI();
   renderAIPanel();
@@ -1476,6 +1580,7 @@ function renderAIPanel() {
   chat.innerHTML = msgs.length
     ? msgs.map((m) => m.role === 'user'
       ? '<div class="bubble user">' +
+          (m.image ? '<img class="ai-msg-img" src="' + esc(m.image) + '" alt="上传的图片">' : '') +
           (m.quote ? '<div class="quote">「' + esc(m.quote.slice(0, 300)) + (m.quote.length > 300 ? '…' : '') + '」</div>' : '') +
           esc(m.content) + '</div>'
       : '<div class="bubble assistant"><div class="md">' + mdToHtml(m.content) + '</div>' + sourcesHtml(m.sources) + '</div>').join('')
@@ -1496,6 +1601,55 @@ function renderAIPanel() {
       qbox.classList.add('hidden');
       qbox.innerHTML = '';
     }
+  }
+  renderAIImagePreview();
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function attachAIImageFile(file) {
+  if (!file) return;
+  if (!file.type || !file.type.startsWith('image/')) {
+    toast('只能上传图片（PNG/JPG/WebP 等）', 'error');
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast('图片太大了，请压缩到 5MB 以内', 'error');
+    return;
+  }
+  try {
+    state.ai.image = await readFileAsDataUrl(file);
+    if (state.ai.mode !== 'teacher') setAIMode('teacher');
+    toggleAIPanel(true);
+    renderAIPanel();
+    const inp = $('#ai-input');
+    if (inp && !inp.value.trim()) inp.value = '请识别图片里的题目并讲解。';
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+function renderAIImagePreview() {
+  const box = $('#ai-image-preview');
+  if (!box) return;
+  if (state.ai.image) {
+    box.classList.remove('hidden');
+    box.innerHTML =
+      '<div class="ai-image-thumb"><img src="' + state.ai.image + '" alt="待发送的图片">' +
+      '<button class="btn small ghost" id="ai-image-clear" type="button">移除</button></div>' +
+      '<div class="muted small">已附加图片，发送时会一起给 AI 老师</div>';
+    const clear = $('#ai-image-clear');
+    if (clear) clear.onclick = () => { state.ai.image = ''; renderAIPanel(); };
+  } else {
+    box.classList.add('hidden');
+    box.innerHTML = '';
   }
 }
 
@@ -1525,6 +1679,7 @@ function initAIPanel() {
     state.ai.messages = [];
     if (state.ai.saved) state.ai.saved[state.ai.mode] = [];
     state.ai.quote = '';
+    state.ai.image = '';
     $('#ai-input').value = '';
     renderAIPanel();
   };
@@ -1535,9 +1690,75 @@ function initAIPanel() {
     openFeedbackComposer(prefill);
   };
   $('#ai-send').onclick = aiSend;
-  $('#ai-input').onkeydown = (ev) => {
-    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); aiSend(); }
-  };
+  const aiImageBtn = $('#ai-image-btn');
+  const aiImageInput = $('#ai-image-input');
+  if (aiImageBtn && aiImageInput) {
+    aiImageBtn.onclick = () => aiImageInput.click();
+    aiImageInput.onchange = () => {
+      const f = aiImageInput.files && aiImageInput.files[0];
+      if (f) attachAIImageFile(f);
+      aiImageInput.value = '';
+    };
+  }
+  const aiInput = $('#ai-input');
+  if (aiInput) {
+    aiInput.addEventListener('paste', (ev) => {
+      const items = ev.clipboardData && ev.clipboardData.items ? Array.from(ev.clipboardData.items) : [];
+      const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+      if (imgItem) {
+        ev.preventDefault();
+        const f = imgItem.getAsFile();
+        if (f) attachAIImageFile(f);
+      }
+    });
+    aiInput.onkeydown = (ev) => {
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); aiSend(); }
+    };
+  }
+  const panelEl = $('#ai-panel');
+  if (panelEl) {
+    panelEl.addEventListener('dragover', (ev) => {
+      const types = ev.dataTransfer && ev.dataTransfer.types ? Array.from(ev.dataTransfer.types) : [];
+      if (types.includes('Files') || types.includes('application/x-qcard') || types.includes('text/plain')) {
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+        panelEl.classList.add('ai-dragover');
+      }
+    });
+    panelEl.addEventListener('dragleave', (ev) => {
+      if (!ev.relatedTarget || !panelEl.contains(ev.relatedTarget)) panelEl.classList.remove('ai-dragover');
+    });
+    panelEl.addEventListener('drop', async (ev) => {
+      ev.preventDefault();
+      panelEl.classList.remove('ai-dragover');
+      const dt = ev.dataTransfer;
+      if (!dt) return;
+      const files = dt.files ? Array.from(dt.files) : [];
+      const imgFile = files.find((f) => f.type && f.type.startsWith('image/'));
+      if (imgFile) {
+        await attachAIImageFile(imgFile);
+        return;
+      }
+      const cardId = dt.getData('application/x-qcard');
+      if (cardId) {
+        try {
+          const card = await api('/api/bank/cards/' + encodeURIComponent(cardId));
+          askAIAboutCard(card);
+        } catch (e) { toast(e.message, 'error'); }
+        return;
+      }
+      const draggedText = (dt.getData('text/plain') || '').trim();
+      if (draggedText) {
+        if (state.ai.mode !== 'teacher') setAIMode('teacher');
+        state.ai.quote = draggedText.slice(0, 3000);
+        toggleAIPanel(true);
+        renderAIPanel();
+        const qinp = $('#ai-input');
+        if (qinp && !qinp.value.trim()) qinp.value = '请讲解这段内容：考点、思路和易错点。';
+        if (qinp) qinp.focus();
+      }
+    });
+  }
   document.addEventListener('mouseup', () => setTimeout(handleTextSelection, 10));
   document.addEventListener('touchend', () => setTimeout(handleTextSelection, 300));
   document.addEventListener('scroll', () => {
@@ -1567,13 +1788,16 @@ async function aiSend() {
   if (!input) return;
   let q = input.value.trim();
   const quote = state.ai.quote || '';
+  const image = state.ai.image || '';
   if (!q && quote) q = '请讲解这段内容：它属于什么考点，关键思路和易错点是什么？';
+  if (!q && image) q = '请识别图片里的题目并讲解。';
   if (!q) return;
   if (state.ai.sending) return;
   const history = state.ai.messages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
-  state.ai.messages.push({ role: 'user', content: q, quote });
+  state.ai.messages.push({ role: 'user', content: q, quote, image });
   state.ai.messages.push({ role: 'assistant', content: '（思考中…）' });
   state.ai.quote = '';
+  state.ai.image = '';
   input.value = '';
   state.ai.sending = true;
   renderAIPanel();
@@ -1586,6 +1810,7 @@ async function aiSend() {
         page_context: state.ai.context || '',
         history,
         mode: state.ai.mode || 'teacher',
+        image: image || '',
       },
     });
     const last = state.ai.messages[state.ai.messages.length - 1];

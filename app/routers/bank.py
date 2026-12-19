@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
-from .. import bank
+from .. import bank, crops
 from ..deps import current_user
 
 router = APIRouter(prefix="/api/bank", tags=["bank"])
@@ -56,3 +56,15 @@ def page_image(card_id: str, user: dict = Depends(current_user)):
     if not data:
         raise HTTPException(404, detail={"code": "no_page", "message": "原书页图不可用"})
     return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/crop")
+def crop_image(card_id: str, user: dict = Depends(current_user)):
+    """单题裁剪图（只针对文字不完整的题卡）；不存在时按需生成一次。"""
+    card = bank.card_detail(card_id)
+    if not card or not card.get("incomplete"):
+        raise HTTPException(404, detail={"code": "no_crop", "message": "这张题卡没有单题截图"})
+    if not crops.has_crop(card_id) and not crops.ensure_crop(card):
+        raise HTTPException(404, detail={"code": "no_crop", "message": "题目截图暂时生成失败"})
+    path = crops.crop_url_path(card_id)
+    return FileResponse(str(path), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})

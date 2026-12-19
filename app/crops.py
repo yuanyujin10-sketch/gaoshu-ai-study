@@ -1,0 +1,367 @@
+"""题卡题目截图：从教材/习题全解的扫描 PDF 页里按题号自动定位并裁出单题图片。
+
+三份 md 是「图文检索版」，约一半题卡只有文字线索；完整内容在 `教材/` 的 PDF 扫描页里。
+本模块用本地模板匹配 + 轻量文字识别找题号：
+
+- 课后习题：题号左侧有一个小图标，用图标模板匹配定位，再识别图标右侧那一行拿到题号；
+- 教材例题：加粗的「例」字做模板匹配（限制在页面左侧一带），再识别右侧文字拿到「例 N」。
+
+找到题目起点后，裁到本页下一个题号（跨页时继续到下一页的第一个题号前）为止，并把
+多页片段纵向拼成一张图，缓存到 `data/question_crops/{card_id}.png`。
+"""
+from __future__ import annotations
+
+import re
+import threading
+from pathlib import Path
+
+import numpy as np
+
+from . import bank, config
+
+CROP_DIR = config.DATA_DIR / "question_crops"
+ASSETS_DIR = Path(__file__).with_name("bank_assets")
+
+SCAN_SCALE = 1.4
+OUT_SCALE = 2.0
+ASSET_FILES = {"exercise": "ex_icon.png", "textbook_example": "tex_li.png"}
+# 模板匹配的 x 范围（相对页宽）与分数阈值
+X_RANGE = {"exercise": (0.0, 0.18), "textbook_example": (0.12, 0.20)}
+SCORE_THRESHOLD = {"exercise": 0.60, "textbook_example": 0.78}
+
+
+def _parse_marker_number(kind: str, text: str) -> int | None:
+    clean = re.sub(r"\s+", "", text or "")
+    if kind == "textbook_example":
+        m = re.match(r"^[^例]{0,4}例(\d+)", clean)
+        return int(m.group(1)) if m else None
+    m = re.match(r"^[^\d]{0,4}(\d+)[.．、]", clean)
+    return int(m.group(1)) if m else None
+
+
+def target_number(card: dict) -> int | None:
+    if card.get("type") == "textbook_example":
+        m = re.search(r"例\s*(\d+)", card.get("number") or "")
+    else:
+        m = re.search(r"第\s*(\d+)\s*题", card.get("number") or "")
+    return int(m.group(1)) if m else None
+
+
+class MarkerFinder:
+    """在扫描页里找题号（模板匹配 + 只识别候选行，整页不用 OCR）。"""
+
+    def __init__(self) -> None:
+        import cv2
+        from rapidocr_onnxruntime import RapidOCR
+
+        self.cv2 = cv2
+        self.ocr = RapidOCR()
+        self.templates: dict[str, np.ndarray] = {}
+        from PIL import Image
+
+        for kind, name in ASSET_FILES.items():
+            path = ASSETS_DIR / name
+            try:
+                img = np.array(Image.open(path).convert("RGB"))
+            except OSError as e:
+                raise RuntimeError(f"缺少模板图片：{path}（{e}）") from e
+            self.templates[kind] = img
+        self.cache: dict[tuple[str, int], list[dict]] = {}
+        self._page_counts: dict[str, int] = {}
+
+    def page_count(self, kind: str) -> int:
+        if kind not in self._page_counts:
+            try:
+                import pypdfium2 as pdfium
+
+                pdf = bank._find_pdf(kind)
+                if pdf:
+                    doc = pdfium.PdfDocument(str(pdf))
+                    self._page_counts[kind] = len(doc)
+                    doc.close()
+                else:
+                    self._page_counts[kind] = 0
+            except Exception:  # noqa: BLE001
+                self._page_counts[kind] = 0
+        return self._page_counts[kind]
+
+    def render(self, kind: str, page_no: int, scale: float) -> np.ndarray | None:
+        try:
+            import pypdfium2 as pdfium
+
+            pdf = bank._find_pdf(kind)
+            if not pdf:
+                return None
+            doc = pdfium.PdfDocument(str(pdf))
+            try:
+                if page_no < 1 or page_no > len(doc):
+                    return None
+                return np.array(doc[page_no - 1].render(scale=scale).to_pil().convert("RGB"))
+            finally:
+                doc.close()
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _recognize_marker(self, img: np.ndarray, kind: str, x: int, y: int) -> str:
+        """识别标记行的文字；宽行识别失败时改用更紧的裁剪并放大（数字“9”常被读丢）。"""
+        h, w = img.shape[:2]
+        last_text = ""
+        variants = [(-6, 36, 330, 1), (-6, 32, 100, 2), (-4, 30, 60, 3)]
+        for dy0, dy1, width, upscale in variants:
+            crop = img[max(0, y + dy0) : min(h, y + dy1), max(0, x - 10) : min(w, x + width)]
+            if crop.size == 0:
+                continue
+            if upscale > 1:
+                from PIL import Image
+
+                crop = np.array(
+                    Image.fromarray(crop).resize(
+                        (crop.shape[1] * upscale, crop.shape[0] * upscale), Image.LANCZOS
+                    )
+                )
+            text = ""
+            try:
+                rec, _ = self.ocr.text_recognizer([crop])
+                if rec:
+                    first = rec[0]
+                    text = str(first[0]) if isinstance(first, (list, tuple)) and first else str(first)
+            except Exception:  # noqa: BLE001
+                text = ""
+            text = (text or "").strip()
+            if text:
+                last_text = text
+            if _parse_marker_number(kind, text) is not None:
+                return text
+        return last_text
+
+    def markers(self, kind: str, page_no: int) -> list[dict]:
+        key = (kind, page_no)
+        if key in self.cache:
+            return self.cache[key]
+        img = self.render(kind, page_no, SCAN_SCALE)
+        if img is None:
+            self.cache[key] = []
+            return []
+        cv2 = self.cv2
+        h, w = img.shape[:2]
+        gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        tpl = self.templates[kind]
+        tgray = cv2.cvtColor(tpl, cv2.COLOR_RGB2GRAY)
+        res = cv2.matchTemplate(gray, tgray, cv2.TM_CCOEFF_NORMED)
+        thr = SCORE_THRESHOLD[kind]
+        ys, xs = np.where(res >= thr)
+        cands = sorted(
+            ((float(res[y, x]), int(x), int(y)) for y, x in zip(ys, xs)), reverse=True
+        )
+        xmin, xmax = X_RANGE[kind]
+        groups: list[dict] = []
+        for score, x, y in cands:
+            if not (xmin * w <= x <= xmax * w):
+                continue
+            grp = next(
+                (g for g in groups if abs(x - g["x"]) <= 24 and abs(y - g["y"]) <= 20), None
+            )
+            if grp is None:
+                grp = {"x": x, "y": y, "cands": []}
+                groups.append(grp)
+            if len(grp["cands"]) < 5:
+                grp["cands"].append((score, x, y))
+            if len(groups) >= 25:
+                break
+        markers: list[dict] = []
+        for grp in sorted(groups, key=lambda g: (g["y"], g["x"])):
+            grp["cands"].sort(reverse=True)
+            for _score, x, y in grp["cands"]:
+                text = self._recognize_marker(img, kind, x, y)
+                num = _parse_marker_number(kind, text)
+                if num is not None:
+                    markers.append({"x": grp["x"], "y": grp["y"], "number": num, "text": text[:60]})
+                    break
+        markers.sort(key=lambda m: m["y"])
+        self.cache[key] = markers
+        return markers
+
+    def find_start(self, card: dict) -> tuple[int, dict] | None:
+        """题目起点：优先看链接页的前一页（md 的页链接常指向题目后半段），再往前后找。"""
+        p = int(card.get("pdf_page") or 0)
+        kind = card.get("type")
+        target = target_number(card)
+        if not p or target is None or kind not in ASSET_FILES:
+            return None
+        n = self.page_count(kind)
+        order: list[int] = []
+        for delta in (-1, -2, 0, -3, -4, 1):
+            q = p + delta
+            if 1 <= q <= n and q not in order:
+                order.append(q)
+        for q in order:
+            for m in self.markers(kind, q):
+                if m["number"] == target:
+                    return q, m
+        return None
+
+
+def _dark_rows(gray: np.ndarray, min_pixels: int = 3) -> np.ndarray:
+    return (gray < 180).sum(axis=1) >= min_pixels
+
+
+def _segments(finder: MarkerFinder, card: dict, start_page: int, start_marker: dict) -> list[dict]:
+    """返回从题目起点到下一个题号（或链接页末）之间的页片段。"""
+    kind = card["type"]
+    p = int(card.get("pdf_page") or start_page)
+    n = finder.page_count(kind)
+    # 题目的 md 页链接有时指向题目结尾/中段，甚至早于题目开始页；多留一页，避免解答在下一页时被截断
+    last_page = min(n, max(p, start_page) + 1)
+    segs: list[dict] = []
+    for q in range(start_page, last_page + 1):
+        marks = finder.markers(kind, q)
+        if q == start_page:
+            y0 = start_marker["y"] - 6
+            below = [m for m in marks if m["y"] > start_marker["y"] + 8]
+            if below:
+                y1 = below[0]["y"] - 6
+                end_here = True
+            else:
+                y1 = None
+                end_here = q == last_page
+        else:
+            y0 = None
+            if marks:
+                y1 = marks[0]["y"] - 6
+                end_here = True
+            else:
+                y1 = None
+                end_here = q == last_page
+        segs.append({"page": q, "y0": y0, "y1": y1, "end_here": end_here})
+        if end_here:
+            break
+    return segs
+
+
+def _trim_x(seg: np.ndarray) -> np.ndarray:
+    gray = seg.mean(axis=2)
+    cols = (gray < 200).sum(axis=0) >= 2
+    if not cols.any():
+        return seg
+    idx = np.where(cols)[0]
+    x0 = max(0, int(idx[0]) - 10)
+    x1 = min(seg.shape[1], int(idx[-1]) + 11)
+    return seg[:, x0:x1]
+
+
+def _render_segment(finder: MarkerFinder, kind: str, page_no: int, y0_scan, y1_scan) -> np.ndarray | None:
+    scan = finder.render(kind, page_no, SCAN_SCALE)
+    out = finder.render(kind, page_no, OUT_SCALE)
+    if scan is None or out is None:
+        return None
+    hs, ws = scan.shape[:2]
+    ho, wo = out.shape[:2]
+    gray = scan.mean(axis=2)
+    rows = _dark_rows(gray)
+    if y0_scan is None:
+        # 续页：跳过页眉（章节标题 + 横线），从第一行有内容的地方开始
+        start = max(0, int(hs * 0.085))
+        candidates = np.where(rows[start:])[0]
+        y0_scan = start + int(candidates[0]) - 6 if len(candidates) else start
+    if y1_scan is None:
+        # 到本页末尾：教材页底部有页码页脚，要裁掉；习题全解的页脚在页眉，底部基本是正文
+        bottom_cut = 0.07 if kind == "textbook_example" else 0.015
+        y1_scan = hs - int(hs * bottom_cut)
+    y0_scan = max(0, int(y0_scan))
+    y1_scan = min(hs, int(y1_scan))
+    if y1_scan <= y0_scan + 12:
+        return None
+    sy = ho / hs
+    y0o = max(0, int(y0_scan * sy))
+    y1o = min(ho, int(y1_scan * sy))
+    if y1o <= y0o + 8:
+        return None
+    seg = out[y0o:y1o, :, :]
+    return _trim_x(seg)
+
+
+def build_card_crop(finder: MarkerFinder, card: dict) -> dict:
+    """为一张题卡生成裁剪图；成功返回 {ok: True, ...}。"""
+    found = finder.find_start(card)
+    if not found:
+        return {"id": card["id"], "ok": False, "reason": "未定位到题号"}
+    start_page, start_marker = found
+    segs = _segments(finder, card, start_page, start_marker)
+    parts: list[np.ndarray] = []
+    for s in segs:
+        if s["page"] == start_page:
+            y0, y1 = s["y0"], s["y1"]
+        else:
+            y0, y1 = None, s["y1"]
+        seg = _render_segment(finder, card["type"], s["page"], y0, y1)
+        if seg is not None:
+            parts.append(seg)
+    if not parts:
+        return {"id": card["id"], "ok": False, "reason": "裁剪为空"}
+    width = max(p.shape[1] for p in parts)
+    gap = 16
+    height = sum(p.shape[0] for p in parts) + gap * (len(parts) - 1)
+    canvas = np.full((height, width, 3), 255, dtype=np.uint8)
+    y = 0
+    for p in parts:
+        canvas[y : y + p.shape[0], : p.shape[1]] = p
+        y += p.shape[0] + gap
+    CROP_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = CROP_DIR / f"{card['id']}.png"
+    try:
+        from PIL import Image
+
+        Image.fromarray(canvas).save(out_path, format="PNG", optimize=True)
+    except Exception as e:  # noqa: BLE001
+        return {"id": card["id"], "ok": False, "reason": f"保存失败：{e}"}
+    return {
+        "id": card["id"],
+        "ok": True,
+        "pages": [s["page"] for s in segs],
+        "size": [width, height],
+    }
+
+
+def crop_url_path(card_id: str) -> Path:
+    return CROP_DIR / f"{card_id}.png"
+
+
+def has_crop(card_id: str) -> bool:
+    p = crop_url_path(card_id)
+    return p.exists() and p.stat().st_size > 1000
+
+
+_finder: MarkerFinder | None = None
+_finder_lock = threading.Lock()
+_build_lock = threading.Lock()
+
+
+def get_finder() -> MarkerFinder:
+    global _finder
+    if _finder is None:
+        with _finder_lock:
+            if _finder is None:
+                _finder = MarkerFinder()
+    return _finder
+
+
+def ensure_crop(card: dict) -> bool:
+    """按需生成单张题卡截图（供接口兜底）；已存在则直接返回。"""
+    if not card or not card.get("incomplete") or not card.get("pdf_page"):
+        return False
+    if has_crop(card["id"]):
+        return True
+    with _build_lock:
+        if has_crop(card["id"]):
+            return True
+        result = build_card_crop(get_finder(), card)
+        return bool(result.get("ok"))
+
+
+def card_ids_for_batch() -> list[str]:
+    data = bank.load_bank()
+    return [
+        c["id"]
+        for c in data["cards"]
+        if c.get("incomplete") and c.get("pdf_page") and c["type"] in ASSET_FILES
+    ]

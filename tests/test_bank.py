@@ -54,6 +54,17 @@ def test_bank_stats_cards_search_topic(client):
     assert client.get("/api/bank/stats").status_code == 401
 
 
+def test_bank_single_question_crop(client):
+    token, _ = _register(client, "bankcrop1")
+    r = client.get("/api/bank/crop", headers=_auth(token), params={"card_id": "tb-0012"})
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("image/png")
+    assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    # 教材例题 tb-0001 是文字完整题卡，没有单题截图
+    r = client.get("/api/bank/crop", headers=_auth(token), params={"card_id": "tb-0001"})
+    assert r.status_code == 404
+
+
 def test_bank_page_image_and_ai_context(client, monkeypatch):
     token, _ = _register(client, "bankuser2")
     r = client.put(

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -28,6 +29,7 @@ class AskIn(BaseModel):
     page_context: str = ""
     history: list[dict] = []
     mode: str = "teacher"  # teacher=AI 老师（数学）；support=AI 客服（软件帮助）
+    image: str = ""  # 用户上传/拖入的图片（data URL，仅 AI 老师模式使用）
 
 
 class SolveTextIn(BaseModel):
@@ -67,6 +69,16 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
         q = q[:4000]
     selected = (payload.selected_text or "").strip()[:4000]
     page_context = (payload.page_context or "").strip()[:300]
+    image = (payload.image or "").strip()
+    if image:
+        if len(image) > 8_000_000:
+            raise HTTPException(
+                400, detail={"code": "image_too_large", "message": "图片太大了，请压缩到 5MB 以内"}
+            )
+        if not re.match(r"^data:image/(png|jpeg|jpg|webp|gif);base64,", image, re.I):
+            raise HTTPException(
+                400, detail={"code": "bad_image", "message": "图片格式不支持（请用 PNG/JPG/WebP/GIF）"}
+            )
     history = []
     for m in (payload.history or [])[-8:]:
         if not isinstance(m, dict):
@@ -87,7 +99,12 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
             },
         )
     return ai.ask_builtin(
-        _cfg(user), q, selected_text=selected, page_context=page_context, history=history
+        _cfg(user),
+        q,
+        selected_text=selected,
+        page_context=page_context,
+        history=history,
+        image=image,
     )
 
 

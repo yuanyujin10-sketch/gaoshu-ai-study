@@ -103,9 +103,15 @@
   </div>
   <div id="ai-chat" class="ai-chat"></div>
   <div id="ai-quote" class="ai-quote hidden"></div>
+  <div id="ai-image-preview" class="ai-image-preview hidden"></div>
   <div class="ai-input-row">
     <textarea id="ai-input" placeholder="选中正文后点「引用问 AI」，或直接输入问题…（Ctrl+Enter 发送）"></textarea>
     <button id="ai-send" class="btn primary" type="button">发送</button>
+  </div>
+  <div class="ai-input-tools">
+    <button id="ai-image-btn" class="btn small ghost" type="button" title="上传题目图片或截图">📎 图片 / 截图</button>
+    <input id="ai-image-input" type="file" accept="image/*" hidden>
+    <span class="muted small">可直接拖入左侧题卡/图片，或 Ctrl+V 粘贴截图</span>
   </div>
   <div class="ai-suggest chips" id="ai-suggest"></div>
 </aside>

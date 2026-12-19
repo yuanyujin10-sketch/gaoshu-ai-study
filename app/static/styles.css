@@ -268,6 +268,15 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 .ai-quote .quote-text { max-height: 80px; overflow: hidden; white-space: pre-wrap; }
 .ai-input-row { display: flex; gap: 8px; padding: 0 14px 8px; align-items: flex-end; }
 .ai-input-row textarea { min-height: 44px; max-height: 120px; }
+.ai-input-tools { display: flex; align-items: center; gap: 8px; padding: 0 14px 8px; flex-wrap: wrap; }
+.ai-image-preview { margin: 0 14px 8px; padding: 8px; border: 1px dashed #b9c6f5; border-radius: 10px; background: #f4f7ff; font-size: 12.5px; color: #3d4763; }
+.ai-image-preview .ai-image-thumb { display: flex; align-items: flex-start; gap: 8px; }
+.ai-image-preview img { max-width: 100%; max-height: 140px; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.ai-msg-img { max-width: 100%; max-height: 200px; border-radius: 8px; display: block; margin-bottom: 6px; background: #fff; }
+.ai-panel.ai-dragover { outline: 3px dashed var(--primary); outline-offset: -6px; }
+.qcard-drag { cursor: grab; user-select: none; font-size: 12px; padding: 2px 7px; border: 1px dashed #c7d2fe; border-radius: 999px; color: #5a6690; white-space: nowrap; margin-left: auto; }
+.qcard-drag:active { cursor: grabbing; }
+.qcard-actions .qcard-drag { margin-left: 0; }
 .ai-suggest { padding: 0 14px 12px; }
 .ai-select-btn { position: fixed; z-index: 80; border: none; border-radius: 999px; padding: 6px 12px; font-size: 12.5px; background: #1f2937; color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.25); font-family: inherit; }
 .math-src { cursor: pointer; border-radius: 4px; transition: background .15s; }
@@ -288,6 +297,10 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 .qcard-note { margin-top: 6px; }
 .qcard .qpage-slot { margin-top: 8px; }
 .qpage-img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.qcard-crop { margin: 8px 0; }
+.qcard-crop-ph { padding: 8px 0; }
+.qcrop-img { margin-top: 0; }
+.qcard-crop .notice { border-radius: 8px; }
 .point-bank-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 18px 0 8px; }
 .point-bank-head h4 { margin: 0; font-size: 15px; }
 .topic-qcards { margin: 8px 0 4px; }

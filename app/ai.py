@@ -94,9 +94,11 @@ def ask_builtin(
     selected_text: str = "",
     page_context: str = "",
     history: list[dict] | None = None,
+    image: str = "",
 ) -> dict:
     selected_text = (selected_text or "").strip()[:4000]
     page_context = (page_context or "").strip()[:300]
+    image = (image or "").strip()
     query = "\n".join(x for x in (page_context, selected_text, question) if x)
     hits = kb.retrieve(query, 8)
     qcards = bank.search(query, 4)
@@ -104,6 +106,14 @@ def ask_builtin(
     if not cfg:
         return {
             "answer": _fallback_answer(hits, "尚未配置 API Key"),
+            "sources": sources,
+            "ai_used": False,
+        }
+    vision_model = (cfg.get("vision_model") or "").strip()
+    if image and not vision_model:
+        return {
+            "answer": "当前 API 配置没有填写「视觉模型」，AI 老师暂时看不了图片。"
+            "请到左侧「我的 API Key」填写支持识图的模型（DeepSeek 默认 deepseek-flash 即可）。",
             "sources": sources,
             "ai_used": False,
         }
@@ -122,15 +132,32 @@ def ask_builtin(
     parts.append(f"【检索到的参考资料】\n{_context(hits)}")
     if qcards:
         parts.append(f"【题库中的相关题卡（教材例题/课后习题，含原书解答；可引用）】\n{_question_context(qcards)}")
+    if image:
+        parts.append(
+            "【用户上传了图片（可能是题目、公式或截图）。请先看懂图片里的内容；"
+            "如果是题目，请先识别题目，再结合用户的问题给出考点、思路和解答。】"
+        )
     parts.append(
         "请针对用户的问题作答：先明确回答用户问的那一点，再给考点定位、关键步骤/公式与必要的延伸；"
         "紧扣选中内容或问题，不要输出空话、套话和泛泛的学习建议；引用资料时标注来源。"
         "如果题库里有相关例题/习题，可以点明题号并说明它和当前问题的联系。\n\n"
         f"用户的问题：{question}"
     )
-    messages.append({"role": "user", "content": "\n\n".join(parts)})
+    prompt_text = "\n\n".join(parts)
+    if image:
+        messages.append(
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt_text},
+                    {"type": "image_url", "image_url": {"url": image}},
+                ],
+            }
+        )
+    else:
+        messages.append({"role": "user", "content": prompt_text})
     try:
-        answer = llm.call_chat(cfg, messages, temperature=0.2)
+        answer = llm.call_chat(cfg, messages, temperature=0.2, model=vision_model if image else None)
         return {"answer": answer, "sources": sources, "ai_used": True}
     except llm.LLMError as e:
         return {"answer": _fallback_answer(hits, e.message), "sources": sources, "ai_used": False}
