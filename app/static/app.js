@@ -774,6 +774,11 @@ function qcardHtml(card) {
   }
   const aiBtn = '<button class="btn small primary" type="button" data-qai="' + esc(card.id) + '"' +
     (incomplete ? ' title="把题目截图发给 AI 老师讲解"' : '') + '>AI 讲解</button>';
+  let pageText = '';
+  if (card.book_page) pageText = ' · 原书第 ' + esc(card.book_page) + ' 页';
+  if (card.pdf_page) pageText += '（PDF 第 ' + esc(card.pdf_page) + ' 页）';
+  const locLine = '<div class="qcard-loc muted small" title="md 大小标题坐标">📍 ' +
+    esc(card.coord || meta) + '<span class="qcard-pages">' + pageText + '</span></div>';
   return '<article class="qcard" data-qcard="' + esc(card.id) + '">' +
     '<div class="qcard-head">' +
       '<span class="tag ' + srcCls + '">' + esc(card.source) + '</span>' +
@@ -783,7 +788,7 @@ function qcardHtml(card) {
         '<span class="qcard-drag" draggable="true" data-qdrag="' + esc(card.id) + '" title="拖到右侧 AI 对话框提问">⠿ 拖到 AI</span>' +
         aiBtn +
       '</span>' +
-    '</div>' + body + '</article>';
+    '</div>' + locLine + body + '</article>';
 }
 
 function bindQCardActions(root) {
@@ -848,9 +853,25 @@ async function loadQCrop(el) {
       headers: { Authorization: 'Bearer ' + state.token },
     });
     if (!res.ok) throw new Error('no-crop');
+    const pagesHdr = res.headers.get('X-Crop-Pages') || '';
+    const bookHdr = res.headers.get('X-Crop-Book-Pages') || '';
     const blob = await res.blob();
     el.innerHTML = '<img class="qpage-img qcrop-img" src="' + URL.createObjectURL(blob) + '" alt="题目截图">';
     el.dataset.loaded = '1';
+    if (pagesHdr) {
+      const cardEl = el.closest('.qcard');
+      const pspan = cardEl ? cardEl.querySelector('.qcard-pages') : null;
+      if (pspan) {
+        const fmt = (s) => {
+          const arr = String(s).split(',').map((x) => x.trim()).filter(Boolean);
+          if (!arr.length) return '';
+          return arr.length === 1 ? arr[0] : arr[0] + '–' + arr[arr.length - 1];
+        };
+        const pdfText = fmt(pagesHdr);
+        const bookText = bookHdr ? fmt(bookHdr) : '';
+        pspan.textContent = (bookText ? ' · 原书第 ' + bookText + ' 页' : '') + '（PDF 第 ' + pdfText + ' 页）';
+      }
+    }
   } catch (e) {
     el.innerHTML = '<div class="notice" style="margin:0">题目截图生成中或暂不可用；可点下方「查看完整原书页」。</div>';
     el.dataset.loaded = '1';

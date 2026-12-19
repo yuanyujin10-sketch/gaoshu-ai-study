@@ -2,6 +2,10 @@
 
 - 教材例题：教材 md 里 `**例 N**` 开头；原书讲解大多和题目写在同一段，合并展示
 - 课后习题：习题全解 md 里 `**N.**` 开头，带 `**解**`/`**证**` 等解答标记的拆成题干+解答
+- 扫描质量：正文含省略号（… / ...）或检索线索词的题卡一律标记为扫描不成功（incomplete），
+  展示时改用单题截图；其余 68 张 `text_ok` 才参与 AI 卡检索
+- 页与坐标：每个题卡用 md 中最近一个“原书第 X 页 · PDF 第 Y 页”页标记反推起始页，
+  用 `##` / `###` 大小标题路径 + 题号生成唯一 `coord`（重复题号加（1）（2）），并记录 `md_line`
 - 知识点映射：题卡 → 章节/小节；速成课每个知识点 → 教材小节（自动 BM25 映射）
 """
 from __future__ import annotations
@@ -9,7 +13,7 @@ from __future__ import annotations
 import io
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import config, kb
@@ -20,7 +24,8 @@ EXAMPLE_RE = re.compile(r"^\*\*例\s*(\d+)\*\*[\s　]*(.*)$")
 SOLUTION_RE = re.compile(r"^\*\*(解|证|证明|解答|答案|答|分析|注|评注)\*\*")
 HEADING_RE = re.compile(r"^#{2,5}\s+")
 PAGE_RE = re.compile(r"PDF\s*第\s*(\d+)\s*页")
-INCOMPLETE_MARKERS = ("文字检索稿", "原页图")
+PAGE_LINK_RE = re.compile(r"原书第\s*(\d+)\s*页\s*·\s*PDF\s*第\s*(\d+)\s*页")
+TEXT_BAD_MARKERS = ("文字检索稿", "原页图", "小题线索", "符号线索", "题号线索", "检索稿")
 
 
 def _page_number(lines: list[str]) -> int | None:
@@ -31,8 +36,54 @@ def _page_number(lines: list[str]) -> int | None:
     return None
 
 
-def _incomplete(raw_text: str) -> bool:
-    return any(marker in raw_text for marker in INCOMPLETE_MARKERS)
+def _scan_failed(raw_text: str) -> bool:
+    """扫描不成功：只要正文里有省略号（… / ...）或检索线索词，就按不完整处理。
+
+    用户定的规则是“有省略号的一律视为扫描不成功，改成截图”；线索词卡片同样没有完整文字，一并算上。
+    """
+    if "…" in raw_text or "..." in raw_text:
+        return True
+    return any(marker in raw_text for marker in TEXT_BAD_MARKERS)
+
+
+def _line_context(lines: list[str]) -> tuple[list[int | None], list[int | None], list[list[str]]]:
+    """逐行维护 md 的上下文：最近的原书页 / PDF 页，最近的一二级标题（大小标题）。
+
+    页链接（`原书第 X 页 · PDF 第 Y 页`）是页面级标记；题目起始行前面最近的页链接才是题目起始页。
+    标题路径用 `##` / `###` 两级，正好对应 md 素材里的“大小标题”，作为题卡坐标。
+    """
+    n = len(lines)
+    pages: list[int | None] = [None] * n
+    books: list[int | None] = [None] * n
+    paths: list[list[str]] = [[] for _ in range(n)]
+    pdf = book = None
+    h2 = h3 = None
+    heading_re = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
+    for i, line in enumerate(lines):
+        m = PAGE_LINK_RE.search(line)
+        if m:
+            book = int(m.group(1))
+            pdf = int(m.group(2))
+        hm = heading_re.match(line)
+        if hm:
+            if hm.group(1) == "##":
+                h2 = hm.group(2).strip()
+                h3 = None
+            else:
+                h3 = hm.group(2).strip()
+        pages[i] = pdf
+        books[i] = book
+        paths[i] = [x for x in (h2, h3) if x]
+    return pages, books, paths
+
+
+def _problem_starts(lines: list[str], start: int, end: int) -> list[int]:
+    return [i for i in range(start - 1, end) if kb.PROBLEM_RE.match(lines[i])]
+
+
+def _coord(prefix: str, path: list[str], suffix: str) -> str:
+    parts = [prefix] + [p for p in path if p] + [suffix]
+    return " / ".join(parts)
 
 
 def _clean_block(lines: list[str]) -> str:
@@ -78,6 +129,8 @@ def build_bank() -> dict:
     ch_titles, sec_info = _textbook_titles()
     tb_lines = kb._read_lines(kb.TEXTBOOK_FILE)
     ex_lines = kb._read_lines(kb.EXERCISE_FILE)
+    tb_pages, tb_books, tb_paths = _line_context(tb_lines)
+    ex_pages, ex_books, ex_paths = _line_context(ex_lines)
 
     cards: list[dict] = []
 
@@ -103,10 +156,15 @@ def build_bank() -> dict:
                     j += 1
                 block = list(tb_lines[i:j])
                 raw_block = "\n".join(block)
-                page = _page_number(block)
+                page = tb_pages[i] or _page_number(block)
+                book_page = tb_books[i]
+                path = tb_paths[i] or [ch["title"], sec["title"]]
+                coord = _coord("教材", path, f"例 {m.group(1)}")
+                md_line = i + 1
                 # 去掉 **例 N** 前缀，避免题干重复显示题号
                 block[0] = EXAMPLE_RE.sub(lambda mm: mm.group(2), block[0], count=1)
                 stem, sol, combined = _split_solution(block)
+                incomplete = _scan_failed(raw_block)
                 tb_seq += 1
                 cards.append(
                     {
@@ -122,7 +180,13 @@ def build_bank() -> dict:
                         "solution": sol,
                         "combined": combined,
                         "pdf_page": page,
-                        "incomplete": _incomplete(raw_block),
+                        "book_page": book_page,
+                        "heading_path": path,
+                        "md_file": kb.TEXTBOOK_FILE,
+                        "md_line": md_line,
+                        "coord": coord,
+                        "incomplete": incomplete,
+                        "text_ok": not incomplete,
                     }
                 )
                 i = j
@@ -132,14 +196,21 @@ def build_bank() -> dict:
     ex_seq = 0
     for s in ex_sets:
         blocks = kb._problem_blocks(ex_lines, s["line_start"], s["line_end"])
+        starts = _problem_starts(ex_lines, s["line_start"], s["line_end"])
         ch_id = s.get("chapter_id")
         sec_id = s.get("section_id")
         info = sec_info.get(sec_id) if sec_id else None
         chapter_title = info["chapter_title"] if info else ch_titles.get(ch_id, "")
         section_title = info["section_title"] if info else ""
-        for label, md in blocks:
+        for k, (label, md) in enumerate(blocks):
             lines = md.splitlines()
-            page = _page_number(lines)
+            start_idx = starts[k] if k < len(starts) else None
+            page = (ex_pages[start_idx] if start_idx is not None else None) or _page_number(lines)
+            book_page = ex_books[start_idx] if start_idx is not None else None
+            path = ex_paths[start_idx] if start_idx is not None else []
+            if not path:
+                path = [chapter_title, s["label"]]
+            md_line = (start_idx + 1) if start_idx is not None else None
             raw_block = md
             # 去掉题号前缀 **N.**，题号单独存
             if lines:
@@ -149,6 +220,7 @@ def build_bank() -> dict:
                 continue
             ex_seq += 1
             set_label = s["label"]
+            incomplete = _scan_failed(raw_block)
             cards.append(
                 {
                     "id": f"ex-{ex_seq:04d}",
@@ -163,9 +235,25 @@ def build_bank() -> dict:
                     "solution": sol,
                     "combined": combined,
                     "pdf_page": page,
-                    "incomplete": _incomplete(raw_block),
+                    "book_page": book_page,
+                    "heading_path": path,
+                    "md_file": kb.EXERCISE_FILE,
+                    "md_line": md_line,
+                    "coord": _coord("习题全解", path, f"第{label}题"),
+                    "incomplete": incomplete,
+                    "text_ok": not incomplete,
                 }
             )
+
+    # ---------------- 坐标去重：md 里同一标题下存在重复题号（OCR/原书重号）时按出现顺序加（1）（2）
+    coord_counts = Counter(c["coord"] for c in cards)
+    coord_seen: dict[str, int] = defaultdict(int)
+    for c in cards:
+        base = c["coord"]
+        c["coord_base"] = base
+        if coord_counts[base] > 1:
+            coord_seen[base] += 1
+            c["coord"] = f"{base}（{coord_seen[base]}）"
 
     # ---------------- 速成课知识点 -> 教材小节 映射（BM25）
     section_docs = []
@@ -221,7 +309,11 @@ def build_bank() -> dict:
             "exercises": sum(1 for c in cards if c["type"] == "exercise"),
             "cards_with_separate_solution": sum(1 for c in cards if c["solution"]),
             "cards_incomplete_text": sum(1 for c in cards if c.get("incomplete")),
+            "cards_text_ok": sum(1 for c in cards if c.get("text_ok")),
             "cards_with_page": sum(1 for c in cards if c.get("pdf_page")),
+            "cards_with_book_page": sum(1 for c in cards if c.get("book_page")),
+            "cards_with_coord": sum(1 for c in cards if c.get("coord")),
+            "unique_coords": len({c.get("coord") for c in cards if c.get("coord")}),
             "topics_mapped": sum(1 for v in topic_sections.values() if v),
             "topics_total": len(topic_sections),
         },
@@ -329,7 +421,19 @@ def list_cards(
 ) -> tuple[list[dict], int]:
     cards = load_bank()["cards"]
     if q:
-        ranked = search(q, 300, include_incomplete=True)
+        ranked = search(q, len(cards), include_incomplete=True)
+        # 输入完整题号（如“习题5-1 第5题”）时，把精确匹配的题卡排到最前面
+        m = re.search(
+            r"((?:习题\s*\d+\s*-\s*\d+)|(?:总习题\s*[一二三四五六七]))\s*第\s*(\d+)\s*题",
+            q,
+        )
+        if m:
+            label = re.sub(r"\s+", "", m.group(1))
+            target = f"{label}第{m.group(2)}题"
+            exact = [c for c in cards if re.sub(r"\s+", "", c.get("number") or "") == target]
+            if exact:
+                ids = {c["id"] for c in exact}
+                ranked = exact + [c for c in ranked if c["id"] not in ids]
         cand = [c for c in ranked if _matches(c, chapter_id, section_id, source)]
     else:
         cand = [c for c in cards if _matches(c, chapter_id, section_id, source)]

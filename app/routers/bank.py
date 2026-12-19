@@ -67,4 +67,10 @@ def crop_image(card_id: str, user: dict = Depends(current_user)):
     if not crops.has_crop(card_id) and not crops.ensure_crop(card):
         raise HTTPException(404, detail={"code": "no_crop", "message": "题目截图暂时生成失败"})
     path = crops.crop_url_path(card_id)
-    return FileResponse(str(path), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    meta = crops.crop_meta(card_id)
+    headers = {"Cache-Control": "public, max-age=86400"}
+    if meta.get("pages"):
+        headers["X-Crop-Pages"] = ",".join(str(p) for p in meta["pages"])
+    if meta.get("book_pages"):
+        headers["X-Crop-Book-Pages"] = ",".join(str(p) for p in meta["book_pages"])
+    return FileResponse(str(path), media_type="image/png", headers=headers)

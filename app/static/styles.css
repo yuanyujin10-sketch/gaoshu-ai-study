@@ -304,6 +304,8 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 .qcard-crop-ph { padding: 8px 0; }
 .qcrop-img { margin-top: 0; }
 .qcard-crop .notice { border-radius: 8px; }
+.qcard-loc { margin: 2px 0 8px; word-break: break-word; }
+.qcard-loc .qcard-pages { white-space: nowrap; }
 .point-bank-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 18px 0 8px; }
 .point-bank-head h4 { margin: 0; font-size: 15px; }
 .topic-qcards { margin: 8px 0 4px; }

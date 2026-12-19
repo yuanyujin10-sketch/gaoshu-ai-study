@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 from pathlib import Path
@@ -67,6 +68,7 @@ class MarkerFinder:
                 raise RuntimeError(f"缺少模板图片：{path}（{e}）") from e
             self.templates[kind] = img
         self.cache: dict[tuple[str, int], list[dict]] = {}
+        self.full_cache: dict[tuple[str, int], list[dict]] = {}
         self._page_counts: dict[str, int] = {}
 
     def page_count(self, kind: str) -> int:
@@ -181,8 +183,45 @@ class MarkerFinder:
         self.cache[key] = markers
         return markers
 
+    def full_markers(self, kind: str, page_no: int) -> list[dict]:
+        """整页 OCR 兜底：有些页面题号旁没有小图标（模板匹配不到），用整页文字定位题号行。"""
+        key = (kind, page_no)
+        if key in self.full_cache:
+            return self.full_cache[key]
+        img = self.render(kind, page_no, SCAN_SCALE)
+        if img is None:
+            self.full_cache[key] = []
+            return []
+        h, w = img.shape[:2]
+        markers: list[dict] = []
+        try:
+            result, _ = self.ocr(img)
+        except Exception:  # noqa: BLE001
+            result = None
+        for box, text, _score in result or []:
+            try:
+                x0 = min(float(pt[0]) for pt in box)
+                y0 = min(float(pt[1]) for pt in box)
+            except (TypeError, ValueError, IndexError):
+                continue
+            text = str(text or "").strip()
+            if kind == "exercise":
+                if x0 > w * 0.17:
+                    continue
+            else:
+                if x0 > w * 0.25:
+                    continue
+            num = _parse_marker_number(kind, text)
+            if num is not None:
+                markers.append(
+                    {"x": int(x0), "y": int(y0), "number": num, "text": text[:60], "full": True}
+                )
+        markers.sort(key=lambda m: (m["y"], m["x"]))
+        self.full_cache[key] = markers
+        return markers
+
     def find_start(self, card: dict) -> tuple[int, dict] | None:
-        """题目起点：优先看链接页的前一页（md 的页链接常指向题目后半段），再往前后找。"""
+        """题目起点：md 页上下文通常已是题目起始页，优先看该页，再向前后找；无图标页用整页 OCR 兜底。"""
         p = int(card.get("pdf_page") or 0)
         kind = card.get("type")
         target = target_number(card)
@@ -190,12 +229,17 @@ class MarkerFinder:
             return None
         n = self.page_count(kind)
         order: list[int] = []
-        for delta in (-1, -2, 0, -3, -4, 1):
+        for delta in (0, -1, -2, -3, -4, 1, -5):
             q = p + delta
             if 1 <= q <= n and q not in order:
                 order.append(q)
         for q in order:
-            for m in self.markers(kind, q):
+            icon_markers = self.markers(kind, q)
+            for m in icon_markers:
+                if m["number"] == target:
+                    return q, m
+            # 整页 OCR 兜底：图标模板可能读错题号（如 5 读成 25、例 3 读成 31），或页面本就没有图标
+            for m in self.full_markers(kind, q):
                 if m["number"] == target:
                     return q, m
         return None
@@ -308,22 +352,61 @@ def build_card_crop(finder: MarkerFinder, card: dict) -> dict:
         y += p.shape[0] + gap
     CROP_DIR.mkdir(parents=True, exist_ok=True)
     out_path = CROP_DIR / f"{card['id']}.png"
+    pages = [s["page"] for s in segs]
+    book_pages = None
+    if card.get("book_page") and card.get("pdf_page"):
+        offset = int(card["book_page"]) - int(card["pdf_page"])
+        book_pages = [q + offset for q in pages]
     try:
         from PIL import Image
 
         Image.fromarray(canvas).save(out_path, format="PNG", optimize=True)
+        meta = {
+            "card_id": card["id"],
+            "pages": pages,
+            "book_pages": book_pages,
+            "size": [width, height],
+            "coord": card.get("coord"),
+            "heading_path": card.get("heading_path"),
+            "md_file": card.get("md_file"),
+            "md_line": card.get("md_line"),
+            "start_page": start_page,
+        }
+        (CROP_DIR / f"{card['id']}.json").write_text(
+            json.dumps(meta, ensure_ascii=False), encoding="utf-8"
+        )
     except Exception as e:  # noqa: BLE001
         return {"id": card["id"], "ok": False, "reason": f"保存失败：{e}"}
     return {
         "id": card["id"],
         "ok": True,
-        "pages": [s["page"] for s in segs],
+        "pages": pages,
+        "book_pages": book_pages,
         "size": [width, height],
     }
 
 
 def crop_url_path(card_id: str) -> Path:
     return CROP_DIR / f"{card_id}.png"
+
+
+def crop_meta(card_id: str) -> dict:
+    p = CROP_DIR / f"{card_id}.json"
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def delete_crop(card_id: str) -> None:
+    for suffix in (".png", ".json"):
+        p = CROP_DIR / f"{card_id}{suffix}"
+        try:
+            p.unlink()
+        except OSError:
+            pass
 
 
 def has_crop(card_id: str) -> bool:

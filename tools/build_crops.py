@@ -43,6 +43,9 @@ def main() -> None:
         else:
             fail += 1
             failures.append((cid, result.get("reason", "")))
+            if force:
+                # 重建时旧的图可能是按错误页归属裁的，不能继续留着；失败就回退原书整页
+                crops.delete_crop(cid)
             print(f"[{n}/{len(ids)}] {cid} {card['number']} FAILED: {result.get('reason')}")
     print(
         f"done: ok={ok} fail={fail} skipped={skipped} total={len(ids)} "

@@ -31,7 +31,9 @@ def test_bank_stats_cards_search_topic(client):
     s = r.json()
     assert s["total_cards"] == 624
     assert s["textbook_examples"] == 308 and s["exercises"] == 316
-    assert s["cards_incomplete_text"] > 0 and s["cards_with_page"] > 0
+    assert s["cards_incomplete_text"] == 556 and s["cards_text_ok"] == 68
+    assert s["cards_with_page"] == 624 and s["cards_with_coord"] == 624
+    assert s["unique_coords"] == 624
     assert s["topics_mapped"] >= 130
 
     r = client.get("/api/bank/cards", headers=_auth(token), params={"section_id": "ch1-s1", "limit": 50})
@@ -45,6 +47,10 @@ def test_bank_stats_cards_search_topic(client):
     r = client.get("/api/bank/cards", headers=_auth(token), params={"q": "洛必达法则 求极限", "limit": 5})
     assert r.status_code == 200, r.text
     assert r.json()["total"] > 0
+    # 完整题号搜索：精确题卡排最前
+    r = client.get("/api/bank/cards", headers=_auth(token), params={"q": "习题5-1 第5题", "limit": 5})
+    assert r.status_code == 200, r.text
+    assert r.json()["items"][0]["number"] == "习题5-1 第5题"
 
     r = client.get("/api/bank/topic", headers=_auth(token), params={"lecture_id": "g01", "topic_index": 0})
     assert r.status_code == 200, r.text
@@ -60,6 +66,7 @@ def test_bank_single_question_crop(client):
     assert r.status_code == 200, r.text
     assert r.headers["content-type"].startswith("image/png")
     assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert r.headers.get("x-crop-pages")
     # 教材例题 tb-0001 是文字完整题卡，没有单题截图
     r = client.get("/api/bank/crop", headers=_auth(token), params={"card_id": "tb-0001"})
     assert r.status_code == 404
@@ -97,7 +104,7 @@ def test_bank_page_image_and_ai_context(client, monkeypatch):
     r = client.post(
         "/api/ai/ask",
         headers=_auth(token),
-        json={"question": "洛必达法则 0/0 型求极限怎么做？"},
+        json={"question": "映射与函数里关于函数定义的例题怎么理解？"},
     )
     assert r.status_code == 200, r.text
     assert r.json()["ai_used"] is True
