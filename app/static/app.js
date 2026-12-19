@@ -1614,6 +1614,167 @@ function readFileAsDataUrl(file) {
   });
 }
 
+function attachAIImageDataUrl(dataUrl) {
+  if (!dataUrl) return;
+  if (state.ai.mode !== 'teacher') setAIMode('teacher');
+  state.ai.image = dataUrl;
+  toggleAIPanel(true);
+  renderAIPanel();
+  const inp = $('#ai-input');
+  if (inp && !inp.value.trim()) inp.value = '请识别截图里的题目并讲解。';
+  if (inp) inp.focus();
+}
+
+let quickShotBusy = false;
+
+async function startQuickShot() {
+  if (!state.token) return;
+  if (quickShotBusy) return;
+  const md = navigator.mediaDevices;
+  if (!md || !md.getDisplayMedia) {
+    toast('这个浏览器/地址不支持网页内直接截屏；请用系统截图（Win+Shift+S）或微信截图后按 Ctrl+V 粘贴到输入框。', 'error');
+    return;
+  }
+  quickShotBusy = true;
+  let stream = null;
+  try {
+    stream = await md.getDisplayMedia({ video: true, audio: false });
+    const video = document.createElement('video');
+    video.muted = true;
+    video.srcObject = stream;
+    await new Promise((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject(new Error('无法读取屏幕画面'));
+    });
+    await video.play();
+    if (video.requestVideoFrameCallback) {
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => { if (!done) { done = true; resolve(); } };
+        video.requestVideoFrameCallback(finish);
+        setTimeout(finish, 500);
+      });
+    } else {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const w = video.videoWidth || 1280;
+    const h = video.videoHeight || 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+    openShotModal(canvas.toDataURL('image/png'));
+  } catch (e) {
+    const msg = e && e.name === 'NotAllowedError' ? '已取消截图或没有授予屏幕共享权限' : ((e && e.message) || '截图失败');
+    toast('截图失败：' + msg + '。也可以先用系统截图，再 Ctrl+V 粘贴到这里。', 'error');
+  } finally {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    quickShotBusy = false;
+  }
+}
+
+function openShotModal(dataUrl) {
+  const root = $('#modal-root');
+  if (!root) return;
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide shot-modal">' +
+      '<h3>截图：拖选要问 AI 的区域</h3>' +
+      '<p class="muted small">在图片上按住鼠标拖出题目区域，再点「使用选中区域」；也可以直接用整张截图。</p>' +
+      '<div class="shot-wrap"><canvas id="shot-canvas"></canvas></div>' +
+      '<div class="chips" style="margin-top:10px">' +
+        '<button class="btn primary" id="shot-use" type="button">使用选中区域</button>' +
+        '<button class="btn" id="shot-full" type="button">使用整张截图</button>' +
+        '<button class="btn ghost" id="shot-cancel" type="button">取消</button>' +
+      '</div>' +
+      '<div id="shot-msg" class="muted small"></div>' +
+    '</div></div>';
+  const canvas = $('#shot-canvas');
+  const ctx = canvas.getContext('2d');
+  const img = new Image();
+  let sel = null;
+  let dragStart = null;
+  let scale = 1;
+
+  const close = () => { root.innerHTML = ''; };
+
+  const draw = () => {
+    if (!img.complete || !img.naturalWidth) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    if (sel) {
+      ctx.fillStyle = 'rgba(15, 23, 42, .18)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(sel.x, sel.y, sel.w, sel.h);
+      ctx.drawImage(img, sel.x / canvas.width * img.width, sel.y / canvas.height * img.height,
+        sel.w / canvas.width * img.width, sel.h / canvas.height * img.height, sel.x, sel.y, sel.w, sel.h);
+      ctx.strokeStyle = '#3b5bfd';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sel.x, sel.y, sel.w, sel.h);
+    }
+  };
+
+  const point = (ev) => {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(canvas.width, (ev.clientX - r.left) * (canvas.width / r.width))),
+      y: Math.max(0, Math.min(canvas.height, (ev.clientY - r.top) * (canvas.height / r.height))),
+    };
+  };
+
+  const normSel = (a, b) => ({
+    x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
+    w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y),
+  });
+
+  canvas.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    if (canvas.setPointerCapture) canvas.setPointerCapture(ev.pointerId);
+    dragStart = point(ev);
+    sel = { ...dragStart, w: 0, h: 0 };
+    draw();
+  });
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!dragStart) return;
+    sel = normSel(dragStart, point(ev));
+    draw();
+  });
+  const endDrag = () => { dragStart = null; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  img.onload = () => {
+    const maxW = Math.min(1400, window.innerWidth * 0.84);
+    const maxH = Math.min(760, window.innerHeight * 0.62);
+    scale = Math.min(1, maxW / img.width, maxH / img.height);
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    draw();
+  };
+  img.src = dataUrl;
+
+  $('#shot-cancel').onclick = close;
+  $('#shot-full').onclick = () => {
+    close();
+    attachAIImageDataUrl(dataUrl);
+  };
+  $('#shot-use').onclick = () => {
+    if (!sel || sel.w < 5 || sel.h < 5) {
+      $('#shot-msg').textContent = '请先在图片上按住鼠标拖出要截取的区域；或者点「使用整张截图」。';
+      return;
+    }
+    const sx = img.width / canvas.width;
+    const sy = img.height / canvas.height;
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(sel.w * sx));
+    out.height = Math.max(1, Math.round(sel.h * sy));
+    out.getContext('2d').drawImage(img, Math.round(sel.x * sx), Math.round(sel.y * sy),
+      out.width, out.height, 0, 0, out.width, out.height);
+    const cropped = out.toDataURL('image/png');
+    close();
+    attachAIImageDataUrl(cropped);
+  };
+}
+
 async function attachAIImageFile(file) {
   if (!file) return;
   if (!file.type || !file.type.startsWith('image/')) {
@@ -1700,6 +1861,16 @@ function initAIPanel() {
       aiImageInput.value = '';
     };
   }
+  const aiShotBtn = $('#ai-shot-btn');
+  if (aiShotBtn) aiShotBtn.onclick = () => startQuickShot();
+  document.addEventListener('keydown', (ev) => {
+    if (!state.token) return;
+    // Alt+A 为主快捷键；Alt+Shift+A 作为备用（Alt+A 常被微信截图占用）
+    if (!ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    if (ev.code !== 'KeyA' && String(ev.key || '').toLowerCase() !== 'a') return;
+    ev.preventDefault();
+    if (!ev.repeat) startQuickShot();
+  });
   const aiInput = $('#ai-input');
   if (aiInput) {
     aiInput.addEventListener('paste', (ev) => {
