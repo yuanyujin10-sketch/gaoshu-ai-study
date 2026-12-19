@@ -8,6 +8,7 @@ import io
 import threading
 from pathlib import Path
 
+from . import office_convert
 from .config import MAX_OCR_PAGES
 
 
@@ -19,7 +20,7 @@ class ExtractError(Exception):
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 TEXT_EXT = {".md", ".markdown", ".txt"}
-SUPPORTED_EXT = TEXT_EXT | {".pdf", ".docx", ".pptx"} | IMAGE_EXT
+SUPPORTED_EXT = TEXT_EXT | {".pdf", ".docx", ".pptx", ".doc", ".ppt"} | IMAGE_EXT
 
 _OCR = None
 _OCR_LOCK = threading.Lock()
@@ -125,9 +126,15 @@ def extract_text(filename: str, data: bytes, vision_ocr=None) -> str:
     ext = Path(filename or "").suffix.lower()
     if ext not in SUPPORTED_EXT:
         raise ExtractError(
-            "不支持的文件类型，支持 .md .txt .pdf .docx .pptx 和常见图片（.png .jpg .jpeg .webp .bmp）；"
-            "旧版 .doc/.ppt 请先另存为新格式。"
+            "不支持的文件类型，支持 .md .txt .pdf .docx .pptx .doc .ppt 和常见图片（.png .jpg .jpeg .webp .bmp）；"
+            "旧版 .doc/.ppt 会自动调用本机 Word/WPS 转换为新格式后读取。"
         )
+    if ext in (".doc", ".ppt"):
+        try:
+            data = office_convert.convert_legacy(data, ext)
+        except office_convert.ConvertError as e:
+            raise ExtractError(str(e))
+        ext = ".docx" if ext == ".doc" else ".pptx"
     if ext in TEXT_EXT:
         text = _decode_text(data)
     elif ext == ".pdf":
