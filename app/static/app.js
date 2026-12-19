@@ -1667,6 +1667,7 @@ async function viewPlan() {
           '<input type="file" id="mat-file" multiple accept=".md,.markdown,.txt,.pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp,.bmp" style="max-width:300px">' +
           '<button type="submit" class="btn primary small" id="mat-upload">开始分析</button>' +
         '</form>' +
+        '<div class="muted small mat-drop-tip">📥 也可以直接把文件从桌面拖到本页任意位置，松开即开始分析</div>' +
         '<div class="muted small" id="mat-hint" style="margin-top:6px"></div>' +
         '<div id="mat-result"></div>' +
       '</div>' +
@@ -1691,6 +1692,10 @@ async function viewPlan() {
     '<div class="grid cols-2">' +
       '<div class="card"><h3>我的计划</h3><div id="plan-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>' +
       '<div class="card"><h3>历史资料分析</h3><div id="mat-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>' +
+    '</div>' +
+    '<div id="plan-drop-overlay" class="plan-drop-overlay hidden">' +
+      '<div class="plan-drop-box"><div class="plan-drop-icon">📥</div><div><strong>松开鼠标，上传并开始分析</strong>' +
+      '<div class="muted small">支持一次拖多个文件；扫描版 PDF 会自动 OCR</div></div></div>' +
     '</div>';
 
   const refreshPlanCounts = () => {
@@ -3418,6 +3423,58 @@ async function viewAdmin() {
   }).catch(() => {});
 }
 
+/* ============================================================ 文件拖入考情复习计划 */
+function bindPlanFileDrop() {
+  const setOverlay = (show) => {
+    const overlay = $('#plan-drop-overlay');
+    if (overlay) overlay.classList.toggle('hidden', !show);
+  };
+  const inAIPanel = (target) => !!(target && target.closest && target.closest('#ai-panel'));
+  const hasFiles = (ev) => {
+    const types = ev.dataTransfer && ev.dataTransfer.types ? Array.from(ev.dataTransfer.types) : [];
+    return types.includes('Files');
+  };
+  document.addEventListener('dragover', (ev) => {
+    if (!$('#plan-drop-overlay')) return;
+    if (inAIPanel(ev.target)) { setOverlay(false); return; }
+    if (!hasFiles(ev)) return;
+    const btn = $('#mat-upload');
+    if (btn && btn.disabled) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    setOverlay(true);
+  });
+  document.addEventListener('dragleave', (ev) => {
+    if (!ev.relatedTarget) setOverlay(false);
+  });
+  document.addEventListener('drop', (ev) => {
+    if (!$('#plan-drop-overlay')) return;
+    if (inAIPanel(ev.target)) return;
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    setOverlay(false);
+    const btn = $('#mat-upload');
+    if (btn && btn.disabled) { toast('正在分析，请等当前上传完成再拖入', 'error'); return; }
+    const input = $('#mat-file');
+    const form = $('#mat-form');
+    if (!input || !form) { toast('当前页面不在考情复习计划，无法接收文件', 'error'); return; }
+    const files = ev.dataTransfer && ev.dataTransfer.files ? Array.from(ev.dataTransfer.files) : [];
+    if (!files.length) return;
+    try {
+      const dt = new DataTransfer();
+      files.forEach((f) => dt.items.add(f));
+      input.files = dt.files;
+    } catch (e) {
+      toast('浏览器不支持拖入文件，请点「选择文件」', 'error');
+      return;
+    }
+    toast('已接收 ' + files.length + ' 个文件，开始分析…', 'success');
+    if (form.requestSubmit) form.requestSubmit();
+    else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+  });
+  document.addEventListener('dragend', () => setOverlay(false));
+}
+
 /* ============================================================ 启动 */
 const VIEWS = {
   dashboard: viewDashboard,
@@ -3436,6 +3493,7 @@ const VIEWS = {
 async function init() {
   bindAuth();
   initAIPanel();
+  bindPlanFileDrop();
   const params = new URLSearchParams(location.search);
   const ref = params.get('ref');
   if (ref) {
