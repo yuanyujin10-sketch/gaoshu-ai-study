@@ -742,20 +742,26 @@ def lecture_content(lecture_id: str) -> dict | None:
 
 def taxonomy_for_client() -> dict:
     kb = load_kb()
+    tb_lines = _read_lines(TEXTBOOK_FILE)
     chapters = []
     for ch in kb["chapters"]:
+        secs = []
+        for s in ch["sections"]:
+            pages = _page_range(tb_lines, s["line_start"], s["line_end"])
+            secs.append(
+                {
+                    "id": s["id"],
+                    "title": s["title"],
+                    "exercise_title": s.get("exercise_title"),
+                    "pdf_page_start": pages[0] if pages else None,
+                    "pdf_page_end": pages[-1] if pages else None,
+                }
+            )
         chapters.append(
             {
                 "id": ch["id"],
                 "title": ch["title"],
-                "sections": [
-                    {
-                        "id": s["id"],
-                        "title": s["title"],
-                        "exercise_title": s.get("exercise_title"),
-                    }
-                    for s in ch["sections"]
-                ],
+                "sections": secs,
                 "lecture_topics": kb["lecture_topics_by_chapter"].get(ch["id"], []),
             }
         )

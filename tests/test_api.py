@@ -33,6 +33,11 @@ def test_health_and_taxonomy(client):
     assert any(c["title"].startswith("第一章") for c in data["chapters"])
     assert len(data["lectures"]) == 12
     point_id = data["chapters"][0]["sections"][0]["id"]
+    assert data.get("pdf_page_count", 0) > 0
+    assert data["chapters"][0]["sections"][0]["pdf_page_start"]
+    r = client.get("/api/source-page/textbook/16", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
     r = client.get(f"/api/points/{point_id}", headers=_auth(token))
     assert r.status_code == 200
     p = r.json()

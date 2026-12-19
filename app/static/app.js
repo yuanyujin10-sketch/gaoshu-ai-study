@@ -252,6 +252,8 @@ const state = {
   view: 'dashboard',
   selectedSections: [],
   pendingPoint: null,
+  pointIndex: [],
+  currentPoint: null,
   bankFilter: null,
   currentLecture: null,
   lectureDetail: null,
@@ -719,12 +721,86 @@ async function viewDashboard() {
   $$('#main [data-go]').forEach((b) => { b.onclick = () => showView(b.dataset.go); });
 }
 
-/* ============================================================ 考点体系 */
+/* ============================================================ 考点体系：原书 PDF 逐页阅读 */
+let pdfPageObserver = null;
+
+function loadPdfPageImage(pageNo) {
+  const el = document.getElementById('pdf-page-' + pageNo);
+  if (!el) return;
+  const slot = el.querySelector('.pdf-page-slot');
+  if (!slot || slot.dataset.loading === '1' || slot.dataset.loaded === '1') return;
+  slot.dataset.loading = '1';
+  slot.innerHTML = '<div class="pdf-page-loading muted small"><span class="spinner"></span>正在加载原书页…</div>';
+  fetch('/api/source-page/textbook/' + pageNo, {
+    headers: { Authorization: 'Bearer ' + state.token },
+  }).then((res) => {
+    if (!res.ok) throw new Error('原书页图加载失败');
+    return res.blob();
+  }).then((blob) => {
+    slot.innerHTML = '<img class="pdf-page-img" draggable="false" alt="PDF 第 ' + pageNo + ' 页" src="' + URL.createObjectURL(blob) + '">';
+    slot.dataset.loaded = '1';
+  }).catch((e) => {
+    slot.innerHTML = '<div class="notice red">' + esc(e.message || '原书页图加载失败') +
+      ' <button class="btn small" type="button" data-pdf-retry="' + pageNo + '">重试</button></div>';
+    const retry = slot.querySelector('[data-pdf-retry]');
+    if (retry) retry.onclick = () => { delete slot.dataset.loading; loadPdfPageImage(pageNo); };
+  }).finally(() => {
+    delete slot.dataset.loading;
+  });
+}
+
+async function jumpToPoint(id) {
+  const sec = (state.pointIndex || []).find((x) => x.id === id);
+  if (!sec) return;
+  state.currentPoint = sec;
+  $$('#chapter-list .sec-btn').forEach((b) => b.classList.toggle('active', b.dataset.point === id));
+  setAIContext('考点 · ' + sec.chapter_title + ' · ' + sec.title);
+  const title = $('#point-reader-title');
+  const sub = $('#point-reader-sub');
+  if (title) title.textContent = sec.title;
+  if (sub) sub.textContent = sec.chapter_title + (sec.pdf_page_start ? ' · PDF 第 ' + sec.pdf_page_start + ' 页起' : '');
+  const viewer = $('#pdf-viewer');
+  const pageEl = sec.pdf_page_start ? document.getElementById('pdf-page-' + sec.pdf_page_start) : null;
+  if (viewer && pageEl) viewer.scrollTop = Math.max(0, pageEl.offsetTop - 4);
+  const planBtn = $('#btn-add-plan');
+  if (planBtn) planBtn.textContent = state.selectedSections.includes(id) ? '移出复习计划' : '加入复习计划';
+  await loadPointBank(id, sec);
+}
+
 async function viewPoints() {
   const t = await ensureTaxonomy();
+  const sections = [];
+  t.chapters.forEach((ch) => {
+    ch.sections.forEach((s) => {
+      sections.push(Object.assign({}, s, { chapter_id: ch.id, chapter_title: ch.title }));
+    });
+  });
+  state.pointIndex = sections;
+  const total = Number(t.pdf_page_count || 0);
+  let pagesHtml = '';
+  if (total > 0) {
+    const parts = [];
+    for (let p = 1; p <= total; p++) {
+      parts.push(
+        '<div class="pdf-page" id="pdf-page-' + p + '" data-pdf-page="' + p + '" draggable="true">' +
+          '<div class="pdf-page-tools">' +
+            '<span class="pdf-page-no">PDF 第 ' + p + ' 页</span>' +
+            '<span class="pdf-page-actions">' +
+              '<button class="btn small ghost" type="button" data-pdf-ask="' + p + '">🤖 问 AI</button>' +
+              '<span class="pdf-page-drag" title="拖到右侧 AI 面板提问">⠿ 拖到 AI</span>' +
+            '</span>' +
+          '</div>' +
+          '<div class="pdf-page-slot" data-pdf-slot="' + p + '"></div>' +
+        '</div>'
+      );
+    }
+    pagesHtml = parts.join('');
+  } else {
+    pagesHtml = '<div class="empty">原书 PDF 页图暂时不可用</div>';
+  }
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>考点体系</h2>' +
-      '<div class="sub">按教材目录多层分类 · 每个考点配「知识点整理」与「常考题型」</div></div></div>' +
+      '<div class="sub">教材原书 PDF 逐页阅读 · 左侧目录按小节锚定 PDF 页码 · 每页可拖到右侧 AI 讲解</div></div></div>' +
     '<div class="points-layout">' +
       '<div id="chapter-list">' +
         t.chapters.map((ch, i) =>
@@ -732,18 +808,68 @@ async function viewPoints() {
             '<summary><span>' + esc(ch.title) + '</span><span class="tag">' + ch.sections.length + ' 节</span></summary>' +
             '<div class="sec-list">' +
               ch.sections.map((sec) =>
-                '<button class="sec-btn" data-point="' + esc(sec.id) + '">' + esc(sec.title) + '</button>').join('') +
+                '<button class="sec-btn" data-point="' + esc(sec.id) + '">' +
+                  '<span>' + esc(sec.title) + '</span>' +
+                  (sec.pdf_page_start ? '<span class="sec-page">PDF p.' + sec.pdf_page_start + '</span>' : '') +
+                '</button>').join('') +
             '</div>' +
           '</details>').join('') +
       '</div>' +
-      '<div class="detail-panel" id="point-detail"><div class="empty">← 从左侧选择一个考点</div></div>' +
+      '<div class="point-reader">' +
+        '<div class="card point-reader-head">' +
+          '<div><h3 id="point-reader-title">教材原书</h3><div class="muted small" id="point-reader-sub">点击左侧目录跳到对应 PDF 页；下方显示本节题卡</div></div>' +
+          '<div class="chips"><button class="btn small" id="btn-add-plan" type="button">加入复习计划</button></div>' +
+        '</div>' +
+        '<div class="card">' +
+          '<div id="pdf-viewer" class="pdf-viewer">' + pagesHtml + '</div>' +
+          '<div class="muted small" style="margin-top:8px">每一页都是独立图片：可点每页右上角「问 AI」，或直接把页面拖到右侧 AI 面板。</div>' +
+        '</div>' +
+        '<div class="card" id="point-bank-card"><div id="point-bank"></div></div>' +
+      '</div>' +
     '</div>';
-  $$('#chapter-list .sec-btn').forEach((b) => { b.onclick = () => loadPoint(b.dataset.point); });
-  if (state.pendingPoint) {
-    const id = state.pendingPoint;
-    state.pendingPoint = null;
-    loadPoint(id);
+  $$('#chapter-list .sec-btn').forEach((b) => { b.onclick = () => jumpToPoint(b.dataset.point); });
+  const viewer = $('#pdf-viewer');
+  if (viewer && total > 0) {
+    if (pdfPageObserver) pdfPageObserver.disconnect();
+    if ('IntersectionObserver' in window) {
+      pdfPageObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const page = Number(entry.target.dataset.pdfPage);
+          pdfPageObserver.unobserve(entry.target);
+          loadPdfPageImage(page);
+        });
+      }, { root: viewer, rootMargin: '700px 0px', threshold: 0.01 });
+      $$('.pdf-page', viewer).forEach((el) => pdfPageObserver.observe(el));
+    } else {
+      $$('.pdf-page', viewer).forEach((el) => loadPdfPageImage(Number(el.dataset.pdfPage)));
+    }
+    $$('.pdf-page', viewer).forEach((el) => {
+      const page = Number(el.dataset.pdfPage);
+      el.addEventListener('dragstart', (ev) => {
+        if (!ev.dataTransfer) return;
+        ev.dataTransfer.effectAllowed = 'copy';
+        ev.dataTransfer.setData('application/x-pdfpage', String(page));
+        ev.dataTransfer.setData('text/plain', '原书 PDF 第 ' + page + ' 页');
+        const panel = $('#ai-panel');
+        if (panel && panel.classList.contains('hidden')) toggleAIPanel(true);
+      });
+      const ask = el.querySelector('[data-pdf-ask]');
+      if (ask) ask.onclick = () => attachPdfPageToAI(page);
+    });
   }
+  $('#btn-add-plan').onclick = () => {
+    const sec = state.currentPoint;
+    if (!sec) return;
+    toggleSection(sec.id);
+    const btn = $('#btn-add-plan');
+    if (btn) btn.textContent = state.selectedSections.includes(sec.id) ? '移出复习计划' : '加入复习计划';
+    toast(state.selectedSections.includes(sec.id) ? '已加入复习计划' : '已移出复习计划');
+  };
+  const initial = state.pendingPoint || (state.currentPoint && state.currentPoint.id) ||
+    (sections[0] && sections[0].id);
+  state.pendingPoint = null;
+  if (initial) await jumpToPoint(initial);
 }
 
 async function loadPointScan(sectionId, kind, slotId) {
@@ -2294,7 +2420,7 @@ function openShotModal(dataUrl) {
   };
 }
 
-async function attachAIImageFile(file) {
+async function attachAIImageFile(file, promptText) {
   if (!file) return;
   if (!file.type || !file.type.startsWith('image/')) {
     toast('只能上传图片（PNG/JPG/WebP 等）', 'error');
@@ -2310,7 +2436,23 @@ async function attachAIImageFile(file) {
     toggleAIPanel(true);
     renderAIPanel();
     const inp = $('#ai-input');
-    if (inp && !inp.value.trim()) inp.value = '请识别图片里的题目并讲解。';
+    if (inp && !inp.value.trim()) inp.value = promptText || '请识别图片里的题目并讲解。';
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function attachPdfPageToAI(page) {
+  const pageNo = Number(page);
+  if (!pageNo) return;
+  try {
+    const res = await fetch('/api/source-page/textbook/' + pageNo, {
+      headers: { Authorization: 'Bearer ' + state.token },
+    });
+    if (!res.ok) throw new Error('原书页图加载失败');
+    const blob = await res.blob();
+    const file = new File([blob], 'textbook-page-' + pageNo + '.png', { type: 'image/png' });
+    await attachAIImageFile(file, '请讲解这一页教材内容。');
   } catch (e) {
     toast(e.message, 'error');
   }
@@ -2409,7 +2551,7 @@ function initAIPanel() {
   if (panelEl) {
     panelEl.addEventListener('dragover', (ev) => {
       const types = ev.dataTransfer && ev.dataTransfer.types ? Array.from(ev.dataTransfer.types) : [];
-      if (types.includes('Files') || types.includes('application/x-qcard') || types.includes('text/plain')) {
+      if (types.includes('Files') || types.includes('application/x-qcard') || types.includes('application/x-pdfpage') || types.includes('text/plain')) {
         ev.preventDefault();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
         panelEl.classList.add('ai-dragover');
@@ -2423,6 +2565,11 @@ function initAIPanel() {
       panelEl.classList.remove('ai-dragover');
       const dt = ev.dataTransfer;
       if (!dt) return;
+      const pdfPage = dt.getData('application/x-pdfpage');
+      if (pdfPage) {
+        await attachPdfPageToAI(pdfPage);
+        return;
+      }
       const files = dt.files ? Array.from(dt.files) : [];
       const imgFile = files.find((f) => f.type && f.type.startsWith('image/'));
       if (imgFile) {

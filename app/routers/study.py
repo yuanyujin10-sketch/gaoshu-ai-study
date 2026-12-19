@@ -49,7 +49,21 @@ def _cfg(user: dict) -> dict | None:
 # ---------------------------------------------------------------- 考点体系
 @router.get("/taxonomy")
 def taxonomy(user: dict = Depends(active_user)):
-    return kb.taxonomy_for_client()
+    data = kb.taxonomy_for_client()
+    data["pdf_page_count"] = bank.source_page_count("textbook_example")
+    return data
+
+
+@router.get("/source-page/{kind}/{page}")
+def source_page(kind: str, page: int, user: dict = Depends(active_user)):
+    """教材/习题全解的单页原书图（PDF 页切分；考点体系阅读与拖到 AI 用）。"""
+    if kind not in ("textbook", "exercise"):
+        raise HTTPException(400, detail={"code": "bad_kind", "message": "kind 只能是 textbook 或 exercise"})
+    pdf_kind = "textbook_example" if kind == "textbook" else "exercise"
+    data = bank.render_source_page(pdf_kind, page)
+    if not data:
+        raise HTTPException(404, detail={"code": "no_page", "message": "原书页图暂时不可用"})
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/points/{point_id}")

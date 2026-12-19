@@ -13,12 +13,15 @@ from __future__ import annotations
 import io
 import json
 import re
+import threading
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import config, kb
 
 BANK_PATH = config.DATA_DIR / "question_bank.json"
+# PDFium 的页面渲染不是线程安全的；两个页请求并发时可能偶发失败。
+_PDF_RENDER_LOCK = threading.Lock()
 
 EXAMPLE_RE = re.compile(r"^\*\*例\s*(\d+)\*\*[\s　]*(.*)$")
 SOLUTION_RE = re.compile(r"^\*\*(解|证|证明|解答|答案|答|分析|注|评注)\*\*")
@@ -559,20 +562,73 @@ def render_page(card_id: str) -> bytes | None:
     try:
         import pypdfium2 as pdfium
 
-        doc = pdfium.PdfDocument(str(pdf))
-        try:
-            if page_no < 1 or page_no > len(doc):
-                return None
-            page = doc[page_no - 1]
-            pil_image = page.render(scale=1.7).to_pil()
-            buf = io.BytesIO()
-            pil_image.save(buf, format="PNG")
-        finally:
-            doc.close()
+        with _PDF_RENDER_LOCK:
+            doc = pdfium.PdfDocument(str(pdf))
+            try:
+                if page_no < 1 or page_no > len(doc):
+                    return None
+                page = doc[page_no - 1]
+                pil_image = page.render(scale=1.7).to_pil()
+                buf = io.BytesIO()
+                pil_image.save(buf, format="PNG")
+            finally:
+                doc.close()
     except Exception:  # noqa: BLE001
         return None
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(buf.getvalue())
+    return buf.getvalue()
+
+
+def source_page_count(kind: str) -> int:
+    """教材/习题全解 PDF 的总页数。"""
+    pdf = _find_pdf(kind)
+    if not pdf:
+        return 0
+    try:
+        import pypdfium2 as pdfium
+
+        with _PDF_RENDER_LOCK:
+            doc = pdfium.PdfDocument(str(pdf))
+            count = len(doc)
+            doc.close()
+        return count
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def render_source_page(kind: str, page_no: int, scale: float = 1.5) -> bytes | None:
+    """渲染原书 PDF 的单页（考点体系逐页阅读/拖到 AI 用），按页缓存。"""
+    pdf = _find_pdf(kind)
+    if not pdf or page_no < 1:
+        return None
+    cache = config.DATA_DIR / "page_cache" / f"source_{kind}_{page_no}.png"
+    if cache.exists():
+        try:
+            return cache.read_bytes()
+        except OSError:
+            pass
+    try:
+        import pypdfium2 as pdfium
+
+        with _PDF_RENDER_LOCK:
+            doc = pdfium.PdfDocument(str(pdf))
+            try:
+                if page_no > len(doc):
+                    return None
+                page = doc[page_no - 1]
+                pil_image = page.render(scale=scale).to_pil().convert("RGB")
+            finally:
+                doc.close()
+        buf = io.BytesIO()
+        pil_image.save(buf, format="PNG", optimize=True)
+    except Exception:  # noqa: BLE001
+        return None
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cache.write_bytes(buf.getvalue())
+    except OSError:
+        pass
     return buf.getvalue()
 
 
@@ -597,15 +653,16 @@ def render_source_pages(kind: str, pages: list[int], cache_key: str, scale: floa
         import pypdfium2 as pdfium
         from PIL import Image
 
-        doc = pdfium.PdfDocument(str(pdf))
-        imgs = []
-        try:
-            for page_no in pages:
-                if page_no < 1 or page_no > len(doc):
-                    continue
-                imgs.append(doc[page_no - 1].render(scale=scale).to_pil().convert("RGB"))
-        finally:
-            doc.close()
+        with _PDF_RENDER_LOCK:
+            doc = pdfium.PdfDocument(str(pdf))
+            imgs = []
+            try:
+                for page_no in pages:
+                    if page_no < 1 or page_no > len(doc):
+                        continue
+                    imgs.append(doc[page_no - 1].render(scale=scale).to_pil().convert("RGB"))
+            finally:
+                doc.close()
         if not imgs:
             return None
         width = max(im.width for im in imgs)
