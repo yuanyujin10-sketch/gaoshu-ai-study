@@ -598,7 +598,7 @@ def source_page_count(kind: str) -> int:
 
 
 def render_source_page(kind: str, page_no: int, scale: float = 1.5) -> bytes | None:
-    """渲染原书 PDF 的单页（考点体系逐页阅读/拖到 AI 用），按页缓存。"""
+    """渲染原书 PDF 的单页（课本逐页阅读/拖到 AI 用），按页缓存。"""
     pdf = _find_pdf(kind)
     if not pdf or page_no < 1:
         return None
@@ -633,7 +633,7 @@ def render_source_page(kind: str, page_no: int, scale: float = 1.5) -> bytes | N
 
 
 def render_source_pages(kind: str, pages: list[int], cache_key: str, scale: float = 1.4) -> bytes | None:
-    """把原书若干页（教材或习题全解）竖直接成一张 PNG，供考点体系直接阅读。
+    """把原书若干页（教材或习题全解）竖直接成一张 PNG，供课本直接阅读。
 
     文字检索稿有大量省略号/缺符号；扫描页作为阅读主视图。结果缓存到
     `data/page_cache/{cache_key}.png`，同一节第二次打开直接命中。

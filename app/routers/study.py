@@ -1,4 +1,4 @@
-"""应考模式接口：考点体系、考情计划、资料分析、速成课、搜题、内置 AI 问答。"""
+"""应考模式接口：课本、考情计划、资料分析、速成课、搜题、内置 AI 问答。"""
 from __future__ import annotations
 
 import json
@@ -46,7 +46,7 @@ def _cfg(user: dict) -> dict | None:
     return llm.get_user_config(user["id"])
 
 
-# ---------------------------------------------------------------- 考点体系
+# ---------------------------------------------------------------- 课本
 @router.get("/taxonomy")
 def taxonomy(user: dict = Depends(active_user)):
     data = kb.taxonomy_for_client()
@@ -56,7 +56,7 @@ def taxonomy(user: dict = Depends(active_user)):
 
 @router.get("/source-page/{kind}/{page}")
 def source_page(kind: str, page: int, user: dict = Depends(active_user)):
-    """教材/习题全解的单页原书图（PDF 页切分；考点体系阅读与拖到 AI 用）。"""
+    """教材/习题全解的单页原书图（PDF 页切分；课本阅读与拖到 AI 用）。"""
     if kind not in ("textbook", "exercise"):
         raise HTTPException(400, detail={"code": "bad_kind", "message": "kind 只能是 textbook 或 exercise"})
     pdf_kind = "textbook_example" if kind == "textbook" else "exercise"
@@ -76,7 +76,7 @@ def point_detail(point_id: str, user: dict = Depends(active_user)):
 
 @router.get("/points/{point_id}/scan")
 def point_scan(point_id: str, kind: str = "textbook", user: dict = Depends(active_user)):
-    """考点体系阅读：把该节教材页/习题全解页拼成一张原书扫描图。"""
+    """课本阅读：把该节教材页/习题全解页拼成一张原书扫描图。"""
     d = kb.point_detail(point_id)
     if not d:
         raise HTTPException(404, detail={"code": "no_point", "message": "考点不存在"})

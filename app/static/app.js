@@ -601,7 +601,7 @@ function bindAuth() {
 /* ============================================================ 导航与视图调度 */
 const NAV = [
   { id: 'dashboard', label: '应考首页', icon: '🏠' },
-  { id: 'points', label: '考点体系', icon: '📚' },
+  { id: 'points', label: '课本', icon: '📚' },
   { id: 'bank', label: '题库', icon: '🗂️' },
   { id: 'quiz', label: '抽题模式', icon: '🎲' },
   { id: 'plan', label: '考情复习计划', icon: '🗓️' },
@@ -628,7 +628,7 @@ function buildSidebar() {
 
 const VIEW_LABELS = {
   dashboard: '应考首页',
-  points: '考点体系',
+  points: '课本',
   bank: '题库',
   quiz: '抽题模式',
   plan: '考情复习计划',
@@ -686,9 +686,9 @@ async function viewDashboard() {
   $('#main').innerHTML =
     '<div class="card hero">' +
       '<h2>你好，' + esc(u.username) + ' 👋</h2>' +
-      '<p>当前是「应考模式」：考点体系、资料突击、速成课、搜题一步到位。先选一个入口开始。</p>' +
+      '<p>当前是「应考模式」：课本、资料突击、速成课、搜题一步到位。先选一个入口开始。</p>' +
       '<div class="chips">' +
-        '<button class="btn small" data-go="points">浏览考点体系</button>' +
+        '<button class="btn small" data-go="points">打开课本</button>' +
         '<button class="btn small" data-go="plan">资料分析与复习计划</button>' +
         '<button class="btn small" data-go="lectures">看速成课</button>' +
         '<button class="btn small" data-go="solve">搜题</button>' +
@@ -721,7 +721,7 @@ async function viewDashboard() {
   $$('#main [data-go]').forEach((b) => { b.onclick = () => showView(b.dataset.go); });
 }
 
-/* ============================================================ 考点体系：原书 PDF 逐页阅读 */
+/* ============================================================ 课本：原书 PDF 逐页阅读 */
 let pdfPageObserver = null;
 
 function loadPdfPageImage(pageNo) {
@@ -754,7 +754,7 @@ async function jumpToPoint(id) {
   if (!sec) return;
   state.currentPoint = sec;
   $$('#chapter-list .sec-btn').forEach((b) => b.classList.toggle('active', b.dataset.point === id));
-  setAIContext('考点 · ' + sec.chapter_title + ' · ' + sec.title);
+  setAIContext('课本 · ' + sec.chapter_title + ' · ' + sec.title);
   const title = $('#point-reader-title');
   const sub = $('#point-reader-sub');
   if (title) title.textContent = sec.title;
@@ -799,7 +799,7 @@ async function viewPoints() {
     pagesHtml = '<div class="empty">原书 PDF 页图暂时不可用</div>';
   }
   $('#main').innerHTML =
-    '<div class="page-head"><div><h2>考点体系</h2>' +
+    '<div class="page-head"><div><h2>课本</h2>' +
       '<div class="sub">教材原书 PDF 逐页阅读 · 左侧目录按小节锚定 PDF 页码 · 每页可拖到右侧 AI 讲解</div></div></div>' +
     '<div class="points-layout">' +
       '<div id="chapter-list">' +
@@ -912,7 +912,7 @@ async function loadPoint(id) {
   $$('#chapter-list .sec-btn').forEach((b) => b.classList.toggle('active', b.dataset.point === id));
   const d = await api('/api/points/' + encodeURIComponent(id));
   state.currentPoint = d;
-  setAIContext('考点 · ' + d.chapter_title + ' · ' + d.title);
+  setAIContext('课本 · ' + d.chapter_title + ' · ' + d.title);
   const dp = $('#point-detail');
   const topics = d.lecture_topics || [];
   const ex = d.exercise;
@@ -1662,9 +1662,9 @@ async function viewPlan() {
     '<div class="grid cols-2">' +
       '<div class="card">' +
         '<h3>① 上传参考资料（可选）</h3>' +
-        '<p class="muted small">模拟题 / 期末复习 PPT / 历年真题 → AI 找考点。支持 .md .txt .pdf .docx .pptx，≤ 20 MB。</p>' +
+        '<p class="muted small">模拟题 / 期末复习 PPT / 历年真题 → AI 找考点。支持 .md .txt .pdf .docx .pptx，可一次选多个文件，每个 ≤ 20 MB。</p>' +
         '<form id="mat-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-          '<input type="file" id="mat-file" accept=".md,.markdown,.txt,.pdf,.docx,.pptx" style="max-width:300px">' +
+          '<input type="file" id="mat-file" multiple accept=".md,.markdown,.txt,.pdf,.docx,.pptx" style="max-width:300px">' +
           '<button type="submit" class="btn primary small" id="mat-upload">开始分析</button>' +
         '</form>' +
         '<div class="muted small" id="mat-hint" style="margin-top:6px"></div>' +
@@ -1711,38 +1711,56 @@ async function viewPlan() {
 
   $('#mat-form').onsubmit = async (ev) => {
     ev.preventDefault();
-    const f = $('#mat-file').files[0];
-    if (!f) { toast('请选择文件', 'error'); return; }
-    const fd = new FormData();
-    fd.append('file', f);
+    const files = Array.from($('#mat-file').files || []);
+    if (!files.length) { toast('请选择文件', 'error'); return; }
     const btn = $('#mat-upload');
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span>分析中…';
     const box = $('#mat-result');
     box.innerHTML = '';
     $('#mat-hint').textContent = '';
+    const foundIds = new Set();
+    const failed = [];
+    let okCount = 0;
     try {
-      const r = await api('/api/materials', { method: 'POST', body: fd });
-      box.innerHTML = materialHtml(r);
+      for (const [i, f] of files.entries()) {
+        btn.innerHTML = '<span class="spinner"></span>分析 ' + (i + 1) + '/' + files.length + '…';
+        $('#mat-hint').textContent = '正在分析第 ' + (i + 1) + '/' + files.length + ' 个：' + f.name;
+        const fd = new FormData();
+        fd.append('file', f);
+        try {
+          const r = await api('/api/materials', { method: 'POST', body: fd });
+          okCount += 1;
+          box.insertAdjacentHTML('beforeend', materialHtml(r));
+          // 把识别到的考点自动勾选到右侧，便于直接生成复习计划
+          const eps = (r.result && r.result.analysis && r.result.analysis.exam_points) || [];
+          eps.map((e) => e.section_id).filter(Boolean).forEach((id) => foundIds.add(id));
+        } catch (e) {
+          failed.push({ name: f.name, message: e.message });
+          box.insertAdjacentHTML('beforeend',
+            '<div class="result-box error">' + esc(f.name) + '：' + esc(e.message) + '</div>');
+        }
+      }
       renderMath(box);
       bindMaterialActions(box);
       loadMaterialList();
-      // 把识别到的考点自动勾选到右侧，便于直接生成复习计划
-      const eps = (r.result && r.result.analysis && r.result.analysis.exam_points) || [];
-      const ids = eps.map((e) => e.section_id).filter(Boolean);
-      ids.forEach((id) => {
+      foundIds.forEach((id) => {
         const cb = $('#main input[data-sid="' + id + '"]');
         if (cb) cb.checked = true;
       });
-      if (ids.length) {
+      if (foundIds.size) {
         state.selectedSections = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
         saveSelectedSections();
         refreshPlanCounts();
-        $('#mat-hint').textContent = '已把识别到的考点自动勾选到右侧，可继续补选，或直接生成复习计划。';
       }
-      toast('分析完成', 'success');
-    } catch (e) {
-      box.innerHTML = '<div class="result-box error">' + esc(e.message) + '</div>';
+      let hint = '已分析 ' + okCount + ' 个文件';
+      if (failed.length) hint += '，失败 ' + failed.length + ' 个：' + failed.map((x) => x.name).join('、');
+      if (foundIds.size) hint += '；识别到的考点已自动勾选到右侧。';
+      $('#mat-hint').textContent = hint;
+      if (!failed.length) {
+        const inp = $('#mat-file');
+        if (inp) inp.value = '';
+      }
+      toast(failed.length ? '部分文件分析失败' : '分析完成', failed.length ? 'error' : 'success');
     } finally {
       btn.disabled = false;
       btn.textContent = '开始分析';
