@@ -587,6 +587,27 @@ VISION_TRANSCRIBE_PROMPT = (
     "只转录，不要解答，不要编造看不清的内容；看不清的地方用 □ 标出。"
 )
 
+MATERIAL_PAGE_TRANSCRIBE_PROMPT = (
+    "请把图片里的整页内容完整转录为文字：保留标题、题号、所有条件、公式（用 LaTeX，行内 $...$）、选项和顺序。"
+    "只转录，不要解答，不要编造看不清的内容；看不清的地方用 □ 标出。"
+)
+
+
+def transcribe_image(cfg: dict | None, image_bytes: bytes, mime: str = "image/png") -> str:
+    """用视觉模型把一页扫描图转成文字（资料 OCR 兜底；失败抛出 LLMError）。"""
+    if not cfg:
+        raise llm.LLMError("尚未配置 API Key")
+    if not (cfg.get("vision_model") or "").strip():
+        raise llm.LLMError("当前 API 配置没有填写「视觉模型」")
+    data_url = f"data:{mime};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+    return llm.call_vision(
+        cfg,
+        data_url,
+        MATERIAL_PAGE_TRANSCRIBE_PROMPT,
+        system="你是严谨的扫描页转录助手，只转录，不解答。",
+        model=cfg.get("vision_model"),
+    ).strip()
+
 
 def solve_image(cfg: dict | None, image_bytes: bytes, mime: str = "image/png") -> dict:
     if not cfg:

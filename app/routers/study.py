@@ -218,12 +218,23 @@ def upload_material(file: UploadFile = File(...), user: dict = Depends(active_us
     if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(413, detail={"code": "too_large", "message": f"文件超过 {MAX_UPLOAD_MB}MB 限制"})
     filename = file.filename or "未命名"
+    cfg = _cfg(user)
+    vision_ocr = None
+    if cfg and (cfg.get("vision_model") or "").strip():
+        def _vision_ocr(image_bytes: bytes, mime: str = "image/png") -> str:
+            try:
+                return ai.transcribe_image(cfg, image_bytes, mime)
+            except llm.LLMError:
+                return ""
+
+        vision_ocr = _vision_ocr
     try:
-        text = extract.extract_text(filename, data)
+        # 扫描版 PDF/图片：提取不到文字层时自动逐页 OCR；仍不行再调用视觉模型兜底
+        text = extract.extract_text(filename, data, vision_ocr=vision_ocr)
     except extract.ExtractError as e:
         raise HTTPException(400, detail={"code": "extract_failed", "message": e.message})
     text = text[: max(MAX_TEXT_CHARS * 2, 30000)]
-    result = ai.analyze_material(_cfg(user), filename, text)
+    result = ai.analyze_material(cfg, filename, text)
     excerpt = text[:800]
     with connect() as conn:
         cur = conn.execute(

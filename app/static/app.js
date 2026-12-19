@@ -1662,9 +1662,9 @@ async function viewPlan() {
     '<div class="grid cols-2">' +
       '<div class="card">' +
         '<h3>① 上传参考资料（可选）</h3>' +
-        '<p class="muted small">模拟题 / 期末复习 PPT / 历年真题 → AI 找考点。支持 .md .txt .pdf .docx .pptx，可一次选多个文件，每个 ≤ 20 MB。</p>' +
+        '<p class="muted small">模拟题 / 期末复习 PPT / 历年真题 → AI 找考点。支持 .md .txt .pdf .docx .pptx 和图片 .png .jpg .jpeg .webp .bmp；扫描版 PDF 和图片会自动 OCR（最多前 30 页）。可一次选多个文件，每个 ≤ 20 MB。</p>' +
         '<form id="mat-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-          '<input type="file" id="mat-file" multiple accept=".md,.markdown,.txt,.pdf,.docx,.pptx" style="max-width:300px">' +
+          '<input type="file" id="mat-file" multiple accept=".md,.markdown,.txt,.pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp,.bmp" style="max-width:300px">' +
           '<button type="submit" class="btn primary small" id="mat-upload">开始分析</button>' +
         '</form>' +
         '<div class="muted small" id="mat-hint" style="margin-top:6px"></div>' +

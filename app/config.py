@@ -38,6 +38,8 @@ LOCAL_SETUP_PATH = DATA_DIR / "apikey_setup.json"
 SESSION_DAYS = int(os.environ.get("GAOSHU_SESSION_DAYS", "30"))
 MAX_UPLOAD_MB = int(os.environ.get("GAOSHU_MAX_UPLOAD_MB", "20"))
 MAX_TEXT_CHARS = int(os.environ.get("GAOSHU_MAX_TEXT_CHARS", "30000"))
+# 扫描版 PDF 单次上传最多 OCR 的页数（本地 OCR 较慢；超过可调大或拆分文件）
+MAX_OCR_PAGES = int(os.environ.get("GAOSHU_OCR_MAX_PAGES", "30"))
 # 旧付费墙开关（已废弃）：内容/功能统一按测试服、3 天试用、永久免费规则校验；保留变量避免旧配置报错
 REQUIRE_PLAN = os.environ.get("GAOSHU_REQUIRE_PLAN", "0").lower() in ("1", "true", "yes", "on")
 
