@@ -141,8 +141,11 @@ def test_ai_features_offline_fallback(client):
     # 速成课
     r = client.get("/api/lectures/g01", headers=_auth(token))
     assert r.status_code == 200 and r.json()["content"]
-    r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "video"})
+    r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "explain"})
     assert r.status_code == 200 and r.json()["content"]
+    # 普通用户不能调用视频分镜脚本（仅创作者/管理员可用）
+    r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "video"})
+    assert r.status_code == 403
 
 
 def test_material_upload_offline(client):
