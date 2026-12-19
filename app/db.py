@@ -134,6 +134,31 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS custom_sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'processing',
+  error TEXT,
+  card_count INTEGER NOT NULL DEFAULT 0,
+  page_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_custom_sources_user ON custom_sources(user_id, id);
+CREATE TABLE IF NOT EXISTS custom_cards (
+  id TEXT PRIMARY KEY,
+  source_id INTEGER NOT NULL REFERENCES custom_sources(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL DEFAULT 0,
+  page_no INTEGER,
+  image_filename TEXT NOT NULL,
+  title TEXT,
+  text TEXT,
+  section_id TEXT,
+  tags_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_custom_cards_user ON custom_cards(user_id, source_id);
 CREATE TABLE IF NOT EXISTS share_visits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

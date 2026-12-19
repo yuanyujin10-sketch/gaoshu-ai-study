@@ -347,6 +347,11 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 .toolbar input { flex: 1 1 240px; }
 .toolbar select { flex: 0 1 auto; width: auto; }
 .qcard-list { margin-top: 10px; }
+.custom-sources { margin-top: 10px; }
+.custom-source-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid #eef1f7; }
+.custom-source-row:first-child { border-top: none; }
+.qcard-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 3px 0 8px; }
+.qcard-tag { font-size: 11px; border: 1px solid #e7ebf5; }
 .qcard { border: 1px solid #e6ebf7; border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; background: #fff; }
 .qcard-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .qcard-no { font-weight: 600; font-size: 13.5px; }

@@ -267,7 +267,7 @@ const state = {
 
 function defaultQuizState() {
   return {
-    filter: { sections: [], source: '', scope: 'plan' },
+    filter: { sections: [], source: '', tag: '', scope: 'plan' },
     appliedSections: [],
     pool: [],
     queue: [],
@@ -1085,16 +1085,19 @@ async function loadPointBank(sectionId, d) {
 
 /* ============================================================ 题库 / 题卡 */
 function qcardHtml(card) {
-  const srcCls = card.source === '教材例题' ? 'primary' : 'amber';
+  const srcCls = card.source === '教材例题' ? 'primary' : (card.source === '自定义' ? 'green' : 'amber');
   const meta = (card.chapter_title || '') + (card.section_title ? ' · ' + card.section_title : '');
   const incomplete = !!card.incomplete;
+  const tagChips = (card.tags || []).map((t) =>
+    '<span class="tag gray qcard-tag">' + esc(t.name || t.id || '') + '</span>').join('');
   let body = '';
   if (incomplete) {
     body = '<div class="qcard-crop" data-qcrop="' + esc(card.id) + '">' +
         '<div class="muted small qcard-crop-ph"><span class="spinner"></span>正在加载题目截图…</div>' +
       '</div>' +
       '<div class="chips" style="margin-top:6px">' +
-        '<button class="btn small ghost" type="button" data-qpage="' + esc(card.id) + '">查看完整原书页</button>' +
+        (!card.custom ? '<button class="btn small ghost" type="button" data-qpage="' + esc(card.id) + '">查看完整原书页</button>' :
+          '<span class="muted small">AI 自动切出的自定义题卡</span>') +
       '</div>' +
       '<details class="qcard-sol"><summary>查看文字线索（不完整，仅用于搜索）</summary><div class="md">' +
         mdToHtml((card.stem || '') + (card.solution ? '\n\n' + card.solution : '')) + '</div></details>';
@@ -1110,10 +1113,13 @@ function qcardHtml(card) {
   const aiBtn = '<button class="btn small primary" type="button" data-qai="' + esc(card.id) + '"' +
     (incomplete ? ' title="把题目截图发给 AI 老师讲解"' : '') + '>AI 讲解</button>';
   let pageText = '';
-  if (card.book_page) pageText = ' · 原书第 ' + esc(card.book_page) + ' 页';
-  if (card.pdf_page) pageText += '（PDF 第 ' + esc(card.pdf_page) + ' 页）';
+  if (!card.custom) {
+    if (card.book_page) pageText = ' · 原书第 ' + esc(card.book_page) + ' 页';
+    if (card.pdf_page) pageText += '（PDF 第 ' + esc(card.pdf_page) + ' 页）';
+  }
   const locLine = '<div class="qcard-loc muted small" title="md 大小标题坐标">📍 ' +
     esc(card.coord || meta) + '<span class="qcard-pages">' + pageText + '</span></div>';
+  const tagsLine = tagChips ? '<div class="qcard-tags">' + tagChips + '</div>' : '';
   return '<article class="qcard" data-qcard="' + esc(card.id) + '">' +
     '<div class="qcard-head">' +
       '<span class="tag ' + srcCls + '">' + esc(card.source) + '</span>' +
@@ -1123,7 +1129,7 @@ function qcardHtml(card) {
         '<span class="qcard-drag" draggable="true" data-qdrag="' + esc(card.id) + '" title="拖到右侧 AI 对话框提问">⠿ 拖到 AI</span>' +
         aiBtn +
       '</span>' +
-    '</div>' + locLine + body + '</article>';
+    '</div>' + locLine + tagsLine + body + '</article>';
 }
 
 function bindQCardActions(root) {
@@ -1288,15 +1294,30 @@ async function askAIAboutCardImage(card) {
 
 async function viewBank() {
   const t = await ensureTaxonomy();
+  let tagCatalog = [];
+  try { tagCatalog = (await api('/api/bank/tags')).items || []; } catch (e) { tagCatalog = []; }
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>题库</h2>' +
-      '<div class="sub">教材例题 + 课后习题，按章节/小节归类；每道题一张题卡，带原书讲解，可让 AI 老师讲解</div></div></div>' +
+      '<div class="sub">教材例题 + 课后习题 + 你自己的题库；每道题一张题卡，自动打知识点标签，可按标签筛选，可让 AI 老师讲解</div></div></div>' +
+    '<div class="card">' +
+      '<h3>自定义题库</h3>' +
+      '<p class="muted small">上传你自己的题目 PDF 或图片，系统自动按题号识别并截成题卡，AI 自动归类到考点、打上知识点标签，切好的题卡会和原题库放在同一个列表里。支持 PDF / PNG / JPG / JPEG / WEBP / BMP；扫描件会本地 OCR。</p>' +
+      '<div class="toolbar">' +
+        '<input type="file" id="custom-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp" multiple>' +
+        '<button class="btn primary" id="btn-custom-upload" type="button">上传并智能切题</button>' +
+        '<span class="muted small" id="custom-hint"></span>' +
+      '</div>' +
+      '<div id="custom-sources" class="custom-sources"></div>' +
+    '</div>' +
     '<div class="card">' +
       '<div class="toolbar">' +
         '<input id="bank-q" placeholder="搜索题目/知识点，例如：洛必达法则 求极限">' +
         '<select id="bank-chapter"></select>' +
         '<select id="bank-section"><option value="">全部小节</option></select>' +
-        '<select id="bank-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option></select>' +
+        '<select id="bank-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option><option value="自定义">自定义题库</option></select>' +
+        '<select id="bank-tag"><option value="">全部标签</option>' +
+          tagCatalog.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
+        '</select>' +
         '<button class="btn primary" id="btn-bank-search" type="button">搜索</button>' +
       '</div>' +
       '<div class="muted small" id="bank-count" style="margin-top:8px"></div>' +
@@ -1322,6 +1343,7 @@ async function viewBank() {
     if (chapterSel.value) params.set('chapter_id', chapterSel.value);
     if (sectionSel.value) params.set('section_id', sectionSel.value);
     if ($('#bank-source').value) params.set('source', $('#bank-source').value);
+    if ($('#bank-tag').value) params.set('tag', $('#bank-tag').value);
     params.set('limit', '20');
     params.set('offset', String(offset));
     try {
@@ -1339,6 +1361,34 @@ async function viewBank() {
       $('#btn-bank-more').style.display = offset < r.total ? '' : 'none';
     } catch (e) { toast(e.message, 'error'); }
   };
+  const loadCustomSources = async () => {
+    const box = $('#custom-sources');
+    if (!box) return;
+    try {
+      const r = await api('/api/custom-bank/sources');
+      const items = r.items || [];
+      if (!items.length) {
+        box.innerHTML = '<div class="muted small" style="margin-top:8px">还没有上传自定义题库。</div>';
+        return;
+      }
+      box.innerHTML = items.map((s) =>
+        '<div class="custom-source-row"><div><strong>' + esc(s.filename) + '</strong>' +
+        '<span class="muted small"> · ' + (s.status === 'done' ? (s.card_count + ' 张题卡') : (s.status === 'error' ? ('处理失败：' + esc(s.error || '')) : '处理中…')) +
+        '</span></div><button class="btn small ghost" type="button" data-custom-del="' + esc(s.id) + '">删除</button></div>').join('');
+      $$('#custom-sources [data-custom-del]').forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm('删除这个自定义题库及其所有题卡？')) return;
+          try {
+            await api('/api/custom-bank/sources/' + b.dataset.customDel, { method: 'DELETE' });
+            await loadCustomSources();
+            await load(true);
+          } catch (e) { toast(e.message, 'error'); }
+        };
+      });
+    } catch (e) {
+      box.innerHTML = '<div class="muted small">更新失败</div>';
+    }
+  };
   if (state.bankFilter) {
     chapterSel.value = state.bankFilter.chapter || '';
     fillSections();
@@ -1350,9 +1400,49 @@ async function viewBank() {
   chapterSel.onchange = () => { fillSections(); load(true); };
   sectionSel.onchange = () => load(true);
   $('#bank-source').onchange = () => load(true);
+  $('#bank-tag').onchange = () => load(true);
   $('#btn-bank-search').onclick = () => load(true);
   $('#bank-q').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); load(true); } };
   $('#btn-bank-more').onclick = () => load(false);
+  $('#btn-custom-upload').onclick = async () => {
+    const input = $('#custom-file');
+    const files = Array.from(input.files || []);
+    const btn = $('#btn-custom-upload');
+    const hint = $('#custom-hint');
+    if (!files.length) { toast('请先选择 PDF 或图片文件', 'error'); return; }
+    btn.disabled = true;
+    let ok = 0;
+    const errors = [];
+    for (let i = 0; i < files.length; i++) {
+      const fd = new FormData();
+      fd.append('file', files[i]);
+      hint.textContent = '正在识别 ' + (i + 1) + '/' + files.length + '：' + files[i].name + '（扫描件会稍慢）…';
+      try {
+        const r = await api('/api/custom-bank/upload', { method: 'POST', body: fd });
+        ok += 1;
+        hint.textContent = files[i].name + ' 切出 ' + r.cards + ' 张题卡';
+      } catch (e) {
+        errors.push(files[i].name + '：' + e.message);
+      }
+    }
+    btn.disabled = false;
+    input.value = '';
+    hint.textContent = ok ? ('已完成 ' + ok + ' 个文件' + (errors.length ? '；失败 ' + errors.length + ' 个' : '')) : '处理失败';
+    if (errors.length) toast(errors.join('\n'), 'error');
+    if (ok) {
+      // 上传后直接筛到“自定义题库”，让新切出的题卡立刻出现
+      $('#bank-q').value = '';
+      chapterSel.value = '';
+      fillSections();
+      $('#bank-source').value = '自定义';
+      $('#bank-tag').value = '';
+      await loadCustomSources();
+      await load(true);
+    } else {
+      await loadCustomSources();
+    }
+  };
+  loadCustomSources();
   load(true);
 }
 
@@ -1412,6 +1502,7 @@ async function loadQuizPool() {
   const sections = Array.isArray(q.filter.sections) ? q.filter.sections : [];
   sections.forEach((sid) => params.append('section_ids', sid));
   if (q.filter.source) params.set('source', q.filter.source);
+  if (q.filter.tag) params.set('tag', q.filter.tag);
   try {
     const r = await api('/api/bank/pool?' + params.toString());
     q.pool = r.items || [];
@@ -1523,6 +1614,7 @@ function renderQuizStage() {
     '<strong>' + esc(card.coord || '') + '</strong>' +
     '<span class="muted small">' + esc(card.number || '') + '</span>' +
     (card.book_page || card.pdf_page ? '<span class="muted small">' + (card.book_page ? '原书第 ' + esc(card.book_page) + ' 页' : '') + (card.pdf_page ? '（PDF 第 ' + esc(card.pdf_page) + ' 页）' : '') + '</span>' : '') +
+    (card.tags || []).map((t) => '<span class="tag gray">' + esc(t.name || '') + '</span>').join('') +
     '</div>';
   let body = '';
   if (r.mode === 'text') {
@@ -1585,6 +1677,8 @@ function renderQuizStage() {
 
 async function viewQuiz() {
   const t = await ensureTaxonomy();
+  let quizTags = [];
+  try { quizTags = (await api('/api/bank/tags')).items || []; } catch (e) { quizTags = []; }
   const q = state.quiz;
   const validIds = new Set(t.chapters.flatMap((ch) => ch.sections.map((s) => s.id)));
   if (!Array.isArray(q.filter.sections)) q.filter.sections = [];
@@ -1613,7 +1707,10 @@ async function viewQuiz() {
       '<div class="sub">可按多个章节、多个小节合并范围，或沿用考情与复习计划里勾选的考试范围；题卡打散随机抽取，先看题目再显示解析</div></div></div>' +
     '<div class="card">' +
       '<div class="toolbar">' +
-        '<select id="quiz-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option></select>' +
+        '<select id="quiz-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option><option value="自定义">自定义题库</option></select>' +
+      '<select id="quiz-tag"><option value="">全部标签</option>' +
+        quizTags.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
+        '</select>' +
         '<button class="btn primary" id="btn-quiz-reshuffle" type="button">重新洗牌 / 开始</button>' +
         '<button class="btn" id="btn-quiz-draw" type="button">抽一题</button>' +
       '</div>' +
@@ -1633,7 +1730,9 @@ async function viewQuiz() {
     '<div id="quiz-stage"></div>';
   const scopeDetails = $('#quiz-scope-details');
   const sourceSel = $('#quiz-source');
+  const tagSel = $('#quiz-tag');
   sourceSel.value = q.filter.source || '';
+  tagSel.value = q.filter.tag || '';
   const readScope = () => $$('#quiz-scope-list input[data-qsid]:checked').map((x) => x.dataset.qsid);
   const updateScopeUi = () => {
     const ids = readScope();
@@ -1700,6 +1799,7 @@ async function viewQuiz() {
     loadQuizPool();
   };
   sourceSel.onchange = () => { q.filter.source = sourceSel.value; loadQuizPool(); };
+  tagSel.onchange = () => { q.filter.tag = tagSel.value; loadQuizPool(); };
   $('#btn-quiz-reshuffle').onclick = () => { updateScopeUi(); loadQuizPool(); };
   $('#btn-quiz-draw').onclick = () => {
     updateScopeUi();

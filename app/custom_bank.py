@@ -1,0 +1,524 @@
+"""用户自定义题库：上传 PDF/图片 -> OCR/文字定位 -> 智能切题截图 -> 分类打标签。"""
+from __future__ import annotations
+
+import io
+import json
+import re
+import uuid
+from pathlib import Path
+
+from PIL import Image
+
+from . import config, extract, kb, tagging
+from .db import connect
+from .utils import now_iso
+
+CUSTOM_DIR = config.DATA_DIR / "custom_cards"
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+SUPPORTED_EXTS = {".pdf"} | IMAGE_EXTS
+MAX_CUSTOM_PAGES = max(1, int(getattr(config, "MAX_OCR_PAGES", 30) or 30))
+MAX_CUSTOM_ITEMS = 120
+
+# 题号行：1. / 1、 / 1． / 第1题 / 例1
+_QSTART_RE = re.compile(r"^\s*(?:第\s*\d{1,3}\s*题|例\s*\d{1,3}|\d{1,3}\s*[.、．])\s*")
+_ANSWER_HEAD_RE = re.compile(r"^\s*(参考答案(?:与解析)?|答案(?:与解析)?|解析)\s*[:：]?\s*$")
+
+
+class CustomBankError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------- 数据库与文件
+def _image_dir(user_id: int) -> Path:
+    d = CUSTOM_DIR / str(user_id)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def image_path(user_id: int, image_filename: str) -> Path:
+    return _image_dir(user_id) / image_filename
+
+
+def create_source(user_id: int, filename: str, page_count: int = 0) -> int:
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO custom_sources (user_id, filename, status, card_count, page_count, created_at) "
+            "VALUES (?, ?, 'processing', 0, ?, ?)",
+            (user_id, filename[:200], page_count, now_iso()),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+
+
+def _source_dict(row) -> dict:
+    d = dict(row)
+    return {
+        "id": d["id"],
+        "filename": d["filename"],
+        "status": d["status"],
+        "error": d.get("error"),
+        "card_count": d.get("card_count", 0),
+        "page_count": d.get("page_count", 0),
+        "created_at": d["created_at"],
+    }
+
+
+def list_sources(user_id: int) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM custom_sources WHERE user_id = ? ORDER BY id DESC LIMIT 100",
+            (user_id,),
+        ).fetchall()
+    return [_source_dict(r) for r in rows]
+
+
+def _parse_tags(raw: str | None) -> list[dict]:
+    try:
+        tags = json.loads(raw or "[]")
+    except ValueError:
+        tags = []
+    out = []
+    for t in tags if isinstance(tags, list) else []:
+        if isinstance(t, dict) and t.get("id") and t.get("name"):
+            out.append({"id": str(t["id"]), "name": str(t["name"])})
+        elif isinstance(t, str):
+            out.append({"id": t, "name": t})
+    return out
+
+
+def card_from_row(row) -> dict:
+    d = dict(row)
+    tags = _parse_tags(d.get("tags_json"))
+    sid = d.get("section_id") or ""
+    found = kb.find_section(sid) if sid else None
+    chapter_id = found["chapter"]["id"] if found else ""
+    chapter_title = found["chapter"]["title"] if found else ""
+    section_title = found["section"]["title"] if found else ""
+    page_no = d.get("page_no")
+    first_line = ((d.get("text") or "").strip().splitlines() or [""])[0][:40]
+    title = d.get("title") or first_line
+    coord = f"{d.get('filename', '自定义题库')} · 第 {page_no} 页 · {title or ('第 ' + str(d.get('seq', '')) + ' 题')}"
+    return {
+        "id": d["id"],
+        "source": "自定义",
+        "source_name": d.get("filename") or "自定义题库",
+        "custom": True,
+        "type": "custom",
+        "number": f"第{d.get('seq', 0)}题",
+        "coord": coord,
+        "coord_long": coord,
+        "chapter_id": chapter_id,
+        "section_id": sid,
+        "chapter_title": chapter_title,
+        "section_title": section_title,
+        "book_page": None,
+        "pdf_page": page_no,
+        "incomplete": True,
+        "text_ok": False,
+        "stem": d.get("text") or "",
+        "solution": "",
+        "combined": False,
+        "tags": tags,
+        "created_at": d.get("created_at"),
+    }
+
+
+def get_card(user_id: int, card_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT cc.*, cs.filename FROM custom_cards cc "
+            "JOIN custom_sources cs ON cs.id = cc.source_id "
+            "WHERE cc.id = ? AND cc.user_id = ?",
+            (card_id, user_id),
+        ).fetchone()
+    return card_from_row(row) if row else None
+
+
+def list_cards(
+    user_id: int,
+    *,
+    q: str = "",
+    chapter_id: str = "",
+    section_id: str = "",
+    source: str = "",
+    tag_id: str = "",
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    if source and source != "自定义":
+        return [], 0
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT cc.*, cs.filename FROM custom_cards cc "
+            "JOIN custom_sources cs ON cs.id = cc.source_id "
+            "WHERE cc.user_id = ? ORDER BY cc.source_id DESC, cc.seq ASC",
+            (user_id,),
+        ).fetchall()
+    cards = [card_from_row(r) for r in rows]
+    if chapter_id:
+        cards = [c for c in cards if c.get("chapter_id") == chapter_id]
+    if section_id:
+        cards = [c for c in cards if c.get("section_id") == section_id]
+    if tag_id:
+        cards = [c for c in cards if tag_id in {t["id"] for t in c.get("tags") or []}]
+    if q:
+        needle = q.strip().lower()
+        if needle:
+            def score(c: dict) -> int:
+                text = (c.get("stem") or "").lower()
+                tags = " ".join(t["name"] for t in c.get("tags") or []).lower()
+                n = text.count(needle) * 3 + tags.count(needle) * 2
+                if needle in (c.get("coord") or "").lower():
+                    n += 1
+                return n
+            scored = [(score(c), c) for c in cards]
+            cards = [c for s, c in scored if s > 0]
+    total = len(cards)
+    return cards[offset : offset + limit], total
+
+
+def delete_source(user_id: int, source_id: int) -> bool:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM custom_sources WHERE id = ? AND user_id = ?", (source_id, user_id)
+        ).fetchone()
+        if not row:
+            return False
+        images = [
+            r["image_filename"]
+            for r in conn.execute(
+                "SELECT image_filename FROM custom_cards WHERE source_id = ? AND user_id = ?",
+                (source_id, user_id),
+            ).fetchall()
+        ]
+        conn.execute("DELETE FROM custom_sources WHERE id = ? AND user_id = ?", (source_id, user_id))
+        conn.commit()
+    for name in images:
+        try:
+            image_path(user_id, name).unlink(missing_ok=True)
+        except OSError:
+            pass
+    return True
+
+
+def count_cards(user_id: int) -> int:
+    with connect() as conn:
+        row = conn.execute("SELECT COUNT(*) AS n FROM custom_cards WHERE user_id = ?", (user_id,)).fetchone()
+    return int(row["n"] if row else 0)
+
+
+# ---------------------------------------------------------------- 页面识别
+def _answer_heading(text: str) -> bool:
+    return bool(_ANSWER_HEAD_RE.match((text or "").strip()))
+
+
+def _question_start(text: str) -> bool:
+    return bool(_QSTART_RE.match((text or "").strip()))
+
+
+def _header_like(text: str) -> bool:
+    t = re.sub(r"\s+", "", (text or "").strip())
+    if not t:
+        return True
+    if len(t) <= 6 and re.fullmatch(r"第?\d+页?", t):
+        return True
+    if re.match(r"^[一二三四五六七八九十]+[、.．]", t):
+        return True
+    if re.match(r"^(一|二|三|四|五|六|七|八|九|十)?[、.．]?\s*(选择题|填空题|判断题|解答题|计算题|证明题|综合题)", t):
+        return True
+    return bool(re.match(r"^(第[一二三四五六七八九十]+章|高等数学|高数|练习题|习题)", t))
+
+
+def _line_entries_from_pdf(page, scale: float) -> list[dict]:
+    """PyMuPDF 文字层：按行取文字和 bbox（换算成渲染后的像素坐标）。"""
+    out = []
+    try:
+        data = page.get_text("dict")
+    except Exception:  # noqa: BLE001
+        data = {}
+    for block in data.get("blocks") or []:
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines") or []:
+            text = "".join(str(s.get("text") or "") for s in (line.get("spans") or [])).strip()
+            if not text:
+                continue
+            bbox = line.get("bbox") or (0, 0, 0, 0)
+            out.append(
+                {
+                    "text": text,
+                    "x0": float(bbox[0]) * scale,
+                    "y0": float(bbox[1]) * scale,
+                    "x1": float(bbox[2]) * scale,
+                    "y1": float(bbox[3]) * scale,
+                }
+            )
+    return out
+
+
+def _line_entries_from_ocr(img) -> list[dict]:
+    try:
+        import numpy as np
+        from .extract import _OCR_LOCK, _get_ocr
+
+        with _OCR_LOCK:
+            result, _ = _get_ocr()(np.array(img.convert("RGB")))
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for item in result or []:
+        if not isinstance(item, (list, tuple)) or len(item) < 2:
+            continue
+        box, text = item[0], str(item[1] or "").strip()
+        if not text:
+            continue
+        try:
+            ys = [float(p[1]) for p in box]
+            xs = [float(p[0]) for p in box]
+            out.append(
+                {
+                    "text": text,
+                    "x0": min(xs),
+                    "y0": min(ys),
+                    "x1": max(xs),
+                    "y1": max(ys),
+                }
+            )
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
+def _crop_region(img: Image.Image, y0: float, y1: float) -> Image.Image | None:
+    w, h = img.size
+    top = max(0, int(y0))
+    bottom = min(h, int(y1))
+    if bottom - top < 24:
+        return None
+    # 保留整行宽度，避免把题号/图切掉
+    return img.crop((0, top, w, bottom))
+
+
+def _append_region(item: dict, img: Image.Image, y0: float, y1: float, lines: list[dict]) -> None:
+    crop = _crop_region(img, y0, y1)
+    if crop is None:
+        return
+    old = item.get("image")
+    if old is None:
+        item["image"] = crop
+    else:
+        merged = Image.new("RGB", (max(old.width, crop.width), old.height + crop.height), "white")
+        merged.paste(old, (0, 0))
+        merged.paste(crop, (0, old.height))
+        item["image"] = merged
+    extra = _region_text(lines, y0, y1)
+    if extra:
+        item["text"] = ((item.get("text") or "") + "\n" + extra).strip()
+
+
+def _region_text(lines: list[dict], y0: float, y1: float) -> str:
+    return "\n".join(l["text"] for l in lines if y0 <= l["y0"] < y1)
+
+
+def _items_from_page(img: Image.Image, lines: list[dict], page_no: int, last: dict | None, skip_answers: bool) -> tuple[list[dict], dict | None, bool]:
+    if not lines:
+        return [], last, skip_answers
+    if skip_answers:
+        return [], last, True
+    # 遇「参考答案/解析」标题后，后面的题号段落都不要再切题
+    answer_at = next((i for i, l in enumerate(lines) if _answer_heading(l["text"])), None)
+    if answer_at is not None:
+        lines = lines[:answer_at]
+        skip_answers = True
+    if not lines:
+        return [], last, skip_answers
+    lines.sort(key=lambda l: (l["y0"], l["x0"]))
+    starts = [i for i, l in enumerate(lines) if _question_start(l["text"])]
+    new_items: list[dict] = []
+    if not starts:
+        whole_text = _region_text(lines, 0, img.height)
+        if last is not None:
+            _append_region(last, img, 0, img.height, lines)
+        elif len(whole_text.strip()) >= 20:
+            item = {"page_no": page_no, "image": None, "text": ""}
+            _append_region(item, img, 0, img.height, lines)
+            if item["image"] is not None:
+                new_items.append(item)
+                last = item
+        return new_items, last, skip_answers
+
+    first_start = starts[0]
+    top_y = max(0, lines[first_start]["y0"] - 8)
+    top_text = _region_text(lines, 0, top_y)
+    if last is not None and top_text and not _header_like(top_text) and len(top_text.strip()) >= 10:
+        _append_region(last, img, 0, top_y, lines)
+
+    for pos, li in enumerate(starts):
+        y0 = max(0, lines[li]["y0"] - 8)
+        if pos + 1 < len(starts):
+            y1 = max(y0, lines[starts[pos + 1]]["y0"] - 8)
+        else:
+            y1 = img.height
+        if y1 - y0 < 24:
+            continue
+        item = {"page_no": page_no, "image": None, "text": ""}
+        _append_region(item, img, y0, y1, lines)
+        if item["image"] is not None:
+            new_items.append(item)
+            last = item
+        if len(new_items) >= MAX_CUSTOM_ITEMS:
+            break
+    return new_items, last, skip_answers
+
+
+def _slice_pdf(data: bytes) -> list[dict]:
+    try:
+        import pymupdf
+    except Exception as e:  # noqa: BLE001
+        raise CustomBankError("缺少 PyMuPDF，无法读取 PDF 页面") from e
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except Exception as e:  # noqa: BLE001
+        raise CustomBankError(f"PDF 无法打开：{e}") from e
+    scale = 1.7
+    items: list[dict] = []
+    last: dict | None = None
+    skip_answers = False
+    try:
+        for page_no, page in enumerate(doc, 1):
+            if page_no > MAX_CUSTOM_PAGES or len(items) >= MAX_CUSTOM_ITEMS:
+                break
+            try:
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+                img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+            except Exception:  # noqa: BLE001
+                continue
+            lines = _line_entries_from_pdf(page, scale)
+            page_text = "".join(l["text"] for l in lines)
+            if len(page_text.strip()) < 12:
+                lines = _line_entries_from_ocr(img)
+            new_items, last, skip_answers = _items_from_page(img, lines, page_no, last, skip_answers)
+            items.extend(new_items)
+    finally:
+        doc.close()
+    return items
+
+
+def _slice_image(data: bytes) -> list[dict]:
+    try:
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception as e:  # noqa: BLE001
+        raise CustomBankError(f"图片无法打开：{e}") from e
+    # 大图适当放大/保持；OCR 用原图
+    lines = _line_entries_from_ocr(img)
+    items, _last, _skip = _items_from_page(img, lines, 1, None, False)
+    return items
+
+
+def slice_source(filename: str, data: bytes) -> list[dict]:
+    ext = Path(filename).suffix.lower()
+    if ext == ".pdf":
+        return _slice_pdf(data)
+    if ext in IMAGE_EXTS:
+        return _slice_image(data)
+    raise CustomBankError("自定义题库目前支持 PDF、PNG、JPG、JPEG、WEBP、BMP；Word/PPT 请先另存为 PDF 再上传")
+
+
+# ---------------------------------------------------------------- AI 分类与落库
+def _classification(user_id: int, items: list[dict], cfg: dict | None) -> list[dict]:
+    local = []
+    for i, item in enumerate(items, 1):
+        sid = tagging.local_section(item.get("text") or "")
+        tags = tagging.tags_for_card({"stem": item.get("text") or "", "section_id": sid})
+        title = (item.get("text") or "").strip().splitlines()[0][:40] if (item.get("text") or "").strip() else ""
+        local.append({"section_id": sid, "tags": tags, "title": title})
+    if cfg:
+        try:
+            from . import llm
+
+            for start in range(0, len(items), 12):
+                batch = items[start : start + 12]
+                ai_items = [{"index": start + j + 1, "text": (x.get("text") or "")[:900]} for j, x in enumerate(batch)]
+                got = tagging.ai_classify(cfg, ai_items)
+                for j, x in enumerate(batch):
+                    idx = start + j + 1
+                    if idx in got:
+                        local[idx - 1] = {
+                            "section_id": got[idx]["section_id"],
+                            "tags": got[idx]["tags"],
+                            "title": got[idx].get("title") or local[idx - 1]["title"],
+                        }
+        except Exception:  # noqa: BLE001
+            pass
+    for i, item in enumerate(items):
+        if not local[i].get("section_id"):
+            sections = tagging.TAGS_BY_SECTION
+            # local 分类可能失败时，从题目标签反推第一个常见小节
+            for tag in local[i].get("tags") or []:
+                tag_info = tagging.TAG_BY_ID.get(tag.get("id"))
+                if tag_info and tag_info.get("section_ids"):
+                    local[i]["section_id"] = tag_info["section_ids"][0]
+                    break
+            if not local[i].get("section_id"):
+                # 最后兜底：保留无分类，但标签仍存在
+                sid = ""
+                local[i]["section_id"] = sid
+            if not local[i].get("tags"):
+                local[i]["tags"] = [{"id": "uncategorized", "name": "未分类"}]
+        item["classification"] = local[i]
+    return items
+
+
+def finish_upload(user_id: int, source_id: int, filename: str, data: bytes, cfg: dict | None) -> dict:
+    try:
+        items = slice_source(filename, data)
+        if not items:
+            raise CustomBankError("没有识别出题目，请确认上传的是题目 PDF/图片，或图片清晰度足够")
+        items = _classification(user_id, items, cfg)
+        cards = []
+        with connect() as conn:
+            for idx, item in enumerate(items, 1):
+                card_id = "uc-" + uuid.uuid4().hex[:12]
+                image_filename = card_id + ".png"
+                image = item.get("image")
+                if image is None:
+                    continue
+                image.save(image_path(user_id, image_filename), format="PNG", optimize=True)
+                cls = item.get("classification") or {}
+                tags = cls.get("tags") or [{"id": "uncategorized", "name": "未分类"}]
+                sid = cls.get("section_id") or ""
+                title = cls.get("title") or ((item.get("text") or "").strip().splitlines()[0][:40] if item.get("text") else "")
+                conn.execute(
+                    "INSERT INTO custom_cards "
+                    "(id, source_id, user_id, seq, page_no, image_filename, title, text, section_id, tags_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        card_id,
+                        source_id,
+                        user_id,
+                        idx,
+                        int(item.get("page_no") or 0),
+                        image_filename,
+                        title,
+                        (item.get("text") or "")[:8000],
+                        sid,
+                        json.dumps(tags, ensure_ascii=False),
+                        now_iso(),
+                    ),
+                )
+                cards.append(card_id)
+            page_count = max([int(x.get("page_no") or 0) for x in items] or [0])
+            conn.execute(
+                "UPDATE custom_sources SET status = 'done', error = NULL, card_count = ?, page_count = ? WHERE id = ?",
+                (len(cards), page_count, source_id),
+            )
+            conn.commit()
+        return {"cards": len(cards), "page_count": page_count}
+    except Exception as e:
+        with connect() as conn:
+            conn.execute(
+                "UPDATE custom_sources SET status = 'error', error = ? WHERE id = ?",
+                (str(e)[:500], source_id),
+            )
+            conn.commit()
+        raise

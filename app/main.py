@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from . import bank, kb
 from .config import STATIC_DIR
 from .db import init_db
-from .routers import account, admin, auth, bank as bank_router, billing, mock_exam, preflight, share, study, support
+from .routers import account, admin, auth, bank as bank_router, billing, custom_bank, mock_exam, preflight, share, study, support
 
 
 @asynccontextmanager
@@ -28,6 +28,7 @@ app.include_router(account.router)
 app.include_router(study.router)
 app.include_router(mock_exam.router)
 app.include_router(preflight.router)
+app.include_router(custom_bank.router)
 app.include_router(billing.router)
 app.include_router(billing.feedback_router)
 app.include_router(admin.router)

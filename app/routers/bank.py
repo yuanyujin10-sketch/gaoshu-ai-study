@@ -4,15 +4,40 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 
-from .. import bank, crops
+from .. import bank, crops, custom_bank, tagging
 from ..deps import active_user
 
 router = APIRouter(prefix="/api/bank", tags=["bank"])
 
 
+def _decorate(card: dict) -> dict:
+    if card.get("custom"):
+        card = dict(card)
+        card.setdefault("tags", [])
+        return card
+    card = dict(card)
+    card["tags"] = tagging.tags_for_card(card)
+    return card
+
+
+def _find_card(user_id: int, card_id: str) -> dict | None:
+    if card_id.startswith("uc-"):
+        return custom_bank.get_card(user_id, card_id)
+    return bank.card_detail(card_id)
+
+
 @router.get("/stats")
 def stats(user: dict = Depends(active_user)):
-    return bank.stats()
+    data = dict(bank.stats())
+    custom = custom_bank.count_cards(user["id"])
+    data["custom_cards"] = custom
+    data["total_cards"] = int(data.get("total_cards") or 0) + custom
+    return data
+
+
+@router.get("/tags")
+def tags(user: dict = Depends(active_user)):
+    return {"items": tagging.list_tags()}
 
 
 @router.get("/cards")
@@ -20,6 +45,7 @@ def cards(
     chapter_id: str = "",
     section_id: str = "",
     source: str = "",
+    tag: str = "",
     q: str = "",
     limit: int = 20,
     offset: int = 0,
@@ -27,16 +53,36 @@ def cards(
 ):
     limit = max(1, min(50, limit))
     offset = max(0, offset)
-    items, total = bank.list_cards(chapter_id, section_id, source, q.strip(), limit, offset)
-    return {"items": items, "total": total, "limit": limit, "offset": offset}
+    q = q.strip()
+    combined: list[dict] = []
+    if source != "自定义":
+        global_items, _ = bank.list_cards(chapter_id, section_id, source, q, 5000, 0)
+        combined.extend(global_items)
+    if source in ("", "自定义"):
+        custom_items, _ = custom_bank.list_cards(
+            user["id"],
+            q=q,
+            chapter_id=chapter_id,
+            section_id=section_id,
+            source="自定义",
+            tag_id=tag,
+            limit=5000,
+            offset=0,
+        )
+        combined.extend(custom_items)
+    combined = [_decorate(c) for c in combined]
+    if tag:
+        combined = [c for c in combined if tag in {t.get("id") for t in (c.get("tags") or [])}]
+    total = len(combined)
+    return {"items": combined[offset : offset + limit], "total": total, "limit": limit, "offset": offset}
 
 
 @router.get("/cards/{card_id}")
 def card_detail(card_id: str, user: dict = Depends(active_user)):
-    card = bank.card_detail(card_id)
+    card = _find_card(user["id"], card_id)
     if not card:
         raise HTTPException(404, detail={"code": "no_card", "message": "题卡不存在"})
-    return card
+    return _decorate(card)
 
 
 @router.get("/topic")
@@ -63,23 +109,50 @@ def pool(
     chapter_id: str = "",
     section_id: str = "",
     source: str = "",
+    tag: str = "",
     chapter_ids: list[str] = Query(default=[]),
     section_ids: list[str] = Query(default=[]),
     user: dict = Depends(active_user),
 ):
-    items = bank.pool(
-        chapter_id=chapter_id,
-        section_id=section_id,
-        source=source,
-        chapter_ids=chapter_ids,
-        section_ids=section_ids,
-    )
+    items = []
+    if source != "自定义":
+        items = bank.pool(
+            chapter_id=chapter_id,
+            section_id=section_id,
+            source=source,
+            chapter_ids=chapter_ids,
+            section_ids=section_ids,
+        )
+    if source in ("", "自定义"):
+        wanted_ch = set(chapter_ids or []) | ({chapter_id} if chapter_id else set())
+        wanted_sec = set(section_ids or []) | ({section_id} if section_id else set())
+        custom_items, _ = custom_bank.list_cards(
+            user["id"], chapter_id=chapter_id, section_id=section_id, source="自定义",
+            tag_id=tag, limit=5000, offset=0,
+        )
+        if wanted_ch:
+            custom_items = [c for c in custom_items if c.get("chapter_id") in wanted_ch]
+        if wanted_sec:
+            custom_items = [c for c in custom_items if c.get("section_id") in wanted_sec]
+        items.extend(custom_items)
+    items = [_decorate(c) for c in items]
+    if tag:
+        items = [c for c in items if tag in {t.get("id") for t in (c.get("tags") or [])}]
     return {"items": items, "total": len(items)}
 
 
 @router.get("/quiz/{card_id}")
 def quiz_card(card_id: str, user: dict = Depends(active_user)):
     """抽题模式：返回题卡与展示方式；截图题卡会尝试拆分题目/解析。"""
+    custom = custom_bank.get_card(user["id"], card_id)
+    if custom:
+        return {
+            "card": _decorate(custom),
+            "mode": "image_full",
+            "can_hide": False,
+            "question_image": f"/api/bank/quiz-image?card_id={card_id}&part=question",
+            "answer_image": f"/api/bank/quiz-image?card_id={card_id}&part=answer",
+        }
     card = bank.card_detail(card_id)
     if not card:
         raise HTTPException(404, detail={"code": "no_card", "message": "题卡不存在"})
@@ -106,6 +179,12 @@ def quiz_card(card_id: str, user: dict = Depends(active_user)):
 
 @router.get("/quiz-image")
 def quiz_image(card_id: str, part: str = "question", user: dict = Depends(active_user)):
+    custom = custom_bank.get_card(user["id"], card_id)
+    if custom:
+        path = custom_bank.image_path(user["id"], card_id + ".png")
+        if not path.exists():
+            raise HTTPException(404, detail={"code": "no_image", "message": "自定义题卡截图不存在"})
+        return FileResponse(str(path), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
     card = bank.card_detail(card_id)
     if not card or not card.get("incomplete"):
         raise HTTPException(404, detail={"code": "no_crop", "message": "这张题卡没有单题截图"})
@@ -124,6 +203,12 @@ def quiz_image(card_id: str, part: str = "question", user: dict = Depends(active
 @router.get("/crop")
 def crop_image(card_id: str, user: dict = Depends(active_user)):
     """单题裁剪图（只针对文字不完整的题卡）；不存在时按需生成一次。"""
+    custom = custom_bank.get_card(user["id"], card_id)
+    if custom:
+        path = custom_bank.image_path(user["id"], card_id + ".png")
+        if not path.exists():
+            raise HTTPException(404, detail={"code": "no_image", "message": "自定义题卡截图不存在"})
+        return FileResponse(str(path), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
     card = bank.card_detail(card_id)
     if not card or not card.get("incomplete"):
         raise HTTPException(404, detail={"code": "no_crop", "message": "这张题卡没有单题截图"})
