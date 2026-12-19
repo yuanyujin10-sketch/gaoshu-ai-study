@@ -230,6 +230,11 @@ def lecture_detail(lecture_id: str, user: dict = Depends(current_user)):
 def lecture_script(lecture_id: str, payload: ScriptIn, user: dict = Depends(entitled_user)):
     if payload.mode not in ("explain", "video"):
         payload.mode = "explain"
+    # 视频分镜脚本是创作者（管理员）自用的功能，普通用户只开放「AI 讲解本讲」
+    if payload.mode == "video" and not user.get("is_admin"):
+        raise HTTPException(
+            403, detail={"code": "creator_only", "message": "视频分镜脚本仅供创作者（管理员）使用。"}
+        )
     return ai.lecture_explain(_cfg(user), lecture_id, payload.focus.strip()[:300], payload.mode)
 
 

@@ -796,7 +796,8 @@ async function viewLectures() {
   const lecs = r.lectures;
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>速成课</h2>' +
-      '<div class="sub">12 讲书面化全稿 · 按讲 / 时间段查看，可让 AI 讲解或生成视频分镜脚本</div></div></div>' +
+      '<div class="sub">12 讲书面化全稿 · 按讲 / 时间段查看，可让 AI 讲解本讲' +
+      (state.user && state.user.is_admin ? '；管理员可生成视频分镜脚本（创作者自用）' : '') + '</div></div></div>' +
     '<div id="lec-list">' +
       lecs.map((l) =>
         '<div class="lecture-card" data-lec="' + esc(l.id) + '">' +
@@ -826,7 +827,9 @@ function renderLectureDetail() {
     '<div class="card" style="padding:12px 16px">' +
       '<div class="chips">' +
         '<button class="btn small primary" id="btn-lec-explain">AI 讲解本讲</button>' +
-        '<button class="btn small" id="btn-lec-video">生成视频分镜脚本</button>' +
+        (state.user && state.user.is_admin
+          ? '<button class="btn small" id="btn-lec-video">生成视频分镜脚本（创作者）</button>'
+          : '') +
       '</div>' +
       '<div id="lec-ai-result"></div>' +
     '</div>' +
@@ -857,7 +860,8 @@ function renderLectureDetail() {
     }
   };
   $('#btn-lec-explain').onclick = () => run('explain');
-  $('#btn-lec-video').onclick = () => run('video');
+  const lecVideoBtn = $('#btn-lec-video');
+  if (lecVideoBtn) lecVideoBtn.onclick = () => run('video');
 }
 
 /* ============================================================ 搜题 */

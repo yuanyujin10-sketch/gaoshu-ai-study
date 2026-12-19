@@ -127,10 +127,31 @@ def test_ai_paths_material_solve_ask_plan_script(client, monkeypatch):
     assert r.status_code == 200
     assert r.json()["ai_used"] is True and "复习计划" in r.json()["content"]
 
-    # 5) 速成课视频脚本
+    # 5) 速成课视频脚本（仅创作者/管理员可用）
+    from app.db import connect
+
+    with connect() as conn:
+        conn.execute("UPDATE users SET is_admin = 1 WHERE username = 'aipath'")
+        conn.commit()
     r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "video"})
     assert r.status_code == 200
     assert r.json()["ai_used"] is True and "视频分镜" in r.json()["content"]
+
+
+def test_video_script_creator_only(client):
+    token, _ = _register(client, "regular_video_user")
+    from app.db import connect
+
+    with connect() as conn:
+        conn.execute("UPDATE users SET is_admin = 0 WHERE username = 'regular_video_user'")
+        conn.commit()
+    # 普通用户：AI 讲解本讲可用
+    r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "explain"})
+    assert r.status_code == 200
+    # 视频分镜脚本只给创作者（管理员）
+    r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "video"})
+    assert r.status_code == 403
+    assert r.json()["detail"]["code"] == "creator_only"
 
 
 def test_solve_image_with_vision_model(client, monkeypatch):
