@@ -9,7 +9,7 @@ import base64
 import re
 from pathlib import Path
 
-from . import kb, llm
+from . import bank, kb, llm
 from .help import HELP_GUIDE, offline_support_answer
 
 SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "内置AI.md"
@@ -34,6 +34,29 @@ def _context(hits: list[dict], limit: int = 5, chars: int = 1500) -> str:
     for h in hits[:limit]:
         parts.append(f"【{h['source']}·{h['heading']}】\n{h['text'][:chars]}")
     return "\n\n".join(parts)
+
+
+def _question_context(qcards: list[dict], limit: int = 4) -> str:
+    parts = []
+    for c in qcards[:limit]:
+        heading = f"{c['source']}·{c.get('section_title') or c.get('chapter_title')}·{c['number']}"
+        sol = (c.get("solution") or "").strip()
+        if sol:
+            body = f"题目：{(c.get('stem') or '')[:600]}\n解答：{sol[:800]}"
+        else:
+            body = (c.get("stem") or "")[:900]
+        parts.append(f"【题库·{heading}】\n{body}")
+    return "\n\n".join(parts)
+
+
+def _question_sources(qcards: list[dict], limit: int = 4) -> list[dict]:
+    return [
+        {
+            "source": "题库",
+            "heading": f"{c['source']} · {c.get('section_title') or c.get('chapter_title')} · {c['number']}",
+        }
+        for c in qcards[:limit]
+    ]
 
 
 def _sources(hits: list[dict], n: int = 6) -> list[dict]:
@@ -76,7 +99,8 @@ def ask_builtin(
     page_context = (page_context or "").strip()[:300]
     query = "\n".join(x for x in (page_context, selected_text, question) if x)
     hits = kb.retrieve(query, 8)
-    sources = _sources(hits)
+    qcards = bank.search(query, 4)
+    sources = _sources(hits) + _question_sources(qcards)
     if not cfg:
         return {
             "answer": _fallback_answer(hits, "尚未配置 API Key"),
@@ -96,9 +120,12 @@ def ask_builtin(
             f"【用户选中的内容（要针对它回答；若其中有错误或歧义请指出）】\n{selected_text}"
         )
     parts.append(f"【检索到的参考资料】\n{_context(hits)}")
+    if qcards:
+        parts.append(f"【题库中的相关题卡（教材例题/课后习题，含原书解答；可引用）】\n{_question_context(qcards)}")
     parts.append(
         "请针对用户的问题作答：先明确回答用户问的那一点，再给考点定位、关键步骤/公式与必要的延伸；"
-        "紧扣选中内容或问题，不要输出空话、套话和泛泛的学习建议；引用资料时标注来源。\n\n"
+        "紧扣选中内容或问题，不要输出空话、套话和泛泛的学习建议；引用资料时标注来源。"
+        "如果题库里有相关例题/习题，可以点明题号并说明它和当前问题的联系。\n\n"
         f"用户的问题：{question}"
     )
     messages.append({"role": "user", "content": "\n\n".join(parts)})
@@ -469,7 +496,8 @@ def _offline_solve(text: str, error: str | None) -> dict:
 
 def _solve_text(cfg: dict | None, text: str, recognized: str | None = None) -> dict:
     hits = kb.retrieve(text[:3000], 6)
-    sources = _sources(hits)
+    qcards = bank.search(text[:3000], 4)
+    sources = _sources(hits) + _question_sources(qcards)
     if not cfg:
         out = _offline_solve(text, "尚未配置 API Key，无法生成解答")
         out["sources"] = sources
@@ -479,7 +507,8 @@ def _solve_text(cfg: dict | None, text: str, recognized: str | None = None) -> d
         "请解答下面这道高数题，并判断考点、给出做题思路。\n\n"
         f"【可用考点清单（section_id 标题）】\n{kb.taxonomy_compact()}\n\n"
         f"【相关知识库片段】\n{_context(hits, limit=5, chars=900)}\n\n"
-        f"【题目】\n{text[:6000]}\n\n"
+        + (f"【题库中的相关题卡（教材例题/课后习题）】\n{_question_context(qcards)}\n\n" if qcards else "")
+        + f"【题目】\n{text[:6000]}\n\n"
         "只输出一个 JSON 对象，格式：\n"
         '{"recognized_text":"题目原文",'
         '"exam_points":[{"section_id":"ch3-s2","title":"第二节 洛必达法则"}],'

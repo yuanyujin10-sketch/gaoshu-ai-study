@@ -272,6 +272,26 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 .ai-select-btn { position: fixed; z-index: 80; border: none; border-radius: 999px; padding: 6px 12px; font-size: 12.5px; background: #1f2937; color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.25); font-family: inherit; }
 .math-src { cursor: pointer; border-radius: 4px; transition: background .15s; }
 .math-src:hover { background: rgba(59, 91, 253, .07); }
+
+/* ============================================================ 题库 / 题卡 */
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.toolbar input { flex: 1 1 240px; }
+.toolbar select { flex: 0 1 auto; width: auto; }
+.qcard-list { margin-top: 10px; }
+.qcard { border: 1px solid #e6ebf7; border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; background: #fff; }
+.qcard-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.qcard-no { font-weight: 600; font-size: 13.5px; }
+.qcard-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.qcard-stem { font-size: 14px; }
+.qcard-sol { margin-top: 8px; }
+.qcard-sol > summary { cursor: pointer; font-size: 13px; color: var(--primary); }
+.qcard-note { margin-top: 6px; }
+.qcard .qpage-slot { margin-top: 8px; }
+.qpage-img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.point-bank-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 18px 0 8px; }
+.point-bank-head h4 { margin: 0; font-size: 15px; }
+.topic-qcards { margin: 8px 0 4px; }
+.topic-qcards .qcard { padding: 10px 12px; }
 body.ai-open .ai-fab { display: none; }
 @media (min-width: 921px) {
   body.ai-open .layout { padding-right: var(--ai-width); }

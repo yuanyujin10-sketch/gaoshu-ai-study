@@ -252,6 +252,7 @@ const state = {
   view: 'dashboard',
   selectedSections: [],
   pendingPoint: null,
+  bankFilter: null,
   currentLecture: null,
   lectureDetail: null,
   ai: { messages: [], quote: '', context: '', sending: false, mode: 'teacher', saved: {} },
@@ -475,6 +476,7 @@ function bindAuth() {
 const NAV = [
   { id: 'dashboard', label: '应考首页', icon: '🏠' },
   { id: 'points', label: '考点体系', icon: '📚' },
+  { id: 'bank', label: '题库', icon: '🗂️' },
   { id: 'plan', label: '考情复习计划', icon: '🗓️' },
   { id: 'lectures', label: '速成课', icon: '🎬' },
   { id: 'solve', label: '搜题', icon: '🔍' },
@@ -500,6 +502,7 @@ function buildSidebar() {
 const VIEW_LABELS = {
   dashboard: '应考首页',
   points: '考点体系',
+  bank: '题库',
   plan: '考情复习计划',
   lectures: '速成课',
   solve: '搜题',
@@ -639,8 +642,10 @@ async function loadPoint(id) {
       ? '<div class="muted small">共 ' + ex.total + ' 题' + (ex.truncated ? '（展示前 12 题）' : '') + '</div>' +
         ex.problems.map((p) =>
           '<details class="problem"><summary>第 ' + esc(p.label) + ' 题</summary><div class="md">' + mdToHtml(p.md) + '</div></details>').join('')
-      : '<div class="empty">这一节没有对应的习题解析</div>');
+      : '<div class="empty">这一节没有对应的习题解析</div>') +
+    '<div id="point-bank"></div>';
   renderMath(dp);
+  loadPointBank(id, d);
 
   $('#btn-ai-point').onclick = async () => {
     const box = $('#point-ai-result');
@@ -668,6 +673,175 @@ function toggleSection(id) {
   const i = state.selectedSections.indexOf(id);
   if (i >= 0) state.selectedSections.splice(i, 1);
   else state.selectedSections.push(id);
+}
+
+async function loadPointBank(sectionId, d) {
+  const box = $('#point-bank');
+  if (!box) return;
+  try {
+    const r = await api('/api/bank/cards?section_id=' + encodeURIComponent(sectionId) + '&limit=8');
+    box.innerHTML = '<div class="point-bank-head"><h4>本节题卡（' + r.total + '）</h4>' +
+      '<button class="btn small" type="button" id="btn-point-bank-all">查看全部 →</button></div>' +
+      (r.items.length ? r.items.map(qcardHtml).join('') : '<div class="empty">本节暂无题卡</div>');
+    renderMath(box);
+    bindQCardActions(box);
+    const all = $('#btn-point-bank-all');
+    if (all) all.onclick = () => {
+      state.bankFilter = { chapter: d.chapter_id, section: d.id };
+      showView('bank');
+    };
+  } catch (e) { /* 题卡加载失败不影响考点主体 */ }
+}
+
+/* ============================================================ 题库 / 题卡 */
+function qcardHtml(card) {
+  const srcCls = card.source === '教材例题' ? 'primary' : 'amber';
+  const meta = (card.chapter_title || '') + (card.section_title ? ' · ' + card.section_title : '');
+  const incomplete = !!card.incomplete;
+  let body = '';
+  if (incomplete) {
+    body = '<div class="notice" style="margin:8px 0">这一页在资料里是「文字检索稿」，文字不完整；完整题目与解答请看原书页图。</div>' +
+      '<div class="chips"><button class="btn small primary" type="button" data-qpage="' + esc(card.id) + '">查看原书页图</button></div>' +
+      '<div class="qpage-slot" data-qpage-slot="' + esc(card.id) + '"></div>' +
+      '<details class="qcard-sol"><summary>查看文字线索（不完整）</summary><div class="md">' +
+        mdToHtml((card.stem || '') + (card.solution ? '\n\n' + card.solution : '')) + '</div></details>';
+  } else {
+    body = '<div class="md qcard-stem">' + mdToHtml(card.stem || '') + '</div>' +
+      (card.solution ? '<details class="qcard-sol"><summary>查看解答 / 原书讲解</summary><div class="md">' + mdToHtml(card.solution) + '</div></details>' : '') +
+      (card.combined ? '<div class="muted small qcard-note">本题在原书里题目与讲解写在一起，已按原样展示。</div>' : '');
+    if (card.pdf_page) {
+      body += '<div class="chips" style="margin-top:6px"><button class="btn small ghost" type="button" data-qpage="' + esc(card.id) + '">查看原书页图</button></div>' +
+        '<div class="qpage-slot" data-qpage-slot="' + esc(card.id) + '"></div>';
+    }
+  }
+  const aiBtn = incomplete ? '' : '<button class="btn small primary" type="button" data-qai="' + esc(card.id) + '">AI 讲解</button>';
+  return '<article class="qcard" data-qcard="' + esc(card.id) + '">' +
+    '<div class="qcard-head">' +
+      '<span class="tag ' + srcCls + '">' + esc(card.source) + '</span>' +
+      '<span class="qcard-no">' + esc(card.number) + '</span>' +
+      '<span class="muted small">' + esc(meta) + '</span>' +
+      '<span class="qcard-actions">' + aiBtn + '</span>' +
+    '</div>' + body + '</article>';
+}
+
+function bindQCardActions(root) {
+  if (!root) return;
+  $$('[data-qai]', root).forEach((b) => {
+    b.onclick = async () => {
+      try {
+        const card = await api('/api/bank/cards/' + encodeURIComponent(b.dataset.qai));
+        askAIAboutCard(card);
+      } catch (e) { toast(e.message, 'error'); }
+    };
+  });
+  $$('[data-qpage]', root).forEach((b) => {
+    b.onclick = () => toggleQCardPage(b.dataset.qpage, root);
+  });
+}
+
+async function toggleQCardPage(cardId, root) {
+  const slot = root.querySelector('[data-qpage-slot="' + cardId + '"]');
+  if (!slot) return;
+  if (slot.dataset.loaded === '1') {
+    slot.innerHTML = '';
+    slot.dataset.loaded = '0';
+    return;
+  }
+  slot.innerHTML = '<div class="muted small"><span class="spinner"></span>加载原书页图…</div>';
+  try {
+    const res = await fetch('/api/bank/page?card_id=' + encodeURIComponent(cardId), {
+      headers: { Authorization: 'Bearer ' + state.token },
+    });
+    if (!res.ok) throw new Error('原书页图加载失败');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    slot.innerHTML = '<img class="qpage-img" src="' + url + '" alt="原书页图" loading="lazy">';
+    slot.dataset.loaded = '1';
+  } catch (e) {
+    slot.innerHTML = '<div class="notice red">' + esc(e.message) + '</div>';
+  }
+}
+
+function askAIAboutCard(card) {
+  if (state.ai.mode !== 'teacher') setAIMode('teacher');
+  const quote = ((card.stem || '') + (card.solution ? '\n\n解答参考：' + card.solution : '')).slice(0, 2800);
+  state.ai.quote = quote;
+  setAIContext('题库 · ' + (card.section_title || card.chapter_title || '') + ' · ' + card.number);
+  toggleAIPanel(true);
+  renderAIPanel();
+  const inp = $('#ai-input');
+  if (inp) inp.value = '请讲解这道题：考点、做题思路、关键步骤和易错点。';
+  aiSend();
+}
+
+async function viewBank() {
+  const t = await ensureTaxonomy();
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>题库</h2>' +
+      '<div class="sub">教材例题 + 课后习题，按章节/小节归类；每道题一张题卡，带原书讲解，可让 AI 老师讲解</div></div></div>' +
+    '<div class="card">' +
+      '<div class="toolbar">' +
+        '<input id="bank-q" placeholder="搜索题目/知识点，例如：洛必达法则 求极限">' +
+        '<select id="bank-chapter"></select>' +
+        '<select id="bank-section"><option value="">全部小节</option></select>' +
+        '<select id="bank-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option></select>' +
+        '<button class="btn primary" id="btn-bank-search" type="button">搜索</button>' +
+      '</div>' +
+      '<div class="muted small" id="bank-count" style="margin-top:8px"></div>' +
+      '<div id="bank-list" class="qcard-list"></div>' +
+      '<div style="text-align:center;margin-top:12px"><button class="btn" id="btn-bank-more" type="button" style="display:none">加载更多</button></div>' +
+    '</div>';
+  const chapterSel = $('#bank-chapter');
+  const sectionSel = $('#bank-section');
+  chapterSel.innerHTML = '<option value="">全部章节</option>' + t.chapters.map((c) =>
+    '<option value="' + esc(c.id) + '">' + esc(c.title) + '</option>').join('');
+  const fillSections = () => {
+    const ch = t.chapters.find((c) => c.id === chapterSel.value);
+    sectionSel.innerHTML = '<option value="">全部小节</option>' + (ch
+      ? ch.sections.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.title) + '</option>').join('')
+      : '');
+  };
+  let offset = 0;
+  const load = async (reset) => {
+    if (reset) { offset = 0; $('#bank-list').innerHTML = ''; }
+    const params = new URLSearchParams();
+    const q = $('#bank-q').value.trim();
+    if (q) params.set('q', q);
+    if (chapterSel.value) params.set('chapter_id', chapterSel.value);
+    if (sectionSel.value) params.set('section_id', sectionSel.value);
+    if ($('#bank-source').value) params.set('source', $('#bank-source').value);
+    params.set('limit', '20');
+    params.set('offset', String(offset));
+    try {
+      const r = await api('/api/bank/cards?' + params.toString());
+      $('#bank-count').textContent = '共 ' + r.total + ' 张题卡' + (q ? '（按相关度排序）' : '');
+      const box = $('#bank-list');
+      if (r.items.length) {
+        box.insertAdjacentHTML('beforeend', r.items.map(qcardHtml).join(''));
+      } else if (reset) {
+        box.innerHTML = '<div class="empty">没有符合条件的题卡</div>';
+      }
+      renderMath(box);
+      bindQCardActions(box);
+      offset += r.items.length;
+      $('#btn-bank-more').style.display = offset < r.total ? '' : 'none';
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  if (state.bankFilter) {
+    chapterSel.value = state.bankFilter.chapter || '';
+    fillSections();
+    sectionSel.value = state.bankFilter.section || '';
+    state.bankFilter = null;
+  } else {
+    fillSections();
+  }
+  chapterSel.onchange = () => { fillSections(); load(true); };
+  sectionSel.onchange = () => load(true);
+  $('#bank-source').onchange = () => load(true);
+  $('#btn-bank-search').onclick = () => load(true);
+  $('#bank-q').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); load(true); } };
+  $('#btn-bank-more').onclick = () => load(false);
+  load(true);
 }
 
 /* ============================================================ 考情复习计划（合并资料上传分析） */
@@ -987,8 +1161,10 @@ function renderLectureDetail() {
       const tag = handoutTag(s.title);
       return '<article class="handout-section" id="hsec-' + i + '">' +
         '<div class="hsec-head"><span class="hsec-no">' + String(i + 1).padStart(2, '0') + '</span>' +
-        '<span class="sec-tag ' + tag.cls + '">' + tag.label + '</span></div>' +
+        '<span class="sec-tag ' + tag.cls + '">' + tag.label + '</span>' +
+        '<button class="btn small ghost" type="button" data-topic-cards="' + i + '" style="margin-left:auto">相关题卡</button></div>' +
         '<h3>' + esc(readableMath(s.title)) + '</h3>' +
+        '<div class="topic-qcards" id="tq-' + i + '"></div>' +
         '<div class="md">' + mdToHtml(s.content || '') + '</div>' +
       '</article>';
     }).join('')
@@ -1015,6 +1191,30 @@ function renderLectureDetail() {
     '</div>';
 
   renderMath($('#handout-body'));
+  $$('[data-topic-cards]', $('#handout-body')).forEach((btn) => {
+    btn.onclick = async () => {
+      const idx = btn.dataset.topicCards;
+      const slot = $('#tq-' + idx);
+      if (!slot) return;
+      if (slot.dataset.loaded === '1') {
+        slot.innerHTML = '';
+        slot.dataset.loaded = '0';
+        return;
+      }
+      slot.innerHTML = '<div class="muted small"><span class="spinner"></span>查找相关题卡…</div>';
+      try {
+        const r = await api('/api/bank/topic?lecture_id=' + encodeURIComponent(d.id) + '&topic_index=' + idx);
+        slot.innerHTML = r.cards.length
+          ? '<div class="muted small" style="margin:6px 0">相关题卡</div>' + r.cards.map(qcardHtml).join('')
+          : '<div class="muted small">这个知识点暂时没有匹配到题卡</div>';
+        slot.dataset.loaded = r.cards.length ? '1' : '0';
+        renderMath(slot);
+        bindQCardActions(slot);
+      } catch (e) {
+        slot.innerHTML = '<div class="notice red">' + esc(e.message) + '</div>';
+      }
+    };
+  });
   $$('.htoc-item').forEach((btn) => {
     btn.onclick = () => {
       const el = $('#hsec-' + btn.dataset.toc);
@@ -1848,6 +2048,7 @@ async function viewAdmin() {
 const VIEWS = {
   dashboard: viewDashboard,
   points: viewPoints,
+  bank: viewBank,
   plan: viewPlan,
   lectures: viewLectures,
   solve: viewSolve,

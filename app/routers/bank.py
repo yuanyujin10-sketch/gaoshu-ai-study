@@ -1,0 +1,58 @@
+"""题库接口：题卡列表/详情、按速成课知识点取相关题卡、原书页图。"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+
+from .. import bank
+from ..deps import current_user
+
+router = APIRouter(prefix="/api/bank", tags=["bank"])
+
+
+@router.get("/stats")
+def stats(user: dict = Depends(current_user)):
+    return bank.stats()
+
+
+@router.get("/cards")
+def cards(
+    chapter_id: str = "",
+    section_id: str = "",
+    source: str = "",
+    q: str = "",
+    limit: int = 20,
+    offset: int = 0,
+    user: dict = Depends(current_user),
+):
+    limit = max(1, min(50, limit))
+    offset = max(0, offset)
+    items, total = bank.list_cards(chapter_id, section_id, source, q.strip(), limit, offset)
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/cards/{card_id}")
+def card_detail(card_id: str, user: dict = Depends(current_user)):
+    card = bank.card_detail(card_id)
+    if not card:
+        raise HTTPException(404, detail={"code": "no_card", "message": "题卡不存在"})
+    return card
+
+
+@router.get("/topic")
+def topic_cards(
+    lecture_id: str,
+    topic_index: int = 0,
+    limit: int = 12,
+    user: dict = Depends(current_user),
+):
+    limit = max(1, min(30, limit))
+    return bank.topic_related(lecture_id, topic_index, limit)
+
+
+@router.get("/page")
+def page_image(card_id: str, user: dict = Depends(current_user)):
+    data = bank.render_page(card_id)
+    if not data:
+        raise HTTPException(404, detail={"code": "no_page", "message": "原书页图不可用"})
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})

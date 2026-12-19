@@ -1,0 +1,399 @@
+"""题库：从 AI炼化/ 的教材与习题全解抽取题卡，按知识点（小节）归类，并提供检索。
+
+- 教材例题：教材 md 里 `**例 N**` 开头；原书讲解大多和题目写在同一段，合并展示
+- 课后习题：习题全解 md 里 `**N.**` 开头，带 `**解**`/`**证**` 等解答标记的拆成题干+解答
+- 知识点映射：题卡 → 章节/小节；速成课每个知识点 → 教材小节（自动 BM25 映射）
+"""
+from __future__ import annotations
+
+import io
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+
+from . import config, kb
+
+BANK_PATH = config.DATA_DIR / "question_bank.json"
+
+EXAMPLE_RE = re.compile(r"^\*\*例\s*(\d+)\*\*[\s　]*(.*)$")
+SOLUTION_RE = re.compile(r"^\*\*(解|证|证明|解答|答案|答|分析|注|评注)\*\*")
+HEADING_RE = re.compile(r"^#{2,5}\s+")
+PAGE_RE = re.compile(r"PDF\s*第\s*(\d+)\s*页")
+INCOMPLETE_MARKERS = ("文字检索稿", "原页图")
+
+
+def _page_number(lines: list[str]) -> int | None:
+    for line in lines:
+        m = PAGE_RE.search(line)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _incomplete(raw_text: str) -> bool:
+    return any(marker in raw_text for marker in INCOMPLETE_MARKERS)
+
+
+def _clean_block(lines: list[str]) -> str:
+    kept = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[原书第") or stripped.startswith("原书第"):
+            continue
+        if "原页图" in line:
+            continue
+        if stripped.startswith(">") and "文字检索稿" in line:
+            continue
+        kept.append(line)
+    return kb.clean_md("\n".join(kept)).strip()
+
+
+def _split_solution(lines: list[str]) -> tuple[str, str, bool]:
+    """返回 (题干, 解答, 是否合并文本)。找不到解答标记时整块作为题干，combined=True。"""
+    for i, line in enumerate(lines):
+        if SOLUTION_RE.match(line):
+            stem = _clean_block(lines[:i])
+            sol = _clean_block(lines[i:])
+            return stem, sol, False
+    return _clean_block(lines), "", True
+
+
+def _textbook_titles() -> tuple[dict, dict]:
+    data = kb.load_kb()
+    ch_titles = {c["id"]: c["title"] for c in data["chapters"]}
+    sec_info = {}
+    for c in data["chapters"]:
+        for s in c["sections"]:
+            sec_info[s["id"]] = {
+                "chapter_id": c["id"],
+                "chapter_title": c["title"],
+                "section_title": s["title"],
+            }
+    return ch_titles, sec_info
+
+
+def build_bank() -> dict:
+    chapters = kb.load_kb()["chapters"]
+    ch_titles, sec_info = _textbook_titles()
+    tb_lines = kb._read_lines(kb.TEXTBOOK_FILE)
+    ex_lines = kb._read_lines(kb.EXERCISE_FILE)
+
+    cards: list[dict] = []
+
+    # ---------------- 教材例题（按小节范围抽取）
+    tb_seq = 0
+    for ch in chapters:
+        for sec in ch["sections"]:
+            start = sec["line_start"] - 1
+            end = sec["line_end"]
+            i = start
+            while i < end:
+                m = EXAMPLE_RE.match(tb_lines[i])
+                if not m:
+                    i += 1
+                    continue
+                # 例题块：到下一个例题 / 下一个 2~5 级标题 / 小节结束
+                j = i + 1
+                while j < end:
+                    if EXAMPLE_RE.match(tb_lines[j]):
+                        break
+                    if HEADING_RE.match(tb_lines[j]):
+                        break
+                    j += 1
+                block = list(tb_lines[i:j])
+                raw_block = "\n".join(block)
+                page = _page_number(block)
+                # 去掉 **例 N** 前缀，避免题干重复显示题号
+                block[0] = EXAMPLE_RE.sub(lambda mm: mm.group(2), block[0], count=1)
+                stem, sol, combined = _split_solution(block)
+                tb_seq += 1
+                cards.append(
+                    {
+                        "id": f"tb-{tb_seq:04d}",
+                        "type": "textbook_example",
+                        "source": "教材例题",
+                        "number": f"例 {m.group(1)}",
+                        "chapter_id": ch["id"],
+                        "chapter_title": ch["title"],
+                        "section_id": sec["id"],
+                        "section_title": sec["title"],
+                        "stem": stem,
+                        "solution": sol,
+                        "combined": combined,
+                        "pdf_page": page,
+                        "incomplete": _incomplete(raw_block),
+                    }
+                )
+                i = j
+
+    # ---------------- 课后习题（从习题全解抽取）
+    ex_sets = kb._parse_exercises(ex_lines, chapters)
+    ex_seq = 0
+    for s in ex_sets:
+        blocks = kb._problem_blocks(ex_lines, s["line_start"], s["line_end"])
+        ch_id = s.get("chapter_id")
+        sec_id = s.get("section_id")
+        info = sec_info.get(sec_id) if sec_id else None
+        chapter_title = info["chapter_title"] if info else ch_titles.get(ch_id, "")
+        section_title = info["section_title"] if info else ""
+        for label, md in blocks:
+            lines = md.splitlines()
+            page = _page_number(lines)
+            raw_block = md
+            # 去掉题号前缀 **N.**，题号单独存
+            if lines:
+                lines[0] = re.sub(r"^\*\*\d+\.\*\*[\s　]*", "", lines[0], count=1)
+            stem, sol, combined = _split_solution(lines)
+            if not stem and not sol:
+                continue
+            ex_seq += 1
+            set_label = s["label"]
+            cards.append(
+                {
+                    "id": f"ex-{ex_seq:04d}",
+                    "type": "exercise",
+                    "source": "课后习题",
+                    "number": f"{set_label} 第{label}题",
+                    "chapter_id": ch_id,
+                    "chapter_title": chapter_title,
+                    "section_id": sec_id,
+                    "section_title": section_title,
+                    "stem": stem,
+                    "solution": sol,
+                    "combined": combined,
+                    "pdf_page": page,
+                    "incomplete": _incomplete(raw_block),
+                }
+            )
+
+    # ---------------- 速成课知识点 -> 教材小节 映射（BM25）
+    section_docs = []
+    section_ids = []
+    for ch in chapters:
+        for sec in ch["sections"]:
+            body = kb.clean_md("\n".join(tb_lines[sec["line_start"] - 1 : sec["line_end"]]))
+            text = f"{ch['title']} {sec['title']}\n{body[:1600]}"
+            section_docs.append({"text": text})
+            section_ids.append(sec["id"])
+    sec_index = kb._BM25(section_docs)
+
+    kb_data = kb.load_kb()
+    topic_sections: dict[str, list[str]] = {}
+    topics_by_section: dict[str, list[dict]] = defaultdict(list)
+    for lec in kb_data["lectures"]:
+        detail = kb.lecture_detail(lec["id"])
+        if not detail:
+            continue
+        chap_ids = set(lec.get("chapter_ids") or [])
+        for idx, topic in enumerate(detail["sections"]):
+            q = (topic["title"] + " " + topic["content"][:800]).strip()
+            ranked = sec_index.search(q, 8)
+            picks: list[str] = []
+            for doc_i, _score in ranked:
+                sid = section_ids[doc_i]
+                if chap_ids and sid.split("-")[0] not in chap_ids:
+                    continue
+                if sid not in picks:
+                    picks.append(sid)
+                if len(picks) >= 2:
+                    break
+            # 限定在本讲章节内；抽不到就用本讲章节下猜一个
+            key = f"{lec['id']}|{idx}"
+            topic_sections[key] = picks
+            for sid in picks:
+                topics_by_section[sid].append(
+                    {
+                        "lecture_id": lec["id"],
+                        "lecture_title": lec["title"],
+                        "topic_index": idx,
+                        "title": topic["title"],
+                    }
+                )
+
+    bank = {
+        "cards": cards,
+        "topic_sections": topic_sections,
+        "topics_by_section": {k: v for k, v in topics_by_section.items()},
+        "stats": {
+            "total_cards": len(cards),
+            "textbook_examples": sum(1 for c in cards if c["type"] == "textbook_example"),
+            "exercises": sum(1 for c in cards if c["type"] == "exercise"),
+            "cards_with_separate_solution": sum(1 for c in cards if c["solution"]),
+            "cards_incomplete_text": sum(1 for c in cards if c.get("incomplete")),
+            "cards_with_page": sum(1 for c in cards if c.get("pdf_page")),
+            "topics_mapped": sum(1 for v in topic_sections.values() if v),
+            "topics_total": len(topic_sections),
+        },
+    }
+    BANK_PATH.write_text(json.dumps(bank, ensure_ascii=False), encoding="utf-8")
+    return bank
+
+
+_bank: dict | None = None
+_bank_index: kb._BM25 | None = None
+
+
+def reset_cache() -> None:
+    global _bank, _bank_index
+    _bank = None
+    _bank_index = None
+
+
+def _bank_file_fresh() -> bool:
+    if not BANK_PATH.exists():
+        return False
+    try:
+        bank_m = BANK_PATH.stat().st_mtime
+        for name in (kb.TEXTBOOK_FILE, kb.EXERCISE_FILE, kb.LECTURE_FILE):
+            if (config.MD_DIR / name).stat().st_mtime > bank_m:
+                return False
+    except OSError:
+        return False
+    return True
+
+
+def ensure_bank() -> None:
+    if _bank is None and not _bank_file_fresh():
+        build_bank()
+
+
+def load_bank() -> dict:
+    global _bank
+    if _bank is None:
+        if not _bank_file_fresh():
+            build_bank()
+        _bank = json.loads(BANK_PATH.read_text(encoding="utf-8"))
+    return _bank
+
+
+def stats() -> dict:
+    return load_bank()["stats"]
+
+
+def _index() -> kb._BM25:
+    global _bank_index
+    if _bank_index is None:
+        cards = load_bank()["cards"]
+        docs = []
+        for c in cards:
+            text = " ".join(
+                str(x)
+                for x in (
+                    c.get("number"),
+                    c.get("source"),
+                    c.get("chapter_title"),
+                    c.get("section_title"),
+                    c.get("stem"),
+                    c.get("solution"),
+                )
+                if x
+            )
+            docs.append({"text": text[:4000]})
+        _bank_index = kb._BM25(docs)
+    return _bank_index
+
+
+def search(query: str, k: int = 6, include_incomplete: bool = False) -> list[dict]:
+    """在题卡（题干+解答）里做 BM25 检索；默认排除文字不完整的题卡。"""
+    cards = load_bank()["cards"]
+    hits = _index().search(query, k * 2 if not include_incomplete else k)
+    out = []
+    for i, _score in hits:
+        card = cards[i]
+        if not include_incomplete and card.get("incomplete"):
+            continue
+        out.append(card)
+        if len(out) >= k:
+            break
+    return out
+
+
+def _matches(card: dict, chapter_id: str = "", section_id: str = "", source: str = "") -> bool:
+    if chapter_id and card.get("chapter_id") != chapter_id:
+        return False
+    if section_id and card.get("section_id") != section_id:
+        return False
+    if source and card.get("source") != source:
+        return False
+    return True
+
+
+def list_cards(
+    chapter_id: str = "",
+    section_id: str = "",
+    source: str = "",
+    q: str = "",
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    cards = load_bank()["cards"]
+    if q:
+        ranked = search(q, 300, include_incomplete=True)
+        cand = [c for c in ranked if _matches(c, chapter_id, section_id, source)]
+    else:
+        cand = [c for c in cards if _matches(c, chapter_id, section_id, source)]
+    total = len(cand)
+    return cand[offset : offset + limit], total
+
+
+def card_detail(card_id: str) -> dict | None:
+    for c in load_bank()["cards"]:
+        if c["id"] == card_id:
+            return c
+    return None
+
+
+def topic_related(lecture_id: str, topic_index: int, limit: int = 12) -> dict:
+    data = load_bank()
+    key = f"{lecture_id}|{topic_index}"
+    section_ids = data["topic_sections"].get(key, [])
+    cards = load_bank()["cards"]
+    picks = [c for c in cards if c.get("section_id") in section_ids]
+    picks.sort(key=lambda c: (0 if c["source"] == "教材例题" else 1, c["id"]))
+    return {"section_ids": section_ids, "cards": picks[:limit], "total": len(picks)}
+
+
+# ---------------------------------------------------------------- PDF 原书页图（文字检索稿的完整内容）
+def _find_pdf(kind: str) -> Path | None:
+    folder = config.BASE_DIR / "教材"
+    if not folder.exists():
+        return None
+    for p in sorted(folder.glob("*.pdf")):
+        if kind == "exercise" and "习题全解" in p.name:
+            return p
+        if kind == "textbook_example" and "高等数学" in p.name and "习题" not in p.name:
+            return p
+    return None
+
+
+def render_page(card_id: str) -> bytes | None:
+    """把题卡对应的原书 PDF 页渲染成 PNG（缓存到 data/page_cache）。"""
+    card = card_detail(card_id)
+    if not card or not card.get("pdf_page"):
+        return None
+    pdf = _find_pdf(card["type"])
+    if not pdf:
+        return None
+    page_no = int(card["pdf_page"])
+    cache = config.DATA_DIR / "page_cache" / f"{card['type']}_{page_no}.png"
+    if cache.exists():
+        return cache.read_bytes()
+    try:
+        import pypdfium2 as pdfium
+
+        doc = pdfium.PdfDocument(str(pdf))
+        try:
+            if page_no < 1 or page_no > len(doc):
+                return None
+            page = doc[page_no - 1]
+            pil_image = page.render(scale=1.7).to_pil()
+            buf = io.BytesIO()
+            pil_image.save(buf, format="PNG")
+        finally:
+            doc.close()
+    except Exception:  # noqa: BLE001
+        return None
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(buf.getvalue())
+    return buf.getvalue()
