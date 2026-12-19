@@ -100,7 +100,53 @@ function mdToHtml(src) {
   return out.join('\n');
 }
 
+/* 在 MathJax 排版之前，把 $...$ / $$...$$ 包进带 data-tex 的 span。
+   MathJax 渲染后的公式本身没法选中，这样划选时可以把原 TeX 源码还原出来，也能点击单个公式引用。 */
+function wrapMathIn(root) {
+  if (!root || !document.createTreeWalker) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || node.nodeValue.indexOf('$') === -1) return NodeFilter.FILTER_REJECT;
+      const p = node.parentElement;
+      if (!p) return NodeFilter.FILTER_REJECT;
+      if (p.closest('pre, code, script, style, textarea, mjx-container, .math-src')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const nodes = [];
+  let n;
+  while ((n = walker.nextNode())) nodes.push(n);
+  nodes.forEach((node) => {
+    const text = node.nodeValue;
+    const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+    let last = 0;
+    let m;
+    let frag = null;
+    while ((m = re.exec(text))) {
+      const display = m[1] !== undefined;
+      const tex = (display ? m[1] : m[2]).trim();
+      if (!tex) continue;
+      if (!frag) frag = document.createDocumentFragment();
+      if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const span = document.createElement('span');
+      span.className = 'math-src' + (display ? ' math-display' : '');
+      span.dataset.tex = tex;
+      span.dataset.display = display ? '1' : '0';
+      span.title = '点击可引用这个公式';
+      span.textContent = display ? '$$' + tex + '$$' : '$' + tex + '$';
+      frag.appendChild(span);
+      last = m.index + m[0].length;
+    }
+    if (frag) {
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    }
+  });
+}
+
 function renderMath(el) {
+  if (!el) return;
+  try { wrapMathIn(el); } catch (e) { /* 忽略 */ }
   const run = () => {
     if (window.MathJax && window.MathJax.typesetPromise) {
       window.MathJax.typesetPromise([el]).catch(() => {});
@@ -108,6 +154,59 @@ function renderMath(el) {
   };
   if (window.MathJax && window.MathJax.typesetPromise) run();
   else setTimeout(run, 900);
+}
+
+/* 从 DOM 选择范围里提取文字；公式会自动还原成 $...$ / $$...$$ 的 TeX 源码 */
+function extractRangeText(range) {
+  if (!range) return '';
+  let container = range.commonAncestorContainer;
+  if (container.nodeType === 3) container = container.parentNode;
+  if (container && container.closest) {
+    const wrap = container.closest('.math-src');
+    if (wrap) container = wrap;
+  }
+  const parts = [];
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  const BLOCK = { P: 1, DIV: 1, LI: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, TR: 1, BLOCKQUOTE: 1, BR: 1 };
+  let node;
+  while ((node = walker.nextNode())) {
+    if (!range.intersectsNode(node)) continue;
+    if (node.nodeType === 1) {
+      if (node.matches && node.matches('.math-src')) {
+        const tex = node.dataset.tex || '';
+        if (tex) parts.push(node.dataset.display === '1' ? '\n$$' + tex + '$$\n' : '$' + tex + '$');
+      } else if (node.tagName && BLOCK[node.tagName]) {
+        parts.push('\n');
+      }
+      continue;
+    }
+    if (node.parentElement && node.parentElement.closest && node.parentElement.closest('.math-src')) continue;
+    let slice = node.nodeValue || '';
+    if (node === range.startContainer) slice = slice.slice(range.startOffset);
+    if (node === range.endContainer) slice = slice.slice(0, range.endOffset);
+    if (slice) parts.push(slice);
+  }
+  return parts.join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function showAiSelectBtn(text, rect) {
+  const btn = $('#ai-select-btn');
+  if (!btn) return;
+  btn.dataset.text = String(text || '').slice(0, 3000);
+  btn.style.left = Math.max(8, Math.min(window.innerWidth - 116, (rect && (rect.right || rect.left)) || 0)) + 'px';
+  btn.style.top = Math.min(window.innerHeight - 44, (((rect && (rect.bottom || rect.top)) || 0) + 6)) + 'px';
+  btn.classList.remove('hidden');
+  btn.onclick = (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    state.ai.quote = btn.dataset.text || '';
+    btn.classList.add('hidden');
+    try { if (window.getSelection) window.getSelection().removeAllRanges(); } catch (e) { /* 忽略 */ }
+    toggleAIPanel(true);
+    renderAIPanel();
+    const inp = $('#ai-input');
+    if (inp) inp.focus();
+  };
 }
 
 function sourcesHtml(sources) {
@@ -1108,8 +1207,7 @@ function handleTextSelection() {
   if (!btn) return;
   const sel = window.getSelection ? window.getSelection() : null;
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { btn.classList.add('hidden'); return; }
-  const text = String(sel.toString() || '').trim();
-  if (text.length < 4) { btn.classList.add('hidden'); return; }
+  const range = sel.getRangeAt(0);
   const node = sel.anchorNode;
   const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
   if (!el || (el.closest && el.closest('#ai-panel'))) { btn.classList.add('hidden'); return; }
@@ -1117,22 +1215,9 @@ function handleTextSelection() {
     btn.classList.add('hidden');
     return;
   }
-  const rect = sel.getRangeAt(0).getBoundingClientRect();
-  btn.dataset.text = text.slice(0, 3000);
-  btn.style.left = Math.max(8, Math.min(window.innerWidth - 116, rect.right)) + 'px';
-  btn.style.top = Math.min(window.innerHeight - 44, rect.bottom + 6) + 'px';
-  btn.classList.remove('hidden');
-  btn.onclick = (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    state.ai.quote = btn.dataset.text || '';
-    btn.classList.add('hidden');
-    try { if (window.getSelection) window.getSelection().removeAllRanges(); } catch (e) { /* 忽略 */ }
-    toggleAIPanel(true);
-    renderAIPanel();
-    const inp = $('#ai-input');
-    if (inp) inp.focus();
-  };
+  const text = extractRangeText(range);
+  if (text.length < 2) { btn.classList.add('hidden'); return; }
+  showAiSelectBtn(text, range.getBoundingClientRect());
 }
 
 function initAIPanel() {
@@ -1163,6 +1248,16 @@ function initAIPanel() {
   document.addEventListener('mousedown', (ev) => {
     const btn = $('#ai-select-btn');
     if (btn && ev.target !== btn && !btn.contains(ev.target)) btn.classList.add('hidden');
+  });
+  // 直接点击某个公式 → 弹出「引用问 AI」
+  document.addEventListener('click', (ev) => {
+    const target = ev.target && ev.target.closest ? ev.target.closest('.math-src') : null;
+    if (!target) return;
+    const sel = window.getSelection ? window.getSelection() : null;
+    if (sel && !sel.isCollapsed) return;
+    const tex = target.dataset.tex || '';
+    if (!tex) return;
+    showAiSelectBtn(target.dataset.display === '1' ? '$$' + tex + '$$' : '$' + tex + '$', target.getBoundingClientRect());
   });
   renderAIPanel();
 }

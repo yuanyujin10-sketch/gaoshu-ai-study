@@ -265,6 +265,8 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 .ai-input-row textarea { min-height: 44px; max-height: 120px; }
 .ai-suggest { padding: 0 14px 12px; }
 .ai-select-btn { position: fixed; z-index: 80; border: none; border-radius: 999px; padding: 6px 12px; font-size: 12.5px; background: #1f2937; color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.25); font-family: inherit; }
+.math-src { cursor: pointer; border-radius: 4px; transition: background .15s; }
+.math-src:hover { background: rgba(59, 91, 253, .07); }
 body.ai-open .ai-fab { display: none; }
 @media (min-width: 921px) {
   body.ai-open .layout { padding-right: var(--ai-width); }
