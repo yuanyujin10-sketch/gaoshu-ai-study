@@ -1742,7 +1742,7 @@ async function viewMock() {
   const selected = new Set(state.selectedSections);
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>模拟卷生成</h2>' +
-      '<div class="sub">按考点、考试时长、题型从题库原题拼装出一套卷子；PDF 附参考答案，生成后可逐题问 AI 老师</div></div></div>' +
+      '<div class="sub">按考点、考试时长、题型从题库原题拼装出一套卷子；有 AI 复习计划时按 P0/P1 等级权重出题，没有时按速成课考点覆盖出题</div></div></div>' +
     '<div class="grid cols-2">' +
       '<div class="card">' +
         '<h3>① 考点范围（可选）</h3>' +
@@ -1903,8 +1903,21 @@ function openMockExamModal(exam) {
   const requiredRoot = root;
   const questions = exam.questions || [];
   const warnings = exam.warnings || (exam.config && exam.config.warnings) || [];
+  const priority = exam.priority || (exam.config && exam.config.priority) || null;
+  let priorityNote = '';
+  if (priority && priority.source === 'plan') {
+    const lv = priority.levels || {};
+    const levelText = Object.keys(lv).map((k) => k + ' ' + lv[k] + ' 个').join(' / ');
+    priorityNote = '抽题依据：最近 AI 复习计划' + (priority.plan_id ? ' #' + priority.plan_id : '') +
+      (levelText ? '（' + levelText + '）' : '') + '，P0/P1 等高等级考点优先。';
+  } else if (priority && priority.source === 'lecture') {
+    priorityNote = '抽题依据：没有 AI 复习计划，使用速成课考点覆盖权重（' + (priority.sections || 0) + ' 个考点）。';
+  } else if (priority) {
+    priorityNote = '抽题依据：' + (priority.label || '全部考点');
+  }
   const qrows = questions.map((q) =>
     '<div class="mock-q-row"><span><strong>第 ' + esc(q.index) + ' 题</strong> <span class="tag">' + esc(q.type_label || '题目') + '</span>' +
+    (q.priority_level ? ' <span class="tag amber">' + esc(q.priority_level) + '</span>' : '') +
     ' <span class="muted small">' + esc(q.section_title || '') + '</span></span>' +
     '<span class="report-links">' + sectionReportLinks(q.section_id) +
     '<button class="btn small" type="button" data-mock-ask="' + esc(q.card_id) + '">问 AI</button></span></div>').join('');
@@ -1913,6 +1926,7 @@ function openMockExamModal(exam) {
       '<p><strong>' + esc(exam.title || '模拟卷') + '</strong></p>' +
       '<p class="muted small">共 ' + esc(exam.question_count || questions.length) + ' 题 · 目标 ' + esc(exam.target_minutes || '') +
       ' 分钟 · 预计 ' + esc(exam.estimated_minutes || '') + ' 分钟。PDF 含参考答案与解析。</p>' +
+      (priorityNote ? '<div class="notice" style="margin:6px 0">' + esc(priorityNote) + '</div>' : '') +
       (warnings.length ? '<div class="notice amber">' + warnings.map((x) => esc(x)).join('；') + '</div>' : '') +
       '<div class="chips"><button class="btn primary" type="button" id="mock-download">下载 PDF（含参考答案）</button></div>' +
       '<h4>题目列表（点每题右侧「问 AI」让 AI 老师看原题讲解）</h4>' +

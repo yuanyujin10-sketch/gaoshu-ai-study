@@ -19,10 +19,117 @@ TYPE_LABELS = {"choice": "选择题", "fill": "填空题", "judge": "判断题",
 # 预估每题用时（分钟）；用于让题量尽量贴近考试时长
 TYPE_MINUTES = {"choice": 3, "fill": 4, "judge": 2, "big": 10}
 TYPE_NUMERALS = ["一", "二", "三", "四", "五"]
+PRIORITY_WEIGHTS = {"P0": 5, "P1": 3, "P2": 2, "P3": 1}
+WEIGHT_LEVELS = {5: "P0", 3: "P1", 2: "P2", 1: "P3"}
 
 
 class MockExamError(RuntimeError):
     pass
+
+
+def parse_plan_priorities(content: str) -> dict[str, int]:
+    """从 AI 复习计划里解析 P0/P1/P2/P3 与章节考点，返回 section_id -> 权重。"""
+    weights: dict[str, int] = {}
+    for line in (content or "").splitlines():
+        m = re.search(r"\bP([0-3])\b", line, flags=re.IGNORECASE)
+        if not m:
+            continue
+        weight = PRIORITY_WEIGHTS.get("P" + m.group(1), 1)
+        # 表格行：优先取“考点”所在单元格里的 section_id，避免把理由里提到的其他考点也算进来
+        sids: list[str] = []
+        if "|" in line:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            for cell in cells:
+                if re.search(r"\bP[0-3]\b", cell, flags=re.IGNORECASE):
+                    continue
+                found = re.findall(r"ch\d+-s\d+", cell, flags=re.IGNORECASE)
+                if found:
+                    sids = found
+                    break
+        if not sids:
+            sids = re.findall(r"ch\d+-s\d+", line, flags=re.IGNORECASE)
+        for sid in sids:
+            sid = sid.lower()
+            if kb.find_section(sid):
+                weights[sid] = max(weights.get(sid, 0), weight)
+    return weights
+
+
+def _lecture_priority() -> dict:
+    """没有 AI 复习计划时，用速成课里每个考点覆盖的要点数量作为权重。"""
+    try:
+        topics = bank.load_bank().get("topics_by_section") or {}
+    except Exception:  # noqa: BLE001
+        topics = {}
+    weights: dict[str, int] = {}
+    for sid, items in topics.items():
+        if not items or not kb.find_section(sid):
+            continue
+        weights[sid] = max(1, min(5, len(items)))
+    if not weights:
+        data = kb.load_kb()
+        for ch in data["chapters"]:
+            for sec in ch["sections"]:
+                weights[sec["id"]] = 1
+        return {
+            "source": "all",
+            "label": "全部考点",
+            "plan_id": None,
+            "weights": weights,
+            "sections": list(weights.keys()),
+            "levels": {},
+        }
+    sections = sorted(weights, key=lambda sid: (-weights[sid], sid))
+    return {
+        "source": "lecture",
+        "label": "速成课考点",
+        "plan_id": None,
+        "weights": weights,
+        "sections": sections,
+        "levels": {},
+    }
+
+
+def load_priority(user_id: int) -> dict:
+    """优先用最近一份 AI 生成的复习计划（P0/P1 等级）；没有就回退速成课考点。"""
+    try:
+        with connect() as conn:
+            row = conn.execute(
+                "SELECT id, content, section_ids FROM study_plans "
+                "WHERE user_id = ? AND ai_used = 1 ORDER BY id DESC LIMIT 1",
+                (user_id,),
+            ).fetchone()
+    except Exception:  # noqa: BLE001
+        row = None
+    if row:
+        weights = parse_plan_priorities(row["content"] or "")
+        if weights:
+            sections: list[str] = []
+            try:
+                stored = json.loads(row["section_ids"] or "[]")
+            except (TypeError, ValueError):
+                stored = []
+            if isinstance(stored, list):
+                for sid in stored:
+                    if isinstance(sid, str) and kb.find_section(sid) and sid not in sections:
+                        sections.append(sid)
+            for sid in weights:
+                if sid not in sections:
+                    sections.append(sid)
+            levels: dict[str, int] = {}
+            for weight in weights.values():
+                level = WEIGHT_LEVELS.get(weight)
+                if level:
+                    levels[level] = levels.get(level, 0) + 1
+            return {
+                "source": "plan",
+                "label": "最近 AI 复习计划",
+                "plan_id": row["id"],
+                "weights": weights,
+                "sections": sections,
+                "levels": levels,
+            }
+    return _lecture_priority()
 
 
 def classify_card(card: dict) -> str:
@@ -77,13 +184,33 @@ def _material_sections(user_id: int) -> list[str]:
     return sorted(scores, key=lambda sid: (-scores[sid], sid))
 
 
-def resolve_scope(user_id: int, section_ids: list[str], include_materials: bool) -> list[str]:
+def resolve_scope(
+    user_id: int,
+    section_ids: list[str],
+    include_materials: bool,
+    priority: dict | None = None,
+) -> list[str]:
+    """确定抽题范围：用户勾选 > 计划范围 > 资料报告 > 速成课覆盖范围 > 全部。"""
+    priority = priority or load_priority(user_id)
     scope: list[str] = []
     for sid in section_ids or []:
         if kb.find_section(sid) and sid not in scope:
             scope.append(sid)
+    materials = _material_sections(user_id) if include_materials else []
+    if scope:
+        # 用户明确勾选了考点：只在勾选范围内加资料报告，不自动扩张到计划其他章节
+        for sid in materials:
+            if sid not in scope:
+                scope.append(sid)
+        return scope
+    if priority.get("source") in ("plan", "lecture"):
+        scope = list(priority.get("sections") or [])
+    elif materials:
+        scope = list(materials)
+    else:
+        scope = list(priority.get("sections") or [])
     if include_materials:
-        for sid in _material_sections(user_id):
+        for sid in materials:
             if sid not in scope:
                 scope.append(sid)
     if not scope:
@@ -135,10 +262,24 @@ def _prepared(card: dict) -> bool:
         return False
 
 
-def _pick(candidates: list[dict], want: int, exclude: set[str], scope: list[str], qtype: str | None = None):
-    """按考点轮转取题，避免题目全挤在某一节。"""
+def _pick(
+    candidates: list[dict],
+    want: int,
+    exclude: set[str],
+    scope: list[str],
+    qtype: str | None = None,
+    weights: dict[str, int] | None = None,
+    covered: set[str] | None = None,
+):
+    """按优先级加权取题。
+
+    权重来自 AI 复习计划的 P0/P1/P2/P3（5/3/2/1）或速成课要点数量；
+    同时给尚未出现过的考点一个覆盖率奖励，避免整张卷子只堆在一两节。
+    """
     if want <= 0:
         return []
+    weights = weights or {}
+    covered = covered if covered is not None else set()
     groups: dict[str, list[dict]] = defaultdict(list)
     for c in candidates:
         if c["id"] in exclude:
@@ -148,31 +289,35 @@ def _pick(candidates: list[dict], want: int, exclude: set[str], scope: list[str]
         groups[c["section_id"]].append(c)
     for arr in groups.values():
         random.shuffle(arr)
-    keys = [sid for sid in scope if sid in groups]
-    keys += [sid for sid in groups if sid not in keys]
     picked: list[dict] = []
     while len(picked) < want and groups:
-        progressed = False
-        for sid in keys:
-            if len(picked) >= want:
-                break
-            arr = groups.get(sid)
+        best_sid = None
+        best_score = -1.0
+        for sid, arr in groups.items():
             if not arr:
                 continue
-            while arr:
-                c = arr.pop(0)
-                if c["id"] in exclude:
-                    continue
-                if not _prepared(c):
-                    continue
-                picked.append(c)
-                exclude.add(c["id"])
-                progressed = True
-                break
-            if not arr:
-                groups.pop(sid, None)
-        if not progressed:
+            score = float(weights.get(sid, 1)) + (2.0 if sid not in covered else 0.0)
+            if score > best_score:
+                best_score = score
+                best_sid = sid
+        if best_sid is None:
             break
+        arr = groups[best_sid]
+        got = None
+        while arr:
+            c = arr.pop(0)
+            if c["id"] in exclude:
+                continue
+            if not _prepared(c):
+                continue
+            got = c
+            break
+        if got is not None:
+            picked.append(got)
+            exclude.add(got["id"])
+            covered.add(best_sid)
+        if not arr:
+            groups.pop(best_sid, None)
     return picked
 
 
@@ -201,7 +346,9 @@ def select_questions(
     source: str,
     type_counts: dict,
 ) -> tuple[list[dict], list[str], list[str], dict]:
-    scope = resolve_scope(user_id, section_ids, include_materials)
+    priority = load_priority(user_id)
+    weights = priority.get("weights") or {}
+    scope = resolve_scope(user_id, section_ids, include_materials, priority=priority)
     candidates = _candidate_cards(scope, source)
     if not candidates:
         raise MockExamError("这个范围内没有可用的原题截图（需要题目和解析都完整的题卡），请换更大范围或来源。")
@@ -209,6 +356,7 @@ def select_questions(
     warnings: list[str] = []
     counts = _normalize_counts(type_counts)
     requested_total = sum(counts.values())
+    covered: set[str] = set()
     if requested_total > 0:
         selected: list[dict] = []
         exclude: set[str] = set()
@@ -216,7 +364,7 @@ def select_questions(
             want = counts[typ]
             if want <= 0:
                 continue
-            got = _pick(candidates, want, exclude, scope, typ)
+            got = _pick(candidates, want, exclude, scope, typ, weights=weights, covered=covered)
             selected.extend(got)
             if len(got) < want:
                 warnings.append(
@@ -225,31 +373,57 @@ def select_questions(
         need = requested_total - len(selected)
         if need > 0:
             # 优先用大题补足题量；如果还不够再用任意可用题型
-            fill = _pick(candidates, need, exclude, scope, "big")
+            fill = _pick(candidates, need, exclude, scope, "big", weights=weights, covered=covered)
             selected.extend(fill)
             need -= len(fill)
             if need > 0:
-                selected.extend(_pick(candidates, need, exclude, scope, None))
+                selected.extend(
+                    _pick(candidates, need, exclude, scope, None, weights=weights, covered=covered)
+                )
             if fill:
                 warnings.append(f"不足的 {len(fill)} 道题已用大题补足")
         if not selected:
             raise MockExamError("没有选出可用题目，请检查考点范围和题型数量。")
         minutes_est = _estimate(selected)
+        # 题型数量是“指定题型”的约束，但考试时长也要贴近真实：题量不够时按优先级补题
+        added_for_time = 0
+        if minutes_est < minutes - max(8, minutes * 0.12):
+            while minutes_est < minutes - 5:
+                extra = _pick(candidates, 1, exclude, scope, "big", weights=weights, covered=covered)
+                if not extra:
+                    extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered)
+                if not extra:
+                    break
+                selected.extend(extra)
+                minutes_est += TYPE_MINUTES.get(extra[0]["qtype"], 10)
+                added_for_time += 1
+            if added_for_time:
+                warnings.append(
+                    f"为贴近 {minutes} 分钟，额外补充了 {added_for_time} 道高等级考点原题（优先大题）"
+                )
         if abs(minutes_est - minutes) > max(10, minutes * 0.25):
             warnings.append(f"按你指定的题型数量，预计用时约 {minutes_est} 分钟（目标 {minutes} 分钟）")
     else:
-        # 自动：先按平均用时取题，再按预估总时长微调
+        # 自动：按考试时长和目标题量加权取题，再按预估总时长微调
         target_n = max(2, int(round(minutes / 9.0)))
         exclude = set()
-        selected = _pick(candidates, target_n, exclude, scope, None)
+        selected = _pick(candidates, target_n, exclude, scope, None, weights=weights, covered=covered)
         minutes_est = _estimate(selected)
         while selected and minutes_est > minutes + 5:
-            idx = max(range(len(selected)), key=lambda i: TYPE_MINUTES.get(selected[i]["qtype"], 10))
+            # 超时先删低优先级考点；同优先级优先删耗时长的题，保护 P0/P1
+            idx = min(
+                range(len(selected)),
+                key=lambda i: (
+                    weights.get(selected[i]["section_id"], 1),
+                    -TYPE_MINUTES.get(selected[i]["qtype"], 10),
+                ),
+            )
             c = selected.pop(idx)
             exclude.discard(c["id"])
             minutes_est -= TYPE_MINUTES.get(c["qtype"], 10)
+            covered = {x["section_id"] for x in selected}
         while minutes_est < minutes - 5:
-            extra = _pick(candidates, 1, exclude, scope, None)
+            extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered)
             if not extra:
                 break
             selected.extend(extra)
@@ -261,8 +435,20 @@ def select_questions(
 
     order = {t: i for i, t in enumerate(TYPE_ORDER)}
     scope_idx = {sid: i for i, sid in enumerate(scope)}
-    selected.sort(key=lambda c: (order.get(c["qtype"], 9), scope_idx.get(c["section_id"], 999), c["id"]))
-    return selected, warnings, scope, {"type_counts": counts, "requested_total": requested_total}
+    # 同题型内高等级考点排前面（模态/PDF 里一眼能看出优先依据）
+    selected.sort(
+        key=lambda c: (
+            order.get(c["qtype"], 9),
+            -weights.get(c["section_id"], 1),
+            scope_idx.get(c["section_id"], 999),
+            c["id"],
+        )
+    )
+    return selected, warnings, scope, {
+        "type_counts": counts,
+        "requested_total": requested_total,
+        "priority": priority,
+    }
 
 
 def _image_size(path: Path) -> tuple[int, int]:
@@ -403,6 +589,15 @@ def generate_exam(
         user_id, minutes, section_ids or [], include_materials, source, type_counts or {}
     )
     est = _estimate(selected)
+    priority = config_meta.get("priority") or {}
+    priority_weights = priority.get("weights") or {}
+    priority_summary = {
+        "source": priority.get("source") or "all",
+        "label": priority.get("label") or "全部考点",
+        "plan_id": priority.get("plan_id"),
+        "levels": priority.get("levels") or {},
+        "sections": len(priority.get("sections") or []),
+    }
     title = (title or "").strip()[:80] or f"高等数学模拟卷（{minutes} 分钟）"
     pdf = _build_pdf(selected, title, minutes, est, warnings, scope)
 
@@ -413,6 +608,7 @@ def generate_exam(
 
     questions = []
     for idx, c in enumerate(selected, 1):
+        pw = priority_weights.get(c.get("section_id"), 1)
         questions.append(
             {
                 "index": idx,
@@ -425,6 +621,8 @@ def generate_exam(
                 "chapter_title": c.get("chapter_title"),
                 "source": c.get("source"),
                 "estimated_minutes": TYPE_MINUTES.get(c["qtype"], 10),
+                "priority_weight": pw,
+                "priority_level": WEIGHT_LEVELS.get(pw, "") if priority.get("source") == "plan" else "",
             }
         )
     config_full = {
@@ -434,6 +632,7 @@ def generate_exam(
         "include_materials": bool(include_materials),
         "type_counts": config_meta.get("type_counts"),
         "warnings": warnings,
+        "priority": priority_summary,
     }
     with connect() as conn:
         cur = conn.execute(
@@ -463,6 +662,7 @@ def generate_exam(
         "questions": questions,
         "warnings": warnings,
         "scope": scope,
+        "priority": priority_summary,
         "pdf_url": f"/api/mock-exams/{exam_id}/pdf",
         "created_at": now_iso(),
     }
