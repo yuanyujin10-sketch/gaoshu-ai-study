@@ -317,6 +317,8 @@ async function api(path, opts = {}) {
 function setSession(token, user) {
   state.token = token;
   state.user = user;
+  state.onboardingShown = false;
+  state.onboardingSkipped = false;
   localStorage.setItem('gs_token', token);
   showApp();
 }
@@ -353,6 +355,59 @@ function showApp() {
   buildSidebar();
   updateChip();
   showView('dashboard');
+  setTimeout(maybeOnboardApiKey, 500);
+}
+
+/* 首次进入（没有 API Key）时：只让用户粘贴一个 DeepSeek API Key，自动配好文字+视觉两个模型 */
+async function maybeOnboardApiKey() {
+  if (!state.token || state.onboardingShown || state.onboardingSkipped) return;
+  state.onboardingShown = true;
+  try {
+    const acc = await api('/api/account');
+    if (acc.api_key && acc.api_key.has_key) return;
+  } catch (e) { return; }
+  openApiKeyOnboarding();
+}
+
+function openApiKeyOnboarding() {
+  const root = $('#modal-root');
+  if (!root) return;
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide">' +
+      '<h3>先花 10 秒配好 API Key</h3>' +
+      '<p class="muted small">粘贴你的 DeepSeek API Key 即可。同一个 Key 同时用于文字对话和拍照搜题（模型 deepseek-flash，支持读图）；暂时不想用 AI 也可以先跳过。</p>' +
+      '<label>DeepSeek API Key<input id="onboarding-key" type="password" placeholder="sk-…" autocomplete="off"></label>' +
+      '<div class="chips">' +
+        '<button class="btn primary" id="onboarding-save" type="button">保存并开始</button>' +
+        '<a class="btn" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">去获取 Key</a>' +
+        '<a class="btn" href="https://platform.deepseek.com/sign_up" target="_blank" rel="noopener">注册 DeepSeek</a>' +
+        '<button class="btn ghost" id="onboarding-skip" type="button">先跳过</button>' +
+      '</div>' +
+      '<div id="onboarding-msg"></div>' +
+      '<p class="muted small" style="margin-top:8px">以后想换服务商/模型：左侧「我的 API Key」→「高级设置」。</p>' +
+    '</div></div>';
+  const msg = (html) => { const el = $('#onboarding-msg'); if (el) el.innerHTML = html; };
+  $('#onboarding-skip').onclick = () => {
+    state.onboardingSkipped = true;
+    root.innerHTML = '';
+  };
+  $('#onboarding-save').onclick = async () => {
+    const key = $('#onboarding-key').value.trim();
+    if (!key) { msg('<div class="notice red" style="margin-top:8px">请先粘贴 API Key</div>'); return; }
+    const btn = $('#onboarding-save');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>保存中…';
+    try {
+      await api('/api/account/key', { method: 'PUT', body: { provider: 'deepseek', api_key: key } });
+      root.innerHTML = '';
+      toast('API Key 已保存，可以开始用了', 'success');
+    } catch (e) {
+      msg('<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>');
+      btn.disabled = false;
+      btn.textContent = '保存并开始';
+    }
+  };
+  setTimeout(() => { const inp = $('#onboarding-key'); if (inp) inp.focus(); }, 100);
 }
 
 function updateChip() {
@@ -1635,6 +1690,7 @@ async function viewKey() {
   const info = acc.api_key;
   const provider = info ? info.provider : 'dsh';
   const pr = presets[provider] || presets.dsh || {};
+  const qp = presets.deepseek || presets.dsh || {};
   let localSetup = null;
   try { localSetup = await api('/api/account/local-setup'); } catch (e) { localSetup = null; }
 
@@ -1649,7 +1705,18 @@ async function viewKey() {
         ' <button class="btn small primary" id="btn-import-local">一键导入</button></div>'
       : '') +
     '<div class="card">' +
-      '<h3>配置</h3>' +
+      '<h3>快速配置（推荐）</h3>' +
+      '<p class="muted small">直接粘贴 DeepSeek API Key（sk-…）。同一个 Key 同时用于文字对话和拍照搜题（模型 deepseek-flash，支持读图）。</p>' +
+      '<label>DeepSeek API Key<input id="quick-key" type="password" autocomplete="off" placeholder="' + (info ? '已配置；留空保持原 Key 不变' : '粘贴你的 DeepSeek API Key') + '"></label>' +
+      '<div class="chips">' +
+        '<button class="btn primary" id="btn-quick-save" type="button">验证并保存</button>' +
+        '<a class="btn" id="quick-signup" target="_blank" rel="noopener" href="' + esc(qp.signup_url || 'https://platform.deepseek.com/sign_up') + '">注册 DeepSeek</a>' +
+        '<a class="btn" id="quick-recharge" target="_blank" rel="noopener" href="' + esc(qp.recharge_url || 'https://platform.deepseek.com/top_up') + '">去充值</a>' +
+      '</div>' +
+      '<div id="quick-msg"></div>' +
+    '</div>' +
+    '<details class="card"><summary style="cursor:pointer;font-weight:600">高级设置（其他服务商 / 自定义地址和模型）</summary>' +
+      '<div style="margin-top:10px">' +
       '<label>服务商<select id="key-provider">' +
         prov.providers.map((p) => '<option value="' + esc(p.id) + '" ' + (p.id === provider ? 'selected' : '') + '>' + esc(p.label) + '</option>').join('') +
       '</select></label>' +
@@ -1667,7 +1734,8 @@ async function viewKey() {
         '<button class="btn danger" id="btn-key-delete" ' + (info ? '' : 'disabled') + '>删除 Key</button>' +
       '</div>' +
       '<div id="key-msg"></div>' +
-    '</div>' +
+      '</div>' +
+    '</details>' +
     '<div class="card">' +
       '<h3>新手一键助手（默认 DSH）</h3>' +
       '<p class="muted small">完全不懂 AI、没有 API Key？按 3 步走：① 点「去注册」注册服务商账号 → ② 点「去充值」充值或领取额度 → ③ 复制 API Key 粘贴到上面并保存。</p>' +
@@ -1704,6 +1772,34 @@ async function viewKey() {
   const showMsg = (ok, message) => {
     $('#key-msg').innerHTML = '<div class="notice ' + (ok ? 'green' : 'red') + '" style="margin-top:10px">' + esc(message) + '</div>';
   };
+  const quickBtn = $('#btn-quick-save');
+  if (quickBtn) {
+    quickBtn.onclick = async () => {
+      const key = $('#quick-key').value.trim();
+      const canKeep = info && (info.provider === 'deepseek' || info.provider === 'dsh');
+      if (!key && !canKeep) {
+        $('#quick-msg').innerHTML = '<div class="notice red" style="margin-top:8px">请先粘贴 API Key</div>';
+        return;
+      }
+      quickBtn.disabled = true;
+      quickBtn.innerHTML = '<span class="spinner"></span>保存中…';
+      try {
+        await api('/api/account/key', { method: 'PUT', body: { provider: 'deepseek', api_key: key } });
+        let text = '已保存（DeepSeek · deepseek-flash，文字+拍照搜题）';
+        try {
+          const v = await api('/api/account/key/validate', { method: 'POST', body: { provider: 'deepseek' } });
+          text = v.ok ? '已保存并验证通过：' + text : '已保存，但验证未通过：' + v.message;
+        } catch (e) { text = '已保存；验证请求失败：' + e.message; }
+        toast(text, text.indexOf('未通过') >= 0 ? 'error' : 'success');
+        state.account = await api('/api/account');
+        viewKey();
+      } catch (e) {
+        $('#quick-msg').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>';
+        quickBtn.disabled = false;
+        quickBtn.textContent = '验证并保存';
+      }
+    };
+  }
   $('#btn-key-validate').onclick = async () => {
     try { const r = await api('/api/account/key/validate', { method: 'POST', body: collect() }); showMsg(r.ok, r.message); } catch (e) { showMsg(false, e.message); }
   };
