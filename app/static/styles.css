@@ -308,6 +308,14 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 .qcard-loc .qcard-pages { white-space: nowrap; }
 
 /* ============================================================ 抽题模式 */
+.quiz-scope { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.quiz-scope > summary { cursor: pointer; font-size: 14px; color: #2b3550; }
+.quiz-scope-body { margin-top: 8px; }
+.quiz-scope-list { max-height: 280px; overflow-y: auto; margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.quiz-scope-list details.chapter { margin-bottom: 6px; }
+.quiz-scope-list .chapter > summary { padding: 7px 10px; font-size: 13.5px; }
+.quiz-scope-list .chapter .sec-list{padding: 4px 8px 6px}
+.quiz-scope-list label { margin-bottom: 4px; }
 .quiz-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .quiz-card { padding: 18px; }
 .quiz-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }

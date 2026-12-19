@@ -479,8 +479,20 @@ def card_detail(card_id: str) -> dict | None:
     return None
 
 
-def pool(chapter_id: str = "", section_id: str = "", source: str = "") -> list[dict]:
-    """抽题模式的候选池（只带题卡元信息，抽到后再取整张题卡）。"""
+def pool(
+    chapter_id: str = "",
+    section_id: str = "",
+    source: str = "",
+    chapter_ids: list[str] | None = None,
+    section_ids: list[str] | None = None,
+) -> list[dict]:
+    """抽题模式的候选池（只带题卡元信息，抽到后再取整张题卡）。
+
+    `chapter_ids` / `section_ids` 可传多个，合并范围（支持跨章、多个小节一起抽）；
+    旧的单数参数保留兼容。
+    """
+    chapters = {x for x in [chapter_id, *(chapter_ids or [])] if x}
+    sections = {x for x in [section_id, *(section_ids or [])] if x}
     fields = (
         "id",
         "type",
@@ -497,11 +509,16 @@ def pool(chapter_id: str = "", section_id: str = "", source: str = "") -> list[d
         "incomplete",
         "text_ok",
     )
-    return [
-        {k: c.get(k) for k in fields}
-        for c in load_bank()["cards"]
-        if _matches(c, chapter_id, section_id, source)
-    ]
+    out = []
+    for c in load_bank()["cards"]:
+        if chapters and c.get("chapter_id") not in chapters:
+            continue
+        if sections and c.get("section_id") not in sections:
+            continue
+        if source and c.get("source") != source:
+            continue
+        out.append({k: c.get(k) for k in fields})
+    return out
 
 
 def topic_related(lecture_id: str, topic_index: int, limit: int = 12) -> dict:

@@ -263,7 +263,8 @@ const state = {
 
 function defaultQuizState() {
   return {
-    filter: { chapter: '', section: '', source: '' },
+    filter: { sections: [], source: '', scope: 'plan' },
+    appliedSections: [],
     pool: [],
     queue: [],
     current: null,
@@ -278,6 +279,31 @@ function defaultQuizState() {
   };
 }
 state.quiz = defaultQuizState();
+
+function selectedSectionsKey() {
+  return 'gs_plan_sections' + (state.user && state.user.id ? '_' + state.user.id : '');
+}
+
+function loadSelectedSections() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(selectedSectionsKey()) || '[]');
+    state.selectedSections = Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+  } catch (e) {
+    state.selectedSections = [];
+  }
+}
+
+function saveSelectedSections() {
+  try {
+    localStorage.setItem(selectedSectionsKey(), JSON.stringify(state.selectedSections));
+  } catch (e) { /* 忽略本地存储失败 */ }
+}
+
+function sameSectionIds(a, b) {
+  const x = (a || []).slice().sort().join('|');
+  const y = (b || []).slice().sort().join('|');
+  return x === y;
+}
 
 function getDeviceId() {
   let id = localStorage.getItem('gs_device');
@@ -346,6 +372,7 @@ function setSession(token, user) {
 function logoutLocal() {
   state.token = '';
   state.user = null;
+  state.selectedSections = [];
   state.ai.messages = [];
   state.ai.quote = '';
   state.ai.sending = false;
@@ -370,6 +397,7 @@ function logoutLocal() {
 function showApp() {
   $('#auth-view').classList.add('hidden');
   $('#app-view').classList.remove('hidden');
+  loadSelectedSections();
   const aiFab = $('#ai-fab');
   if (aiFab) aiFab.classList.remove('hidden');
   buildSidebar();
@@ -750,6 +778,7 @@ function toggleSection(id) {
   const i = state.selectedSections.indexOf(id);
   if (i >= 0) state.selectedSections.splice(i, 1);
   else state.selectedSections.push(id);
+  saveSelectedSections();
 }
 
 async function loadPointBank(sectionId, d) {
@@ -1096,13 +1125,14 @@ async function loadQuizPool() {
   releaseQuizImages();
   renderQuizStage();
   const params = new URLSearchParams();
-  if (q.filter.chapter) params.set('chapter_id', q.filter.chapter);
-  if (q.filter.section) params.set('section_id', q.filter.section);
+  const sections = Array.isArray(q.filter.sections) ? q.filter.sections : [];
+  sections.forEach((sid) => params.append('section_ids', sid));
   if (q.filter.source) params.set('source', q.filter.source);
   try {
     const r = await api('/api/bank/pool?' + params.toString());
     q.pool = r.items || [];
     q.queue = shuffleArray(q.pool);
+    q.appliedSections = sections.slice();
     q.loaded = true;
     q.loading = false;
     if (!q.pool.length) { renderQuizStage(); return; }
@@ -1272,43 +1302,128 @@ function renderQuizStage() {
 async function viewQuiz() {
   const t = await ensureTaxonomy();
   const q = state.quiz;
+  const validIds = new Set(t.chapters.flatMap((ch) => ch.sections.map((s) => s.id)));
+  if (!Array.isArray(q.filter.sections)) q.filter.sections = [];
+  if (!q.filter.scope) q.filter.scope = 'plan';
+  // 默认范围跟随「考情复习计划」的已选考点；手动改动后 scope 变 custom，不再被计划覆盖。
+  if (q.filter.scope === 'plan') q.filter.sections = state.selectedSections.slice();
+  q.filter.sections = (q.filter.sections || []).filter((sid) => validIds.has(sid));
+  const selected = new Set(q.filter.sections);
+  const chapterHtml = t.chapters.map((ch) => {
+    const on = ch.sections.filter((s) => selected.has(s.id)).length;
+    return '<details class="chapter"><summary><span>' + esc(ch.title) + '</span><span class="tag" data-qcount="' +
+      esc(ch.id) + '">' + on + '/' + ch.sections.length + '</span></summary>' +
+      '<div class="sec-list">' +
+        '<label class="small" style="display:flex;gap:8px;align-items:center;margin:0 0 4px">' +
+          '<input type="checkbox" data-qchap="' + esc(ch.id) + '" style="width:auto"> 全选本章' +
+        '</label>' +
+        ch.sections.map((s) =>
+          '<label class="small" style="display:flex;gap:8px;align-items:center;margin:0 0 4px">' +
+            '<input type="checkbox" data-qsid="' + esc(s.id) + '" ' + (selected.has(s.id) ? 'checked' : '') +
+            ' style="width:auto">' + esc(s.title) +
+          '</label>').join('') +
+      '</div></details>';
+  }).join('');
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>抽题模式</h2>' +
-      '<div class="sub">全部题卡打散后随机抽取；先看题目，自己回想/作答，再显示解析，标记掌握程度作为复习质量检测</div></div></div>' +
+      '<div class="sub">可按多个章节、多个小节合并范围，或沿用考情复习计划里勾选的考试范围；题卡打散随机抽取，先看题目再显示解析</div></div></div>' +
     '<div class="card">' +
       '<div class="toolbar">' +
-        '<select id="quiz-chapter"></select>' +
-        '<select id="quiz-section"><option value="">全部小节</option></select>' +
         '<select id="quiz-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option></select>' +
         '<button class="btn primary" id="btn-quiz-reshuffle" type="button">重新洗牌 / 开始</button>' +
         '<button class="btn" id="btn-quiz-draw" type="button">抽一题</button>' +
       '</div>' +
+      '<details class="quiz-scope" id="quiz-scope-details">' +
+        '<summary>抽题范围：<strong id="quiz-scope-label"></strong> <span class="muted small">（点这里多选章节 / 小节，跨章合并）</span></summary>' +
+        '<div class="quiz-scope-body">' +
+          '<div class="chips">' +
+            '<button class="btn small" id="btn-quiz-use-plan" type="button"></button>' +
+            '<button class="btn small" id="btn-quiz-scope-all" type="button">清空 = 全部题卡</button>' +
+            '<button class="btn small primary" id="btn-quiz-scope-apply" type="button">应用范围</button>' +
+          '</div>' +
+          '<div id="quiz-scope-list" class="quiz-scope-list">' + chapterHtml + '</div>' +
+        '</div>' +
+      '</details>' +
       '<div id="quiz-summary" class="quiz-summary"></div>' +
     '</div>' +
     '<div id="quiz-stage"></div>';
-  const chapterSel = $('#quiz-chapter');
-  const sectionSel = $('#quiz-section');
-  chapterSel.innerHTML = '<option value="">全部章节</option>' + t.chapters.map((c) =>
-    '<option value="' + esc(c.id) + '">' + esc(c.title) + '</option>').join('');
-  chapterSel.value = q.filter.chapter || '';
-  const fillSections = () => {
-    const ch = t.chapters.find((c) => c.id === chapterSel.value);
-    sectionSel.innerHTML = '<option value="">全部小节</option>' + (ch ? ch.sections.map((s) =>
-      '<option value="' + esc(s.id) + '">' + esc(s.title) + '</option>').join('') : '');
-    sectionSel.value = q.filter.section || '';
+  const scopeDetails = $('#quiz-scope-details');
+  const sourceSel = $('#quiz-source');
+  sourceSel.value = q.filter.source || '';
+  const readScope = () => $$('#quiz-scope-list input[data-qsid]:checked').map((x) => x.dataset.qsid);
+  const updateScopeUi = () => {
+    const ids = readScope();
+    q.filter.sections = ids;
+    const modeName = q.filter.scope === 'plan' ? '考情计划范围'
+      : q.filter.scope === 'custom' ? '自定义范围' : '全部题卡';
+    $('#quiz-scope-label').textContent = ids.length
+      ? '已选 ' + ids.length + ' 个考点（' + modeName + '）'
+      : '全部题卡';
+    $$('#quiz-scope-list details.chapter').forEach((det) => {
+      const all = $$('input[data-qsid]', det);
+      const on = all.filter((x) => x.checked).length;
+      const chap = det.querySelector('input[data-qchap]');
+      if (chap) {
+        chap.checked = all.length > 0 && on === all.length;
+        chap.indeterminate = on > 0 && on < all.length;
+      }
+      const cnt = det.querySelector('[data-qcount]');
+      if (cnt) cnt.textContent = on + '/' + all.length;
+    });
+    const planBtn = $('#btn-quiz-use-plan');
+    if (planBtn) {
+      planBtn.textContent = '按考情计划勾选（' + state.selectedSections.length + '）';
+      planBtn.disabled = state.selectedSections.length === 0;
+      planBtn.title = state.selectedSections.length
+        ? '使用「考情复习计划」里勾选的考点作为抽题范围'
+        : '请先到「考情复习计划」勾选考点';
+    }
   };
-  fillSections();
-  $('#quiz-source').value = q.filter.source || '';
-  const applyFilters = () => {
-    q.filter = { chapter: chapterSel.value, section: sectionSel.value, source: $('#quiz-source').value };
+  $$('#quiz-scope-list input[data-qchap]').forEach((cb) => {
+    cb.onchange = () => {
+      const det = cb.closest('details');
+      $$('input[data-qsid]', det).forEach((x) => { x.checked = cb.checked; });
+      q.filter.scope = 'custom';
+      updateScopeUi();
+    };
+  });
+  $$('#quiz-scope-list input[data-qsid]').forEach((cb) => {
+    cb.onchange = () => { q.filter.scope = 'custom'; updateScopeUi(); };
+  });
+  $('#btn-quiz-use-plan').onclick = () => {
+    if (!state.selectedSections.length) {
+      toast('考情复习计划里还没有勾选考点，请先到「考情复习计划」勾选考试范围', 'error');
+      return;
+    }
+    const wanted = new Set(state.selectedSections);
+    $$('#quiz-scope-list input[data-qsid]').forEach((cb) => { cb.checked = wanted.has(cb.dataset.qsid); });
+    q.filter.scope = 'plan';
+    updateScopeUi();
+    scopeDetails.open = false;
     loadQuizPool();
   };
-  chapterSel.onchange = () => { fillSections(); applyFilters(); };
-  sectionSel.onchange = applyFilters;
-  $('#quiz-source').onchange = applyFilters;
-  $('#btn-quiz-reshuffle').onclick = () => loadQuizPool();
-  $('#btn-quiz-draw').onclick = () => drawQuizCard();
-  if (!q.loaded) {
+  $('#btn-quiz-scope-all').onclick = () => {
+    $$('#quiz-scope-list input[data-qsid]').forEach((cb) => { cb.checked = false; });
+    q.filter.scope = 'all';
+    updateScopeUi();
+    scopeDetails.open = false;
+    loadQuizPool();
+  };
+  $('#btn-quiz-scope-apply').onclick = () => {
+    q.filter.scope = 'custom';
+    updateScopeUi();
+    scopeDetails.open = false;
+    loadQuizPool();
+  };
+  sourceSel.onchange = () => { q.filter.source = sourceSel.value; loadQuizPool(); };
+  $('#btn-quiz-reshuffle').onclick = () => { updateScopeUi(); loadQuizPool(); };
+  $('#btn-quiz-draw').onclick = () => {
+    updateScopeUi();
+    if (!sameSectionIds(q.filter.sections, q.appliedSections || [])) { loadQuizPool(); return; }
+    drawQuizCard();
+  };
+  updateScopeUi();
+  if (!q.loaded || !sameSectionIds(q.filter.sections, q.appliedSections || [])) {
     loadQuizPool();
   } else {
     renderQuizStage();
@@ -1345,7 +1460,7 @@ async function viewPlan() {
       '</div>' +
       '<div class="card">' +
         '<h3>② 选定考点 / 填写考情（可选）</h3>' +
-        '<p class="muted small">勾选考点或写考情描述；都不填则使用全部考点生成计划。</p>' +
+        '<p class="muted small">勾选考点或写考情描述；都不填则使用全部考点生成计划。抽题模式会默认沿用这里勾选的考试范围，也可在抽题页手动多选调整。</p>' +
         '<div id="plan-sections" style="max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:8px">' +
           t.chapters.map((ch) =>
             '<details class="chapter"><summary><span>' + esc(ch.title) + '</span><span class="tag">' +
@@ -1377,6 +1492,7 @@ async function viewPlan() {
   $$('#plan-sections input[data-sid]').forEach((cb) => {
     cb.onchange = () => {
       state.selectedSections = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
+      saveSelectedSections();
       refreshPlanCounts();
     };
   });
@@ -1408,6 +1524,7 @@ async function viewPlan() {
       });
       if (ids.length) {
         state.selectedSections = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
+        saveSelectedSections();
         refreshPlanCounts();
         $('#mat-hint').textContent = '已把识别到的考点自动勾选到右侧，可继续补选，或直接生成复习计划。';
       }
@@ -1423,6 +1540,7 @@ async function viewPlan() {
   $('#btn-generate-plan').onclick = async () => {
     const ids = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
     state.selectedSections = ids;
+    saveSelectedSections();
     const btn = $('#btn-generate-plan');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span>生成中…';

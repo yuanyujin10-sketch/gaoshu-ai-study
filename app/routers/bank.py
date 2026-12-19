@@ -1,7 +1,7 @@
 """题库接口：题卡列表/详情、按速成课知识点取相关题卡、原书页图。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 
 from .. import bank, crops
@@ -63,9 +63,17 @@ def pool(
     chapter_id: str = "",
     section_id: str = "",
     source: str = "",
+    chapter_ids: list[str] = Query(default=[]),
+    section_ids: list[str] = Query(default=[]),
     user: dict = Depends(current_user),
 ):
-    items = bank.pool(chapter_id=chapter_id, section_id=section_id, source=source)
+    items = bank.pool(
+        chapter_id=chapter_id,
+        section_id=section_id,
+        source=source,
+        chapter_ids=chapter_ids,
+        section_ids=section_ids,
+    )
     return {"items": items, "total": len(items)}
 
 

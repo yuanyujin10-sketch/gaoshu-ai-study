@@ -78,6 +78,16 @@ def test_quiz_pool_and_question_split(client):
         "/api/bank/pool", headers=_auth(token), params={"chapter_id": "ch1", "source": "教材例题"}
     )
     assert r.status_code == 200 and r.json()["total"] > 0
+    # 多章节 / 多小节合并范围：跨章选取也能一起抽
+    r = client.get(
+        "/api/bank/pool",
+        headers=_auth(token),
+        params=[("section_ids", "ch1-s1"), ("section_ids", "ch2-s1")],
+    )
+    assert r.status_code == 200, r.text
+    items = r.json()["items"]
+    assert items and {x["section_id"] for x in items} <= {"ch1-s1", "ch2-s1"}
+    assert {"ch1-s1", "ch2-s1"} <= {x["section_id"] for x in items}
     # 干净文字题卡：文本模式
     r = client.get("/api/bank/quiz/tb-0001", headers=_auth(token))
     assert r.status_code == 200, r.text
