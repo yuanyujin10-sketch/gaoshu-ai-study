@@ -112,6 +112,7 @@ def call_chat(
     temperature: float = 0.2,
     timeout: float = DEFAULT_TIMEOUT,
     max_tokens: int | None = None,
+    response_format: dict | None = None,
 ) -> str:
     """调用 /chat/completions，返回助手文本。"""
     model_name = model or cfg.get("model") or ""
@@ -126,8 +127,14 @@ def call_chat(
     }
     if max_tokens:
         payload["max_tokens"] = max_tokens
+    if response_format:
+        payload["response_format"] = response_format
     try:
         r = httpx.post(url, headers=_headers(cfg["key"]), json=payload, timeout=timeout)
+        # 有些 OpenAI 兼容网关不支 response_format；失败时去掉它再试一次
+        if response_format and r.status_code in (400, 422):
+            payload.pop("response_format", None)
+            r = httpx.post(url, headers=_headers(cfg["key"]), json=payload, timeout=timeout)
     except httpx.TimeoutException:
         raise LLMError("AI 服务响应超时（可能是网络或模型较慢），请稍后再试。")
     except httpx.HTTPError as e:
@@ -178,7 +185,7 @@ def call_vision(
 
 
 def parse_json_block(text: str) -> dict | None:
-    """从模型回复里提取 JSON 对象（允许 ```json 围栏）。"""
+    """从模型回复里提取 JSON 对象（允许 ```json 围栏、前后有解释文字）。"""
     if not text:
         return None
     t = text.strip()
@@ -197,4 +204,15 @@ def parse_json_block(text: str) -> dict | None:
                 return obj
         except (ValueError, TypeError):
             continue
+    # 最后一个兜底：从每个 { 开始用 raw_decode 找完整 JSON（处理花括号/字符串/围栏）
+    decoder = json.JSONDecoder()
+    for i, ch in enumerate(t):
+        if ch != "{":
+            continue
+        try:
+            obj, _ = decoder.raw_decode(t[i:])
+        except (ValueError, TypeError):
+            continue
+        if isinstance(obj, dict):
+            return obj
     return None

@@ -29,6 +29,28 @@ def skill_text() -> str:
 
 
 # ---------------------------------------------------------------- 通用
+def _json_chat(cfg: dict, messages: list[dict], *, timeout: float = 120.0):
+    """JSON 任务：优先让服务商强制 JSON 输出；解析失败时最多纠正一次。"""
+    last_answer = ""
+    for attempt in range(2):
+        answer = llm.call_chat(
+            cfg,
+            messages,
+            temperature=0.2 if attempt == 0 else 0.0,
+            timeout=timeout,
+            response_format={"type": "json_object"},
+        )
+        obj = llm.parse_json_block(answer)
+        if obj is not None:
+            return obj, answer
+        last_answer = answer or ""
+        messages = list(messages) + [
+            {"role": "assistant", "content": last_answer[:4000] or "（空输出）"},
+            {"role": "user", "content": "你上一次的输出不是合法 JSON。请只输出一个 JSON 对象，不要 Markdown 围栏、不要解释、不要省略。"},
+        ]
+    return None, last_answer
+
+
 def _context(hits: list[dict], limit: int = 5, chars: int = 1500) -> str:
     parts = []
     for h in hits[:limit]:
@@ -264,13 +286,12 @@ def organize_support(cfg: dict | None, raw_text: str) -> dict:
         {"role": "user", "content": prompt},
     ]
     try:
-        answer = llm.call_chat(cfg, messages, temperature=0.2, timeout=90.0)
+        obj, answer = _json_chat(cfg, messages, timeout=90.0)
     except llm.LLMError as e:
         offline["error"] = f"AI 整理失败：{e.message}；已按模板整理"
         return offline
-    obj = llm.parse_json_block(answer)
     if not obj:
-        offline["markdown"] = answer[:8000]
+        offline["markdown"] = (answer or "")[:8000]
         offline["ai_used"] = True
         offline["error"] = "AI 返回格式异常，已直接使用其文本"
         return offline
@@ -447,12 +468,11 @@ def analyze_material(cfg: dict | None, filename: str, text: str) -> dict:
         {"role": "user", "content": prompt},
     ]
     try:
-        answer = llm.call_chat(cfg, messages, temperature=0.2, timeout=120.0)
+        obj, answer = _json_chat(cfg, messages, timeout=120.0)
     except llm.LLMError as e:
         base["analysis"] = _offline_analysis(text, e.message)
         base["error"] = e.message
         return base
-    obj = llm.parse_json_block(answer)
     if obj is None:
         analysis = _offline_analysis(text, None)
         analysis["summary"] = "AI 返回内容不是有效 JSON，已退回离线分析。"
@@ -550,18 +570,17 @@ def _solve_text(cfg: dict | None, text: str, recognized: str | None = None) -> d
         {"role": "user", "content": prompt},
     ]
     try:
-        answer = llm.call_chat(cfg, messages, temperature=0.2, timeout=120.0)
+        obj, answer = _json_chat(cfg, messages, timeout=120.0)
     except llm.LLMError as e:
         out = _offline_solve(text, f"AI 调用失败：{e.message}")
         out["sources"] = sources
         out["recognized_text"] = recognized or text
         return out
-    obj = llm.parse_json_block(answer)
     if obj is None:
         out = _offline_solve(text, None)
         out["sources"] = sources
         out["recognized_text"] = recognized or text
-        out["answer"] = answer
+        out["answer"] = answer or ""
         out["ai_used"] = True
         return out
     out = _normalize_solve(obj, text)
