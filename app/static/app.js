@@ -1904,7 +1904,17 @@ function openMockExamModal(exam) {
   const questions = exam.questions || [];
   const warnings = exam.warnings || (exam.config && exam.config.warnings) || [];
   const priority = exam.priority || (exam.config && exam.config.priority) || null;
+  const coverage = exam.coverage || (exam.config && exam.config.coverage) || null;
   let priorityNote = '';
+  let coverageNote = '';
+  if (coverage) {
+    const parts = [];
+    if (coverage.chapters_total) parts.push('章节 ' + coverage.chapters_covered + '/' + coverage.chapters_total);
+    if (coverage.high_priority_total) {
+      parts.push('P0/P1 高等级考点 ' + coverage.high_priority_covered + '/' + coverage.high_priority_total);
+    }
+    if (parts.length) coverageNote = '覆盖：' + parts.join(' · ');
+  }
   if (priority && priority.source === 'plan') {
     const lv = priority.levels || {};
     const levelText = Object.keys(lv).map((k) => k + ' ' + lv[k] + ' 个').join(' / ');
@@ -1927,6 +1937,7 @@ function openMockExamModal(exam) {
       '<p class="muted small">共 ' + esc(exam.question_count || questions.length) + ' 题 · 目标 ' + esc(exam.target_minutes || '') +
       ' 分钟 · 预计 ' + esc(exam.estimated_minutes || '') + ' 分钟。PDF 含参考答案与解析。</p>' +
       (priorityNote ? '<div class="notice" style="margin:6px 0">' + esc(priorityNote) + '</div>' : '') +
+      (coverageNote ? '<div class="muted small" style="margin:4px 0">' + esc(coverageNote) + '</div>' : '') +
       (warnings.length ? '<div class="notice amber">' + warnings.map((x) => esc(x)).join('；') + '</div>' : '') +
       '<div class="chips"><button class="btn primary" type="button" id="mock-download">下载 PDF（含参考答案）</button></div>' +
       '<h4>题目列表（点每题右侧「问 AI」让 AI 老师看原题讲解）</h4>' +

@@ -5,7 +5,7 @@ import json
 import random
 import re
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import bank, config, crops, kb
@@ -270,16 +270,18 @@ def _pick(
     qtype: str | None = None,
     weights: dict[str, int] | None = None,
     covered: set[str] | None = None,
+    covered_chapters: set[str] | None = None,
 ):
     """按优先级加权取题。
 
     权重来自 AI 复习计划的 P0/P1/P2/P3（5/3/2/1）或速成课要点数量；
-    同时给尚未出现过的考点一个覆盖率奖励，避免整张卷子只堆在一两节。
+    同时给尚未出现过的章节/考点加覆盖率奖励，避免整张卷子只堆在少数章节。
     """
     if want <= 0:
         return []
     weights = weights or {}
     covered = covered if covered is not None else set()
+    covered_chapters = covered_chapters if covered_chapters is not None else set()
     groups: dict[str, list[dict]] = defaultdict(list)
     for c in candidates:
         if c["id"] in exclude:
@@ -296,7 +298,12 @@ def _pick(
         for sid, arr in groups.items():
             if not arr:
                 continue
-            score = float(weights.get(sid, 1)) + (2.0 if sid not in covered else 0.0)
+            chapter = sid.split("-", 1)[0]
+            score = (
+                float(weights.get(sid, 1))
+                + (2.0 if sid not in covered else 0.0)
+                + (3.0 if chapter not in covered_chapters else 0.0)
+            )
             if score > best_score:
                 best_score = score
                 best_sid = sid
@@ -316,6 +323,7 @@ def _pick(
             picked.append(got)
             exclude.add(got["id"])
             covered.add(best_sid)
+            covered_chapters.add(best_sid.split("-", 1)[0])
         if not arr:
             groups.pop(best_sid, None)
     return picked
@@ -357,6 +365,7 @@ def select_questions(
     counts = _normalize_counts(type_counts)
     requested_total = sum(counts.values())
     covered: set[str] = set()
+    covered_chapters: set[str] = set()
     if requested_total > 0:
         selected: list[dict] = []
         exclude: set[str] = set()
@@ -364,7 +373,7 @@ def select_questions(
             want = counts[typ]
             if want <= 0:
                 continue
-            got = _pick(candidates, want, exclude, scope, typ, weights=weights, covered=covered)
+            got = _pick(candidates, want, exclude, scope, typ, weights=weights, covered=covered, covered_chapters=covered_chapters)
             selected.extend(got)
             if len(got) < want:
                 warnings.append(
@@ -373,12 +382,12 @@ def select_questions(
         need = requested_total - len(selected)
         if need > 0:
             # 优先用大题补足题量；如果还不够再用任意可用题型
-            fill = _pick(candidates, need, exclude, scope, "big", weights=weights, covered=covered)
+            fill = _pick(candidates, need, exclude, scope, "big", weights=weights, covered=covered, covered_chapters=covered_chapters)
             selected.extend(fill)
             need -= len(fill)
             if need > 0:
                 selected.extend(
-                    _pick(candidates, need, exclude, scope, None, weights=weights, covered=covered)
+                    _pick(candidates, need, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters)
                 )
             if fill:
                 warnings.append(f"不足的 {len(fill)} 道题已用大题补足")
@@ -389,9 +398,9 @@ def select_questions(
         added_for_time = 0
         if minutes_est < minutes - max(8, minutes * 0.12):
             while minutes_est < minutes - 5:
-                extra = _pick(candidates, 1, exclude, scope, "big", weights=weights, covered=covered)
+                extra = _pick(candidates, 1, exclude, scope, "big", weights=weights, covered=covered, covered_chapters=covered_chapters)
                 if not extra:
-                    extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered)
+                    extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters)
                 if not extra:
                     break
                 selected.extend(extra)
@@ -407,12 +416,17 @@ def select_questions(
         # 自动：按考试时长和目标题量加权取题，再按预估总时长微调
         target_n = max(2, int(round(minutes / 9.0)))
         exclude = set()
-        selected = _pick(candidates, target_n, exclude, scope, None, weights=weights, covered=covered)
+        selected = _pick(candidates, target_n, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters)
         minutes_est = _estimate(selected)
         while selected and minutes_est > minutes + 5:
-            # 超时先删低优先级考点；同优先级优先删耗时长的题，保护 P0/P1
+            # 超时优先删“还有同章备选”的低优先级题，尽量保留每章至少一题
+            chapter_counts = Counter(x["section_id"].split("-", 1)[0] for x in selected)
+            removable = [
+                i for i, x in enumerate(selected)
+                if chapter_counts[x["section_id"].split("-", 1)[0]] > 1
+            ] or list(range(len(selected)))
             idx = min(
-                range(len(selected)),
+                removable,
                 key=lambda i: (
                     weights.get(selected[i]["section_id"], 1),
                     -TYPE_MINUTES.get(selected[i]["qtype"], 10),
@@ -422,8 +436,9 @@ def select_questions(
             exclude.discard(c["id"])
             minutes_est -= TYPE_MINUTES.get(c["qtype"], 10)
             covered = {x["section_id"] for x in selected}
+            covered_chapters = {x["section_id"].split("-", 1)[0] for x in selected}
         while minutes_est < minutes - 5:
-            extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered)
+            extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters)
             if not extra:
                 break
             selected.extend(extra)
@@ -432,6 +447,46 @@ def select_questions(
             raise MockExamError("没有选出可用题目，请换更大的考点范围。")
         if abs(minutes_est - minutes) > max(12, minutes * 0.3):
             warnings.append(f"题库原题的预计用时约 {minutes_est} 分钟，与目标 {minutes} 分钟有一定差距。")
+
+    # 覆盖报告：章节是否铺开、P0/P1 高等级考点覆盖多少、哪些是当前来源没有原题
+    selected_sections = {c["section_id"] for c in selected}
+    candidate_sections = {c["section_id"] for c in candidates}
+    scope_chapters = []
+    for sid in scope:
+        ch = sid.split("-", 1)[0]
+        if ch not in scope_chapters:
+            scope_chapters.append(ch)
+    covered_chapters = {sid.split("-", 1)[0] for sid in selected_sections}
+    high_priority = {
+        sid for sid, w in weights.items()
+        if priority.get("source") == "plan" and w >= 3 and sid in set(scope)
+    }
+    missing_high = sorted(high_priority - selected_sections)
+    unavailable_high = sorted(sid for sid in high_priority if sid not in candidate_sections)
+
+    def _prio_item(sid: str) -> dict:
+        found = kb.find_section(sid)
+        return {
+            "section_id": sid,
+            "title": found["section"]["title"] if found else sid,
+            "level": WEIGHT_LEVELS.get(weights.get(sid, 1), ""),
+        }
+
+    if unavailable_high:
+        names = "、".join(_prio_item(sid)["section_id"] for sid in unavailable_high[:6])
+        warnings.append(
+            f"当前原题来源缺少 {len(unavailable_high)} 个 P0/P1 考点的可用原题（{names}）；可把来源改为「全部」试试"
+        )
+    coverage = {
+        "chapters_total": len(scope_chapters),
+        "chapters_covered": len(covered_chapters & set(scope_chapters)),
+        "sections_total": len(scope),
+        "sections_covered": len(selected_sections & set(scope)),
+        "high_priority_total": len(high_priority),
+        "high_priority_covered": len(high_priority & selected_sections),
+        "high_priority_missing": [_prio_item(sid) for sid in missing_high],
+        "high_priority_unavailable": [_prio_item(sid) for sid in unavailable_high],
+    }
 
     order = {t: i for i, t in enumerate(TYPE_ORDER)}
     scope_idx = {sid: i for i, sid in enumerate(scope)}
@@ -448,6 +503,7 @@ def select_questions(
         "type_counts": counts,
         "requested_total": requested_total,
         "priority": priority,
+        "coverage": coverage,
     }
 
 
@@ -591,6 +647,7 @@ def generate_exam(
     est = _estimate(selected)
     priority = config_meta.get("priority") or {}
     priority_weights = priority.get("weights") or {}
+    coverage = config_meta.get("coverage") or {}
     priority_summary = {
         "source": priority.get("source") or "all",
         "label": priority.get("label") or "全部考点",
@@ -633,6 +690,7 @@ def generate_exam(
         "type_counts": config_meta.get("type_counts"),
         "warnings": warnings,
         "priority": priority_summary,
+        "coverage": coverage,
     }
     with connect() as conn:
         cur = conn.execute(
@@ -663,6 +721,7 @@ def generate_exam(
         "warnings": warnings,
         "scope": scope,
         "priority": priority_summary,
+        "coverage": coverage,
         "pdf_url": f"/api/mock-exams/{exam_id}/pdf",
         "created_at": now_iso(),
     }
