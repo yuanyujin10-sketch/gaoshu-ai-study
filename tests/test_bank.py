@@ -31,7 +31,7 @@ def test_bank_stats_cards_search_topic(client):
     s = r.json()
     assert s["total_cards"] == 624
     assert s["textbook_examples"] == 308 and s["exercises"] == 316
-    assert s["cards_incomplete_text"] == 578 and s["cards_text_ok"] == 46
+    assert s["cards_incomplete_text"] == 587 and s["cards_text_ok"] == 37
     assert s["cards_with_page"] == 624 and s["cards_with_coord"] == 624
     assert s["unique_coords"] == 624
     assert s["topics_mapped"] >= 130
@@ -49,6 +49,9 @@ def test_bank_stats_cards_search_topic(client):
     r = client.get("/api/bank/cards/ex-0206", headers=_auth(token))
     assert r.status_code == 200
     assert r.json()["coord"] == "5-1-第5题"
+    # 引用插图的题卡（text_ok 的漏网之鱼）也按扫描失败处理，展示截图
+    r = client.get("/api/bank/cards/tb-0005", headers=_auth(token))
+    assert r.status_code == 200 and r.json()["incomplete"] is True
 
     r = client.get("/api/bank/cards", headers=_auth(token), params={"q": "洛必达法则 求极限", "limit": 5})
     assert r.status_code == 200, r.text
