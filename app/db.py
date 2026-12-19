@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS study_plans (
   title TEXT NOT NULL,
   exam_date TEXT,
   focus TEXT,
+  section_ids TEXT,
+  material_ids TEXT,
   content TEXT NOT NULL,
   ai_used INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
@@ -56,6 +58,18 @@ CREATE TABLE IF NOT EXISTS materials (
   excerpt TEXT,
   text_len INTEGER NOT NULL DEFAULT 0,
   analysis_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mock_exams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  config_json TEXT NOT NULL,
+  questions_json TEXT NOT NULL,
+  question_count INTEGER NOT NULL DEFAULT 0,
+  target_minutes INTEGER NOT NULL DEFAULT 0,
+  estimated_minutes INTEGER NOT NULL DEFAULT 0,
+  pdf_filename TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS feedback (
@@ -141,3 +155,9 @@ def connect() -> sqlite3.Connection:
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        # 轻量迁移：老库补上计划报告的考点/资料引用
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(study_plans)")}
+        if "section_ids" not in cols:
+            conn.execute("ALTER TABLE study_plans ADD COLUMN section_ids TEXT")
+        if "material_ids" not in cols:
+            conn.execute("ALTER TABLE study_plans ADD COLUMN material_ids TEXT")

@@ -501,6 +501,38 @@ def question_image_path(card_id: str) -> Path:
     return CROP_DIR / f"{card_id}_q.png"
 
 
+def answer_image_path(card_id: str) -> Path:
+    return CROP_DIR / f"{card_id}_a.png"
+
+
+def answer_image(card_id: str) -> bool:
+    """从单题截图里切出解析部分（题目/解析拆分之后），供模拟卷参考答案使用。"""
+    path = answer_image_path(card_id)
+    if path.exists() and path.stat().st_size > 1000:
+        return True
+    if not question_image(card_id):
+        return False
+    full = crop_url_path(card_id)
+    qjson = CROP_DIR / f"{card_id}_q.json"
+    if not full.exists() or not qjson.exists():
+        return False
+    try:
+        meta = json.loads(qjson.read_text(encoding="utf-8"))
+        split_y = int(meta.get("split_y") or 0)
+        from PIL import Image
+
+        img = Image.open(full).convert("RGB")
+        w, h = img.size
+        if split_y <= 0 or split_y >= h - 8:
+            return False
+        answer = img.crop((0, split_y, w, h))
+        CROP_DIR.mkdir(parents=True, exist_ok=True)
+        answer.save(path, format="PNG", optimize=True)
+        return path.stat().st_size > 1000
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def question_image(card_id: str) -> bool:
     """从单题截图中分离出“题目”部分（解析起始行之前），供抽题模式遮挡答案。
 

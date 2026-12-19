@@ -22,6 +22,8 @@ class PlanIn(BaseModel):
     exam_date: str | None = None
     focus: str = ""
     section_ids: list[str] = []
+    include_materials: bool = True
+    material_ids: list[int] = []
 
 
 class AskIn(BaseModel):
@@ -141,7 +143,7 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
     )
 
 
-# ---------------------------------------------------------------- 考情复习计划
+# ---------------------------------------------------------------- 考情与复习计划
 @router.post("/plans")
 def create_plan(payload: PlanIn, user: dict = Depends(active_user)):
     valid = []
@@ -149,16 +151,65 @@ def create_plan(payload: PlanIn, user: dict = Depends(active_user)):
         if kb.find_section(sid) and sid not in valid:
             valid.append(sid)
     focus = (payload.focus or "").strip()[:500]
-    result = ai.generate_plan(_cfg(user), payload.exam_date, focus, valid)
+    material_rows = []
+    if payload.material_ids or payload.include_materials:
+        with connect() as conn:
+            if payload.material_ids:
+                mids = []
+                for mid in payload.material_ids[:50]:
+                    try:
+                        n = int(mid)
+                    except (TypeError, ValueError):
+                        continue
+                    if n not in mids:
+                        mids.append(n)
+                if mids:
+                    marks = ",".join("?" for _ in mids)
+                    material_rows = conn.execute(
+                        f"SELECT id, filename, analysis_json, created_at FROM materials "
+                        f"WHERE user_id = ? AND id IN ({marks}) ORDER BY id DESC",
+                        [user["id"], *mids],
+                    ).fetchall()
+            elif payload.include_materials:
+                material_rows = conn.execute(
+                    "SELECT id, filename, analysis_json, created_at FROM materials "
+                    "WHERE user_id = ? ORDER BY id DESC LIMIT 20",
+                    (user["id"],),
+                ).fetchall()
+    materials = []
+    for row in material_rows:
+        try:
+            result_obj = json.loads(row["analysis_json"] or "{}")
+        except ValueError:
+            result_obj = {}
+        analysis = {}
+        if isinstance(result_obj, dict):
+            if isinstance(result_obj.get("analysis"), dict):
+                analysis = result_obj["analysis"]
+            elif isinstance(result_obj.get("exam_points"), list):
+                analysis = result_obj
+        materials.append(
+            {
+                "id": row["id"],
+                "filename": row["filename"],
+                "analysis": analysis,
+                "result": result_obj if isinstance(result_obj, dict) else {},
+            }
+        )
+    material_ids = [m["id"] for m in materials]
+    result = ai.generate_plan(_cfg(user), payload.exam_date, focus, valid, materials=materials)
+    result_sections = result.get("section_ids") or []
     with connect() as conn:
         cur = conn.execute(
-            "INSERT INTO study_plans (user_id, title, exam_date, focus, content, ai_used, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO study_plans (user_id, title, exam_date, focus, section_ids, material_ids, content, ai_used, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 user["id"],
                 result["title"],
                 payload.exam_date,
                 focus,
+                json.dumps(result_sections, ensure_ascii=False),
+                json.dumps(material_ids, ensure_ascii=False),
                 result["content"],
                 1 if result["ai_used"] else 0,
                 now_iso(),
@@ -172,6 +223,8 @@ def create_plan(payload: PlanIn, user: dict = Depends(active_user)):
         "content": result["content"],
         "ai_used": result["ai_used"],
         "error": result.get("error"),
+        "section_ids": result_sections,
+        "material_ids": material_ids,
     }
 
 
@@ -179,7 +232,7 @@ def create_plan(payload: PlanIn, user: dict = Depends(active_user)):
 def list_plans(user: dict = Depends(active_user)):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, title, exam_date, focus, ai_used, created_at FROM study_plans "
+            "SELECT id, title, exam_date, focus, ai_used, section_ids, material_ids, created_at FROM study_plans "
             "WHERE user_id = ? ORDER BY id DESC LIMIT 50",
             (user["id"],),
         ).fetchall()

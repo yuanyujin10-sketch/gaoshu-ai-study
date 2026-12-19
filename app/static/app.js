@@ -251,7 +251,9 @@ const state = {
   taxonomy: null,
   view: 'dashboard',
   selectedSections: [],
+  materialFiles: [],
   pendingPoint: null,
+  pendingLecture: null,
   pointIndex: [],
   currentPoint: null,
   bankFilter: null,
@@ -283,7 +285,8 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 function selectedSectionsKey() {
-  return 'gs_plan_sections' + (state.user && state.user.id ? '_' + state.user.id : '');
+  // v2：右侧勾选语义改为“用户确认会考”，旧的自动勾选缓存不再继承
+  return 'gs_plan_sections_v2' + (state.user && state.user.id ? '_' + state.user.id : '');
 }
 
 function loadSelectedSections() {
@@ -600,13 +603,15 @@ function bindAuth() {
 
 /* ============================================================ 导航与视图调度 */
 const NAV = [
-  { id: 'dashboard', label: '应考首页', icon: '🏠' },
-  { id: 'points', label: '课本', icon: '📚' },
-  { id: 'bank', label: '题库', icon: '🗂️' },
-  { id: 'quiz', label: '抽题模式', icon: '🎲' },
-  { id: 'plan', label: '考情复习计划', icon: '🗓️' },
+  { id: 'plan', label: '考情与复习计划', icon: '🗓️' },
   { id: 'lectures', label: '速成课', icon: '🎬' },
-  { id: 'solve', label: '搜题', icon: '🔍' },
+  { id: 'quiz', label: '抽题模式', icon: '🎲' },
+  { id: 'mock', label: '模拟卷生成', icon: '📝' },
+  { id: 'bank', label: '题库', icon: '🗂️' },
+  { id: 'points', label: '课本', icon: '📚' },
+];
+const SETTINGS_NAV = [
+  { id: 'dashboard', label: '应考首页', icon: '🏠' },
   { id: 'key', label: '我的 API Key', icon: '🔑' },
   { id: 'account', label: '账号与设备', icon: '👤' },
   { id: 'billing', label: '收费与邀请', icon: '💳' },
@@ -616,11 +621,15 @@ const NAV = [
 function buildSidebar() {
   const sb = $('#sidebar');
   if (!sb) return;
-  const items = NAV.filter((n) => !n.admin || (state.user && state.user.is_admin));
-  sb.innerHTML = items.map((n) =>
+  const itemHtml = (n) =>
     '<button class="nav-item ' + (n.id === state.view ? 'active' : '') + '" data-view="' + n.id + '">' +
-    '<span class="nav-icon">' + n.icon + '</span>' + esc(n.label) + '</button>').join('') +
-    '<div class="nav-sep"></div><div class="muted small" style="padding:4px 12px">学习模式 · 后续开放</div>';
+    '<span class="nav-icon">' + n.icon + '</span>' + esc(n.label) + '</button>';
+  const main = NAV.map(itemHtml).join('');
+  const settings = SETTINGS_NAV
+    .filter((n) => !n.admin || (state.user && state.user.is_admin))
+    .map(itemHtml).join('');
+  sb.innerHTML = main +
+    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>';
   $$('.nav-item', sb).forEach((b) => {
     b.onclick = () => { sb.classList.remove('open'); showView(b.dataset.view); };
   });
@@ -631,9 +640,9 @@ const VIEW_LABELS = {
   points: '课本',
   bank: '题库',
   quiz: '抽题模式',
-  plan: '考情复习计划',
+  plan: '考情与复习计划',
   lectures: '速成课',
-  solve: '搜题',
+  mock: '模拟卷生成',
   key: '我的 API Key',
   account: '账号与设备',
   billing: '收费与邀请',
@@ -669,6 +678,7 @@ function bindGotoPoint(root) {
     b.onclick = () => {
       const id = b.dataset.gotoPoint;
       if (!id) return;
+      closeReportModal();
       state.pendingPoint = id;
       showView('points');
     };
@@ -686,17 +696,17 @@ async function viewDashboard() {
   $('#main').innerHTML =
     '<div class="card hero">' +
       '<h2>你好，' + esc(u.username) + ' 👋</h2>' +
-      '<p>当前是「应考模式」：课本、资料突击、速成课、搜题一步到位。先选一个入口开始。</p>' +
+      '<p>当前是「应考模式」：考情与复习计划、模拟卷生成、课本、题库和速成课一步到位。先选一个入口开始。</p>' +
       '<div class="chips">' +
+        '<button class="btn small" data-go="plan">考情与复习计划</button>' +
+        '<button class="btn small" data-go="mock">生成模拟卷</button>' +
         '<button class="btn small" data-go="points">打开课本</button>' +
-        '<button class="btn small" data-go="plan">资料分析与复习计划</button>' +
         '<button class="btn small" data-go="lectures">看速成课</button>' +
-        '<button class="btn small" data-go="solve">搜题</button>' +
       '</div>' +
     '</div>' +
     '<div class="grid cols-2">' +
       '<div class="mode-card"><div class="mode-title">📈 应考模式 <span class="tag primary">当前开发</span></div>' +
-        '<p class="muted small">按考点分类复习；上传模拟题/复习PPT/真题让 AI 找突击点；配合速成课和搜题。</p>' +
+        '<p class="muted small">按考点分类复习；上传模拟题/复习PPT/真题让 AI 找突击点；配合速成课、模拟卷和右侧 AI 老师。</p>' +
         '<button class="btn small primary" data-go="points">进入应考模式</button></div>' +
       '<div class="mode-card disabled"><div class="mode-title">📖 学习模式 <span class="tag gray">暂未开放</span></div>' +
         '<p class="muted small">按章节系统学习，具体内容后续版本开放。</p>' +
@@ -1517,7 +1527,7 @@ async function viewQuiz() {
   const validIds = new Set(t.chapters.flatMap((ch) => ch.sections.map((s) => s.id)));
   if (!Array.isArray(q.filter.sections)) q.filter.sections = [];
   if (!q.filter.scope) q.filter.scope = 'plan';
-  // 默认范围跟随「考情复习计划」的已选考点；手动改动后 scope 变 custom，不再被计划覆盖。
+  // 默认范围跟随「考情与复习计划」的已选考点；手动改动后 scope 变 custom，不再被计划覆盖。
   if (q.filter.scope === 'plan') q.filter.sections = state.selectedSections.slice();
   q.filter.sections = (q.filter.sections || []).filter((sid) => validIds.has(sid));
   const selected = new Set(q.filter.sections);
@@ -1538,7 +1548,7 @@ async function viewQuiz() {
   }).join('');
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>抽题模式</h2>' +
-      '<div class="sub">可按多个章节、多个小节合并范围，或沿用考情复习计划里勾选的考试范围；题卡打散随机抽取，先看题目再显示解析</div></div></div>' +
+      '<div class="sub">可按多个章节、多个小节合并范围，或沿用考情与复习计划里勾选的考试范围；题卡打散随机抽取，先看题目再显示解析</div></div></div>' +
     '<div class="card">' +
       '<div class="toolbar">' +
         '<select id="quiz-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option></select>' +
@@ -1587,8 +1597,8 @@ async function viewQuiz() {
       planBtn.textContent = '按考情计划勾选（' + state.selectedSections.length + '）';
       planBtn.disabled = state.selectedSections.length === 0;
       planBtn.title = state.selectedSections.length
-        ? '使用「考情复习计划」里勾选的考点作为抽题范围'
-        : '请先到「考情复习计划」勾选考点';
+        ? '使用「考情与复习计划」里勾选的考点作为抽题范围'
+        : '请先到「考情与复习计划」勾选考点';
     }
   };
   $$('#quiz-scope-list input[data-qchap]').forEach((cb) => {
@@ -1604,7 +1614,7 @@ async function viewQuiz() {
   });
   $('#btn-quiz-use-plan').onclick = () => {
     if (!state.selectedSections.length) {
-      toast('考情复习计划里还没有勾选考点，请先到「考情复习计划」勾选考试范围', 'error');
+      toast('考情与复习计划里还没有勾选考点，请先到「考情与复习计划」勾选考试范围', 'error');
       return;
     }
     const wanted = new Set(state.selectedSections);
@@ -1642,53 +1652,338 @@ async function viewQuiz() {
   }
 }
 
-/* ============================================================ 考情复习计划（合并资料上传分析） */
-function showPlanResult(html) {
-  const card = $('#plan-result-card');
-  const box = $('#plan-result');
+/* ============================================================ 模拟卷生成 */
+async function downloadAuthFile(url, filename) {
+  try {
+    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + state.token } });
+    if (!res.ok) throw new Error('文件下载失败');
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = String(filename || 'download.pdf').replace(/[\\/:*?"<>|]/g, '_');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  } catch (e) {
+    toast(e.message || '文件下载失败', 'error');
+  }
+}
+
+function mockTypeInputs() {
+  return [['choice', '选择题'], ['fill', '填空题'], ['judge', '判断题'], ['big', '大题']].map(([key, label]) =>
+    '<label>' + label + '数量<input type="number" id="mock-type-' + key + '" min="0" max="80" value="0"></label>').join('');
+}
+
+async function viewMock() {
+  const t = await ensureTaxonomy();
+  const selected = new Set(state.selectedSections);
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>模拟卷生成</h2>' +
+      '<div class="sub">按考点、考试时长、题型从题库原题拼装出一套卷子；PDF 附参考答案，生成后可逐题问 AI 老师</div></div></div>' +
+    '<div class="grid cols-2">' +
+      '<div class="card">' +
+        '<h3>① 考点范围（可选）</h3>' +
+        '<p class="muted small">不勾选 = 不限定考点（按全部或右侧资料报告范围）；勾选 = 只从这些考点出题。各章可单独全选/全不选。</p>' +
+        '<div class="plan-scope-toolbar">' +
+          '<button class="btn small" id="mock-all" type="button">全选</button>' +
+          '<button class="btn small" id="mock-none" type="button">全不选</button>' +
+          '<button class="btn small" id="mock-from-plan" type="button">用复习计划范围</button>' +
+          '<span class="muted small" id="mock-selected-count"></span>' +
+        '</div>' +
+        '<div id="mock-sections" class="mock-sections">' +
+          t.chapters.map((ch) =>
+            '<details class="chapter"><summary><span>' + esc(ch.title) + '</span><span class="tag">' + ch.sections.length + ' 节</span></summary>' +
+              '<div class="sec-list">' +
+                '<div class="chapter-tools">' +
+                  '<button class="btn small ghost" type="button" data-mock-chapter-all="' + esc(ch.id) + '">全选本章</button>' +
+                  '<button class="btn small ghost" type="button" data-mock-chapter-none="' + esc(ch.id) + '">全不选本章</button>' +
+                '</div>' +
+                ch.sections.map((s) =>
+                  '<label class="small" style="display:flex;gap:8px;align-items:center;margin:0 0 4px"><input type="checkbox" data-msid="' +
+                  esc(s.id) + '" ' + (selected.has(s.id) ? 'checked' : '') + ' style="width:auto">' + esc(s.title) + '</label>').join('') +
+              '</div></details>').join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<h3>② 考试参数</h3>' +
+        '<div class="grid cols-2">' +
+          '<label>考试时长（分钟）<input type="number" id="mock-minutes" min="10" max="300" value="120"></label>' +
+          '<label>原题来源<select id="mock-source">' +
+            '<option value="课后习题" selected>课后习题（推荐）</option>' +
+            '<option value="教材例题">教材例题</option>' +
+            '<option value="">全部</option>' +
+          '</select></label>' +
+        '</div>' +
+        '<label style="margin-top:8px"><input type="checkbox" id="mock-use-materials" checked style="width:auto"> 纳入最近资料分析报告识别的考点</label>' +
+        '<div class="mock-type-grid">' + mockTypeInputs() + '</div>' +
+        '<p class="muted small">题型数量填 0 表示不指定（自动按考试时长配题量）。题库里选择题/填空题/判断题原题较少，若数量不足会自动用大题补足，并在结果里提示。</p>' +
+        '<button class="btn primary" id="btn-mock-generate" type="button">生成模拟卷</button>' +
+        '<div class="muted small" id="mock-hint" style="margin-top:6px"></div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h3>我的模拟卷</h3><div id="mock-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>';
+
+  const countLabel = () => {
+    const n = $$('#mock-sections input[data-msid]:checked').length;
+    const el = $('#mock-selected-count');
+    if (el) el.textContent = n ? '已限定 ' + n + ' 个考点' : '未限定考点';
+    $$('#mock-sections details.chapter').forEach((det) => {
+      const all = $$('input[data-msid]', det);
+      const on = all.filter((x) => x.checked).length;
+      const tag = det.querySelector('summary .tag');
+      if (tag) tag.textContent = on + '/' + all.length;
+    });
+  };
+  countLabel();
+  $$('#mock-sections input[data-msid]').forEach((cb) => { cb.onchange = countLabel; });
+  $('#mock-all').onclick = () => {
+    $$('#mock-sections input[data-msid]').forEach((cb) => { cb.checked = true; });
+    countLabel();
+  };
+  $('#mock-none').onclick = () => {
+    $$('#mock-sections input[data-msid]').forEach((cb) => { cb.checked = false; });
+    countLabel();
+  };
+  $('#mock-from-plan').onclick = () => {
+    if (!state.selectedSections.length) {
+      toast('考情与复习计划里没有勾选考点；请先去右侧确认会考考点', 'error');
+      return;
+    }
+    const wanted = new Set(state.selectedSections);
+    $$('#mock-sections input[data-msid]').forEach((cb) => { cb.checked = wanted.has(cb.dataset.msid); });
+    countLabel();
+    toast('已带入复习计划的 ' + wanted.size + ' 个考点', 'success');
+  };
+  $$('#mock-sections [data-mock-chapter-all]').forEach((btn) => {
+    btn.onclick = () => {
+      const det = btn.closest('details');
+      $$('input[data-msid]', det).forEach((cb) => { cb.checked = true; });
+      countLabel();
+    };
+  });
+  $$('#mock-sections [data-mock-chapter-none]').forEach((btn) => {
+    btn.onclick = () => {
+      const det = btn.closest('details');
+      $$('input[data-msid]', det).forEach((cb) => { cb.checked = false; });
+      countLabel();
+    };
+  });
+
+  $('#btn-mock-generate').onclick = async () => {
+    const btn = $('#btn-mock-generate');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>正在抽题、生成 PDF…';
+    $('#mock-hint').textContent = '';
+    try {
+      const sectionIds = $$('#mock-sections input[data-msid]:checked').map((x) => x.dataset.msid);
+      const typeCounts = {};
+      let totalTyped = 0;
+      [['choice', 'choice'], ['fill', 'fill'], ['judge', 'judge'], ['big', 'big']].forEach(([key, id]) => {
+        const n = Math.max(0, Number($('#mock-type-' + id).value || 0));
+        typeCounts[key] = n;
+        totalTyped += n;
+      });
+      const minutes = Number($('#mock-minutes').value || 120);
+      const body = {
+        minutes,
+        section_ids: sectionIds,
+        include_materials: $('#mock-use-materials').checked,
+        source: $('#mock-source').value,
+        type_counts: typeCounts,
+        title: '',
+      };
+      const r = await api('/api/mock-exams', { method: 'POST', body });
+      $('#mock-hint').textContent = '已生成 ' + r.question_count + ' 道题，预计约 ' + r.estimated_minutes + ' 分钟；PDF 已保存。';
+      openMockExamModal(r);
+      loadMockList();
+    } catch (e) {
+      $('#mock-hint').textContent = e.message || '生成失败';
+      toast(e.message || '生成失败', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '生成模拟卷';
+    }
+  };
+  loadMockList();
+}
+
+async function loadMockList() {
+  const el = $('#mock-list');
+  if (!el) return;
+  try {
+    const r = await api('/api/mock-exams');
+    el.innerHTML = r.items.length
+      ? r.items.map((e) =>
+        '<div class="lecture-card" data-mock="' + e.id + '">' +
+          '<div><div class="lec-title">' + esc(e.title) + '</div>' +
+          '<div class="muted small">' + e.question_count + ' 题 · 目标 ' + e.target_minutes + ' 分钟 · 预计 ' + e.estimated_minutes +
+          ' 分钟 · ' + esc(String(e.created_at || '').slice(0, 16).replace('T', ' ')) + '</div></div>' +
+          '<div class="chips"><button class="btn small" data-mock-view="' + e.id + '">查看</button></div>' +
+        '</div>').join('')
+      : '<div class="empty">还没有生成过模拟卷</div>';
+    $$('#mock-list [data-mock-view]', el).forEach((b) => {
+      b.onclick = async () => {
+        try {
+          const exam = await api('/api/mock-exams/' + b.dataset.mockView);
+          openMockExamModal(exam);
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+  } catch (e) {
+    el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
+
+function openMockExamModal(exam) {
+  const root = $('#modal-root');
+  if (!root) return;
+  const requiredRoot = root;
+  const questions = exam.questions || [];
+  const warnings = exam.warnings || (exam.config && exam.config.warnings) || [];
+  const qrows = questions.map((q) =>
+    '<div class="mock-q-row"><span><strong>第 ' + esc(q.index) + ' 题</strong> <span class="tag">' + esc(q.type_label || '题目') + '</span>' +
+    ' <span class="muted small">' + esc(q.section_title || '') + '</span></span>' +
+    '<span class="report-links">' + sectionReportLinks(q.section_id) +
+    '<button class="btn small" type="button" data-mock-ask="' + esc(q.card_id) + '">问 AI</button></span></div>').join('');
+  const body =
+    '<div class="result-box">' +
+      '<p><strong>' + esc(exam.title || '模拟卷') + '</strong></p>' +
+      '<p class="muted small">共 ' + esc(exam.question_count || questions.length) + ' 题 · 目标 ' + esc(exam.target_minutes || '') +
+      ' 分钟 · 预计 ' + esc(exam.estimated_minutes || '') + ' 分钟。PDF 含参考答案与解析。</p>' +
+      (warnings.length ? '<div class="notice amber">' + warnings.map((x) => esc(x)).join('；') + '</div>' : '') +
+      '<div class="chips"><button class="btn primary" type="button" id="mock-download">下载 PDF（含参考答案）</button></div>' +
+      '<h4>题目列表（点每题右侧「问 AI」让 AI 老师看原题讲解）</h4>' +
+      (qrows || '<div class="empty">没有题目</div>') +
+      '<div class="muted small" style="margin-top:8px">已保存到「我的模拟卷」，可随时回来重新下载。</div>' +
+    '</div>';
+  requiredRoot.innerHTML =
+    '<div class="modal-mask report-modal-mask"><div class="modal wide report-modal">' +
+      '<div class="report-modal-head"><div><h3>' + esc(exam.title || '模拟卷') + '</h3>' +
+        '<div class="muted small">模拟卷已生成</div></div>' +
+        '<button class="btn small ghost" type="button" id="mock-close-top">关闭</button></div>' +
+      '<div class="report-modal-body">' + body + '</div>' +
+      '<div class="row"><button class="btn" type="button" id="mock-close-bottom">关闭</button></div>' +
+    '</div></div>';
+  renderMath(requiredRoot);
+  bindReportLinks(requiredRoot);
+  const download = $('#mock-download');
+  if (download) download.onclick = () => downloadAuthFile(exam.pdf_url, (exam.title || '模拟卷') + '.pdf');
+  $$('[data-mock-ask]', requiredRoot).forEach((b) => {
+    b.onclick = async () => {
+      try {
+        const card = await api('/api/bank/cards/' + encodeURIComponent(b.dataset.mockAsk));
+        closeReportModal();
+        askAIAboutCard(card);
+      } catch (e) { toast(e.message, 'error'); }
+    };
+  });
+  const close = () => closeReportModal();
+  const top = $('#mock-close-top');
+  const bottom = $('#mock-close-bottom');
+  if (top) top.onclick = close;
+  if (bottom) bottom.onclick = close;
+  const mask = requiredRoot.querySelector('.report-modal-mask');
+  if (mask) mask.addEventListener('click', (ev) => { if (ev.target === mask) close(); });
+}
+
+/* ============================================================ 考情与复习计划（合并资料上传分析） */
+function materialUploadLabel() {
+  const n = (state.materialFiles || []).length;
+  return n ? '开始分析（' + n + '）' : '开始分析';
+}
+
+function addMaterialFiles(files) {
+  const incoming = Array.from(files || []);
+  if (!incoming.length) return;
+  const existing = state.materialFiles || [];
+  const seen = new Set(existing.map((f) => [f.name, f.size, f.lastModified].join(':')));
+  for (const f of incoming) {
+    const key = [f.name, f.size, f.lastModified].join(':');
+    if (!seen.has(key)) {
+      existing.push(f);
+      seen.add(key);
+    }
+  }
+  state.materialFiles = existing;
+  renderMaterialQueue();
+}
+
+function renderMaterialQueue() {
+  const box = $('#mat-queue');
   if (!box) return;
-  box.innerHTML = html;
-  if (card) card.style.display = '';
-  renderMath(box);
-  if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  const files = state.materialFiles || [];
+  if (!files.length) {
+    box.innerHTML = '<div class="muted small">还没有待分析文件；可多次点「选择文件」累加，再点「开始分析」。</div>';
+  } else {
+    box.innerHTML =
+      '<div class="mat-queue-head"><strong>待分析（' + files.length + ' 个）</strong>' +
+      '<button class="btn small ghost" type="button" id="mat-queue-clear">清空</button></div>' +
+      files.map((f, i) =>
+        '<div class="mat-queue-item"><span class="mat-queue-name">' + esc(f.name) +
+        ' <span class="muted small">' + Math.max(1, Math.round(f.size / 1024)) + ' KB</span></span>' +
+        '<button class="btn small ghost" type="button" data-mat-remove="' + i + '">移除</button></div>').join('');
+    const clear = $('#mat-queue-clear');
+    if (clear) clear.onclick = () => { state.materialFiles = []; renderMaterialQueue(); };
+    $$('[data-mat-remove]', box).forEach((b) => {
+      b.onclick = () => {
+        state.materialFiles.splice(Number(b.dataset.matRemove), 1);
+        renderMaterialQueue();
+      };
+    });
+  }
+  const btn = $('#mat-upload');
+  if (btn && !btn.disabled) btn.textContent = materialUploadLabel();
 }
 
 async function viewPlan() {
   const t = await ensureTaxonomy();
   const selected = new Set(state.selectedSections);
   $('#main').innerHTML =
-    '<div class="page-head"><div><h2>考情复习计划</h2>' +
+    '<div class="page-head"><div><h2>考情与复习计划</h2>' +
       '<div class="sub">上传参考资料自动分析考点，或自己选定考点，再按考情生成定向复习计划</div></div></div>' +
     '<div class="grid cols-2">' +
       '<div class="card">' +
         '<h3>① 上传参考资料（可选）</h3>' +
-        '<p class="muted small">模拟题 / 期末复习 PPT / 历年真题 → AI 找考点。支持 .md .txt .pdf .docx .pptx .doc .ppt 和图片 .png .jpg .jpeg .webp .bmp；旧版 .doc/.ppt 会自动用本机 Word/WPS 转换；扫描版 PDF 和图片会自动 OCR（最多前 30 页）。可一次选多个文件，每个 ≤ 20 MB。</p>' +
+        '<p class="muted small">模拟题 / 期末复习 PPT / 历年真题 → AI 找考点。支持 .md .txt .pdf .docx .pptx .doc .ppt 和图片 .png .jpg .jpeg .webp .bmp；旧版 .doc/.ppt 会自动用本机 Word/WPS 转换；扫描版 PDF 和图片会自动 OCR（最多前 30 页）。<strong>选择文件可以分多次点，系统会累加；也可以一次选多个</strong>；每个 ≤ 20 MB。</p>' +
         '<form id="mat-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
           '<input type="file" id="mat-file" multiple accept=".md,.markdown,.txt,.pdf,.docx,.pptx,.doc,.ppt,.png,.jpg,.jpeg,.webp,.bmp" style="max-width:300px">' +
           '<button type="submit" class="btn primary small" id="mat-upload">开始分析</button>' +
         '</form>' +
+        '<div id="mat-queue" class="mat-queue"></div>' +
         '<div class="muted small mat-drop-tip">📥 也可以直接把文件从桌面拖到本页任意位置，松开即开始分析</div>' +
         '<div class="muted small" id="mat-hint" style="margin-top:6px"></div>' +
-        '<div id="mat-result"></div>' +
       '</div>' +
       '<div class="card">' +
-        '<h3>② 选定考点 / 填写考情（可选）</h3>' +
-        '<p class="muted small">勾选考点或写考情描述；都不填则使用全部考点生成计划。抽题模式会默认沿用这里勾选的考试范围，也可在抽题页手动多选调整。</p>' +
+        '<h3>② 确认会考考点 / 填写考情（可选）</h3>' +
+        '<p class="muted small">不勾选 = 这一块你没有指定（不是“都不考”）；勾选 = 你确认会考 / 重点。上传资料报告不会自动勾选，只作为左侧证据；生成计划时会统一考虑左右两边。</p>' +
+        '<div class="plan-scope-toolbar">' +
+          '<button class="btn small" id="btn-plan-all" type="button">全选</button>' +
+          '<button class="btn small" id="btn-plan-none" type="button">全不选</button>' +
+          '<span class="muted small" id="plan-selected-count"></span>' +
+        '</div>' +
         '<div id="plan-sections" style="max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:8px">' +
           t.chapters.map((ch) =>
             '<details class="chapter"><summary><span>' + esc(ch.title) + '</span><span class="tag">' +
               ch.sections.filter((s) => selected.has(s.id)).length + '/' + ch.sections.length + '</span></summary>' +
               '<div class="sec-list">' +
+                '<div class="chapter-tools">' +
+                  '<button class="btn small ghost" type="button" data-chapter-all="' + esc(ch.id) + '">全选本章</button>' +
+                  '<button class="btn small ghost" type="button" data-chapter-none="' + esc(ch.id) + '">全不选本章</button>' +
+                '</div>' +
                 ch.sections.map((s) =>
                   '<label class="small" style="display:flex;gap:8px;align-items:center;margin:0 0 4px"><input type="checkbox" data-sid="' +
                   esc(s.id) + '" ' + (selected.has(s.id) ? 'checked' : '') + ' style="width:auto">' + esc(s.title) + '</label>').join('') +
               '</div></details>').join('') +
         '</div>' +
         '<label style="margin-top:10px">考情 / 学校重点（可选）<textarea id="plan-focus" placeholder="例如：我们学校期末只考第一章到第三章，极限计算和导数应用是大题；导数证明较弱…"></textarea></label>' +
-        '<button class="btn primary" id="btn-generate-plan">生成复习计划</button>' +
       '</div>' +
     '</div>' +
-    '<div class="card" id="plan-result-card" style="display:none"><h3>复习计划</h3><div id="plan-result"></div></div>' +
+    '<div class="card plan-action-card">' +
+      '<div><strong>统一生成复习计划</strong><div class="muted small">左侧上传的资料报告 + 右侧已确认会考的考点 + 考情描述，一起交给 AI；未勾选的考点不会被当成“都不考”。</div></div>' +
+      '<label class="plan-use-materials"><input type="checkbox" id="plan-use-materials" checked style="width:auto"> 把左侧历史资料分析纳入本次计划</label>' +
+      '<button class="btn primary" id="btn-generate-plan" type="button">生成复习计划</button>' +
+    '</div>' +
     '<div class="grid cols-2">' +
       '<div class="card"><h3>我的计划</h3><div id="plan-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>' +
       '<div class="card"><h3>历史资料分析</h3><div id="mat-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>' +
@@ -1705,25 +2000,59 @@ async function viewPlan() {
       const tag = det.querySelector('summary .tag');
       if (tag) tag.textContent = on + '/' + all;
     });
+    const n = $$('#plan-sections input[data-sid]:checked').length;
+    const label = $('#plan-selected-count');
+    if (label) label.textContent = n ? '已勾选 ' + n + ' 个（确认会考）' : '未勾选（未指定考点范围）';
+  };
+  const syncPlanSelection = () => {
+    state.selectedSections = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
+    saveSelectedSections();
+    refreshPlanCounts();
   };
   $$('#plan-sections input[data-sid]').forEach((cb) => {
-    cb.onchange = () => {
-      state.selectedSections = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
-      saveSelectedSections();
-      refreshPlanCounts();
+    cb.onchange = syncPlanSelection;
+  });
+  $('#btn-plan-all').onclick = () => {
+    $$('#plan-sections input[data-sid]').forEach((cb) => { cb.checked = true; });
+    syncPlanSelection();
+  };
+  $('#btn-plan-none').onclick = () => {
+    $$('#plan-sections input[data-sid]').forEach((cb) => { cb.checked = false; });
+    syncPlanSelection();
+  };
+  $$('#plan-sections [data-chapter-all]').forEach((btn) => {
+    btn.onclick = () => {
+      const det = btn.closest('details');
+      $$('input[data-sid]', det).forEach((cb) => { cb.checked = true; });
+      syncPlanSelection();
     };
   });
+  $$('#plan-sections [data-chapter-none]').forEach((btn) => {
+    btn.onclick = () => {
+      const det = btn.closest('details');
+      $$('input[data-sid]', det).forEach((cb) => { cb.checked = false; });
+      syncPlanSelection();
+    };
+  });
+  refreshPlanCounts();
+
+  const matInput = $('#mat-file');
+  matInput.onchange = () => {
+    addMaterialFiles(matInput.files);
+    matInput.value = '';
+  };
+  renderMaterialQueue();
 
   $('#mat-form').onsubmit = async (ev) => {
     ev.preventDefault();
-    const files = Array.from($('#mat-file').files || []);
-    if (!files.length) { toast('请选择文件', 'error'); return; }
+    const files = (state.materialFiles || []).slice();
+    if (!files.length) { toast('请先选择文件（可多次点选择文件累加）', 'error'); return; }
     const btn = $('#mat-upload');
     btn.disabled = true;
-    const box = $('#mat-result');
-    box.innerHTML = '';
+    matInput.disabled = true;
     $('#mat-hint').textContent = '';
-    const foundIds = new Set();
+    const reports = [];
+    const failedFiles = [];
     const failed = [];
     let okCount = 0;
     try {
@@ -1735,40 +2064,25 @@ async function viewPlan() {
         try {
           const r = await api('/api/materials', { method: 'POST', body: fd });
           okCount += 1;
-          box.insertAdjacentHTML('beforeend', materialHtml(r));
-          // 把识别到的考点自动勾选到右侧，便于直接生成复习计划
-          const eps = (r.result && r.result.analysis && r.result.analysis.exam_points) || [];
-          eps.map((e) => e.section_id).filter(Boolean).forEach((id) => foundIds.add(id));
+          reports.push(r);
         } catch (e) {
+          failedFiles.push(f);
           failed.push({ name: f.name, message: e.message });
-          box.insertAdjacentHTML('beforeend',
-            '<div class="result-box error">' + esc(f.name) + '：' + esc(e.message) + '</div>');
         }
       }
-      renderMath(box);
-      bindMaterialActions(box);
+      state.materialFiles = failedFiles;
+      renderMaterialQueue();
       loadMaterialList();
-      foundIds.forEach((id) => {
-        const cb = $('#main input[data-sid="' + id + '"]');
-        if (cb) cb.checked = true;
-      });
-      if (foundIds.size) {
-        state.selectedSections = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
-        saveSelectedSections();
-        refreshPlanCounts();
-      }
       let hint = '已分析 ' + okCount + ' 个文件';
       if (failed.length) hint += '，失败 ' + failed.length + ' 个：' + failed.map((x) => x.name).join('、');
-      if (foundIds.size) hint += '；识别到的考点已自动勾选到右侧。';
+      hint += '；报告已保存，点开查看。';
       $('#mat-hint').textContent = hint;
-      if (!failed.length) {
-        const inp = $('#mat-file');
-        if (inp) inp.value = '';
-      }
       toast(failed.length ? '部分文件分析失败' : '分析完成', failed.length ? 'error' : 'success');
+      openMaterialReportModal(reports, { failures: failed, title: files.length > 1 ? '本次资料分析报告（' + okCount + ' 个文件）' : '资料分析报告' });
     } finally {
       btn.disabled = false;
-      btn.textContent = '开始分析';
+      matInput.disabled = false;
+      btn.textContent = materialUploadLabel();
     }
   };
 
@@ -1780,16 +2094,19 @@ async function viewPlan() {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span>生成中…';
     try {
+      const useMaterials = $('#plan-use-materials') ? $('#plan-use-materials').checked : true;
       const r = await api('/api/plans', {
         method: 'POST',
-        body: { focus: $('#plan-focus').value || '', section_ids: ids },
+        body: {
+          focus: $('#plan-focus').value || '',
+          section_ids: ids,
+          include_materials: useMaterials,
+        },
       });
-      showPlanResult('<div class="result-box">' +
-        (r.ai_used ? '' : '<div class="notice">' + esc(r.error || '未调用 AI') + '</div>') +
-        '<div class="md">' + mdToHtml(r.content) + '</div></div>');
+      openPlanReportModal(r);
       loadPlanList();
     } catch (e) {
-      showPlanResult('<div class="result-box error">' + esc(e.message) + '</div>');
+      openPlanReportModal({ title: '复习计划生成失败', content: '', ai_used: false, error: e.message });
     } finally {
       btn.disabled = false;
       btn.textContent = '生成复习计划';
@@ -1818,7 +2135,7 @@ async function loadPlanList() {
       b.onclick = async () => {
         try {
           const p = await api('/api/plans/' + b.dataset.planView);
-          showPlanResult('<div class="result-box"><div class="md">' + mdToHtml(p.content) + '</div></div>');
+          openPlanReportModal(p);
         } catch (e) { toast(e.message, 'error'); }
       };
     });
@@ -1836,7 +2153,7 @@ async function loadPlanList() {
   }
 }
 
-/* ============================================================ 资料分析结果渲染（与考情复习计划合并） */
+/* ============================================================ 资料分析结果渲染（与考情与复习计划合并） */
 function materialHtml(item) {
   const res = item.result || {};
   const a = res.analysis || {};
@@ -1845,12 +2162,12 @@ function materialHtml(item) {
     (ep.chapter_title ? ' <span class="muted small">' + esc(ep.chapter_title) + '</span>' : '') +
     ' <span class="tag amber">重要度 ' + esc(ep.importance) + '/5</span>' +
     (ep.why ? '<div class="muted small">' + esc(ep.why) + '</div>' : '') +
-    (ep.section_id ? '<button class="btn small" data-goto-point="' + esc(ep.section_id) + '">查看考点</button>' : '') +
+    (ep.section_id ? '<div style="margin-top:4px">' + sectionReportLinks(ep.section_id) + '</div>' : '') +
     '</li>').join('');
   const cram = (a.cram_plan || []).map((c) =>
     '<div class="card" style="padding:12px 14px;margin-bottom:8px">' +
       '<strong>' + esc(c.priority) + '. ' + esc(c.title) + '</strong> <span class="tag">约 ' + esc(c.minutes) + ' 分钟</span>' +
-      (c.section_ids && c.section_ids.length ? ' <button class="btn small" data-goto-point="' + esc(c.section_ids[0]) + '">去复习</button>' : '') +
+      (c.section_ids && c.section_ids.length ? sectionReportLinks(c.section_ids[0]) : '') +
       '<ul class="small" style="margin:6px 0 0;padding-left:20px">' +
         (c.actions || []).map((x) => '<li>' + esc(x) + '</li>').join('') +
       '</ul>' +
@@ -1870,6 +2187,156 @@ function materialHtml(item) {
 
 function bindMaterialActions(root) {
   bindGotoPoint(root);
+  bindReportLinks(root);
+}
+
+function closeReportModal() {
+  const root = $('#modal-root');
+  if (root && root.querySelector('.report-modal-mask')) root.innerHTML = '';
+}
+
+function sectionInfo(sid) {
+  if (!sid || !state.taxonomy) return null;
+  for (const ch of state.taxonomy.chapters || []) {
+    for (const s of ch.sections || []) {
+      if (s.id === sid) return Object.assign({ chapter_id: ch.id, chapter_title: ch.title }, s);
+    }
+  }
+  return null;
+}
+
+function lectureForChapter(chapterId) {
+  const lecs = (state.taxonomy && state.taxonomy.lectures) || [];
+  return lecs.find((l) => (l.chapter_ids || []).includes(chapterId)) || null;
+}
+
+function sectionReportLinks(sid) {
+  if (!sid) return '';
+  const info = sectionInfo(sid);
+  if (!info) return '';
+  const lec = lectureForChapter(info.chapter_id);
+  return '<span class="report-links">' +
+    '<button class="btn small" type="button" data-learn="point" data-sid="' + esc(sid) + '">课本</button>' +
+    '<button class="btn small" type="button" data-learn="bank" data-sid="' + esc(sid) + '">题库</button>' +
+    '<button class="btn small" type="button" data-learn="quiz" data-sid="' + esc(sid) + '">抽题</button>' +
+    (lec ? '<button class="btn small" type="button" data-learn="lecture" data-sid="' + esc(sid) + '">速成课</button>' : '') +
+  '</span>';
+}
+
+function goLearningModule(sid, target) {
+  const info = sectionInfo(sid);
+  closeReportModal();
+  if (!info) { toast('找不到这个考点', 'error'); return; }
+  if (target === 'point') {
+    state.pendingPoint = sid;
+    showView('points');
+  } else if (target === 'bank') {
+    state.bankFilter = { chapter: info.chapter_id, section: sid };
+    showView('bank');
+  } else if (target === 'quiz') {
+    state.quiz.filter.sections = [sid];
+    state.quiz.filter.scope = 'custom';
+    showView('quiz');
+  } else if (target === 'lecture') {
+    const lec = lectureForChapter(info.chapter_id);
+    if (!lec) { toast('这一章暂时没有对应速成课', 'error'); return; }
+    state.pendingLecture = lec.id;
+    state.currentLecture = null;
+    state.lectureDetail = null;
+    showView('lectures');
+  }
+}
+
+function bindReportLinks(root) {
+  $$('[data-learn]', root || document).forEach((b) => {
+    b.onclick = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      goLearningModule(b.dataset.sid, b.dataset.learn);
+    };
+  });
+}
+
+function openMaterialReportModal(items, opts = {}) {
+  const root = $('#modal-root');
+  if (!root) return;
+  const reports = Array.isArray(items) ? items : [];
+  const failures = opts.failures || [];
+  const title = opts.title || (reports.length > 1 ? '资料分析报告（' + reports.length + ' 个文件）' : '资料分析报告');
+  const failuresHtml = failures.map((f) =>
+    '<div class="result-box error">' + esc(f.name) + '：' + esc(f.message) + '</div>').join('');
+  const body = (reports.map((it) => materialHtml(it)).join('') || '<div class="empty">没有可展示的报告</div>') + failuresHtml;
+  root.innerHTML =
+    '<div class="modal-mask report-modal-mask"><div class="modal wide report-modal">' +
+      '<div class="report-modal-head"><div><h3>' + esc(title) + '</h3>' +
+        '<div class="muted small">已自动保存到「历史资料分析」，之后可以随时点开回看。</div></div>' +
+        '<button class="btn small ghost" type="button" id="report-close-top">关闭</button></div>' +
+      '<div class="report-modal-body" id="report-modal-body">' + body + '</div>' +
+      '<div class="row"><button class="btn" type="button" id="report-close-bottom">关闭</button></div>' +
+    '</div></div>';
+  const box = $('#report-modal-body');
+  if (box) {
+    renderMath(box);
+    bindMaterialActions(box);
+  }
+  const close = () => closeReportModal();
+  const top = $('#report-close-top');
+  const bottom = $('#report-close-bottom');
+  if (top) top.onclick = close;
+  if (bottom) bottom.onclick = close;
+  const mask = root.querySelector('.report-modal-mask');
+  if (mask) mask.addEventListener('click', (ev) => { if (ev.target === mask) close(); });
+}
+
+function openPlanReportModal(plan) {
+  const root = $('#modal-root');
+  if (!root) return;
+  let ids = plan.section_ids || [];
+  if (typeof ids === 'string') {
+    try { ids = JSON.parse(ids); } catch (e) { ids = []; }
+  }
+  if (!Array.isArray(ids)) ids = [];
+  const rows = ids.map((sid) => {
+    const info = sectionInfo(sid);
+    if (!info) return '';
+    return '<div class="report-link-row"><span><strong>' + esc(info.title) + '</strong>' +
+      ' <span class="muted small">' + esc(info.chapter_title || '') + '</span></span>' +
+      sectionReportLinks(sid) + '</div>';
+  }).join('');
+  let matCount = plan.material_ids || [];
+  if (typeof matCount === 'string') {
+    try { matCount = JSON.parse(matCount); } catch (e) { matCount = []; }
+  }
+  if (!Array.isArray(matCount)) matCount = [];
+  const body =
+    '<div class="result-box">' +
+      (plan.ai_used ? '' : '<div class="notice">' + esc(plan.error || '未调用 AI，已生成离线复习清单') + '</div>') +
+      '<div class="md">' + mdToHtml(plan.content || '') + '</div>' +
+    '</div>' +
+    '<div class="report-section-links"><h4>本计划涉及考点</h4>' +
+      (rows || '<div class="muted small">这个计划没有可跳转的考点（旧计划或未指定考点）。</div>') +
+    '</div>' +
+    (matCount.length ? '<div class="muted small" style="margin-top:8px">已纳入左侧 ' + matCount.length + ' 份资料分析报告。</div>' : '');
+  root.innerHTML =
+    '<div class="modal-mask report-modal-mask"><div class="modal wide report-modal">' +
+      '<div class="report-modal-head"><div><h3>' + esc(plan.title || '复习计划') + '</h3>' +
+        '<div class="muted small">已自动保存到「我的计划」，考点可直接跳转到课本/题库/抽题/速成课。</div></div>' +
+        '<button class="btn small ghost" type="button" id="report-close-top">关闭</button></div>' +
+      '<div class="report-modal-body" id="report-modal-body">' + body + '</div>' +
+      '<div class="row"><button class="btn" type="button" id="report-close-bottom">关闭</button></div>' +
+    '</div></div>';
+  const box = $('#report-modal-body');
+  if (box) {
+    renderMath(box);
+    bindReportLinks(box);
+  }
+  const close = () => closeReportModal();
+  const top = $('#report-close-top');
+  const bottom = $('#report-close-bottom');
+  if (top) top.onclick = close;
+  if (bottom) bottom.onclick = close;
+  const mask = root.querySelector('.report-modal-mask');
+  if (mask) mask.addEventListener('click', (ev) => { if (ev.target === mask) close(); });
 }
 
 async function loadMaterialList() {
@@ -1883,17 +2350,24 @@ async function loadMaterialList() {
           '<div><div class="lec-title">' + esc(it.filename) + '</div>' +
           '<div class="muted small">' + esc(String(it.created_at || '').slice(0, 16).replace('T', ' ')) +
           ' · ' + esc(it.text_len) + ' 字</div></div>' +
-          '<div class="chips"><button class="btn small danger" data-mat-del="' + it.id + '">删除</button></div>' +
+          '<div class="chips"><button class="btn small" data-mat-view="' + it.id + '">查看报告</button>' +
+          '<button class="btn small danger" data-mat-del="' + it.id + '">删除</button></div>' +
         '</div>').join('')
       : '<div class="empty">还没有分析记录</div>';
     $$('#mat-list [data-mat]', el).forEach((card) => {
       card.onclick = async () => {
         try {
           const it = await api('/api/materials/' + card.dataset.mat);
-          const box = $('#mat-result');
-          box.innerHTML = materialHtml(it);
-          renderMath(box);
-          bindMaterialActions(box);
+          openMaterialReportModal([it]);
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+    $$('#mat-list [data-mat-view]', el).forEach((b) => {
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        try {
+          const it = await api('/api/materials/' + b.dataset.matView);
+          openMaterialReportModal([it]);
         } catch (e) { toast(e.message, 'error'); }
       };
     });
@@ -1914,6 +2388,16 @@ async function loadMaterialList() {
 
 /* ============================================================ 速成课 */
 async function viewLectures() {
+  if (state.pendingLecture) {
+    const lid = state.pendingLecture;
+    state.pendingLecture = null;
+    try {
+      state.currentLecture = lid;
+      state.lectureDetail = await api('/api/lectures/' + lid);
+      renderLectureDetail();
+      return;
+    } catch (e) { toast(e.message, 'error'); }
+  }
   if (state.currentLecture && state.lectureDetail) { renderLectureDetail(); return; }
   const r = await api('/api/lectures');
   const lecs = r.lectures;
@@ -3423,7 +3907,7 @@ async function viewAdmin() {
   }).catch(() => {});
 }
 
-/* ============================================================ 文件拖入考情复习计划 */
+/* ============================================================ 文件拖入考情与复习计划 */
 function bindPlanFileDrop() {
   const setOverlay = (show) => {
     const overlay = $('#plan-drop-overlay');
@@ -3457,17 +3941,10 @@ function bindPlanFileDrop() {
     if (btn && btn.disabled) { toast('正在分析，请等当前上传完成再拖入', 'error'); return; }
     const input = $('#mat-file');
     const form = $('#mat-form');
-    if (!input || !form) { toast('当前页面不在考情复习计划，无法接收文件', 'error'); return; }
+    if (!input || !form) { toast('当前页面不在考情与复习计划，无法接收文件', 'error'); return; }
     const files = ev.dataTransfer && ev.dataTransfer.files ? Array.from(ev.dataTransfer.files) : [];
     if (!files.length) return;
-    try {
-      const dt = new DataTransfer();
-      files.forEach((f) => dt.items.add(f));
-      input.files = dt.files;
-    } catch (e) {
-      toast('浏览器不支持拖入文件，请点「选择文件」', 'error');
-      return;
-    }
+    addMaterialFiles(files);
     toast('已接收 ' + files.length + ' 个文件，开始分析…', 'success');
     if (form.requestSubmit) form.requestSubmit();
     else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
@@ -3482,8 +3959,8 @@ const VIEWS = {
   bank: viewBank,
   quiz: viewQuiz,
   plan: viewPlan,
+  mock: viewMock,
   lectures: viewLectures,
-  solve: viewSolve,
   key: viewKey,
   account: viewAccount,
   billing: viewBilling,

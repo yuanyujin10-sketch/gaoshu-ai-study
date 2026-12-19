@@ -669,7 +669,7 @@ def solve_image(cfg: dict | None, image_bytes: bytes, mime: str = "image/png") -
     return out
 
 
-# ---------------------------------------------------------------- 考情复习计划
+# ---------------------------------------------------------------- 考情与复习计划
 def _sections_info(section_ids: list[str]) -> list[dict]:
     out = []
     for sid in section_ids:
@@ -693,8 +693,47 @@ def generate_plan(
     exam_date: str | None,
     focus: str,
     section_ids: list[str],
+    materials: list[dict] | None = None,
 ) -> dict:
+    materials = materials or []
+
+    def _analysis_of(mat: dict) -> dict:
+        analysis = mat.get("analysis")
+        if isinstance(analysis, dict):
+            return analysis
+        result = mat.get("result")
+        if isinstance(result, dict) and isinstance(result.get("analysis"), dict):
+            return result["analysis"]
+        return mat if isinstance(mat.get("exam_points"), list) else {}
+
+    # 左侧资料分析按考点汇总：重复出现的考点分值更高
+    material_points: dict[str, dict] = {}
+    for mat in materials:
+        analysis = _analysis_of(mat)
+        for ep in (analysis.get("exam_points") or []):
+            if not isinstance(ep, dict):
+                continue
+            sid = str(ep.get("section_id") or "").strip()
+            if not sid or not kb.find_section(sid):
+                continue
+            try:
+                imp = int(ep.get("importance") or 3)
+            except (TypeError, ValueError):
+                imp = 3
+            rec = material_points.setdefault(sid, {"score": 0, "count": 0})
+            rec["score"] += max(1, min(5, imp))
+            rec["count"] += 1
+    mat_sids = sorted(
+        material_points,
+        key=lambda sid: (-material_points[sid]["score"], -material_points[sid]["count"], sid),
+    )[:24]
+
     infos = _sections_info(section_ids)
+    seen = {i["section_id"] for i in infos}
+    for i in _sections_info(mat_sids):
+        if i["section_id"] not in seen:
+            infos.append(i)
+            seen.add(i["section_id"])
     days_left = None
     if exam_date:
         try:
@@ -719,6 +758,30 @@ def generate_plan(
     listing = "\n".join(
         f"- {i['section_id']} {i['chapter_title']} · {i['title']}" for i in infos
     )
+    used_ids = [i["section_id"] for i in infos]
+    material_block = ""
+    if materials:
+        mlines = ["【左侧上传资料的分析结果（用户上传的资料报告；请与右侧勾选一并考虑）】"]
+        for mat in materials[:8]:
+            analysis = _analysis_of(mat)
+            filename = str(mat.get("filename") or "资料")
+            summary = str(analysis.get("summary") or "").strip()
+            mlines.append(f"- {filename}：{summary or '（无总结）'}")
+            for ep in (analysis.get("exam_points") or [])[:6]:
+                if not isinstance(ep, dict):
+                    continue
+                mlines.append(
+                    f"  · {ep.get('title', '未分类考点')}（重要度 {ep.get('importance', 3)}/5）：{ep.get('why', '')}"
+                )
+        if material_points:
+            top_titles = []
+            for sid in mat_sids[:12]:
+                found = kb.find_section(sid)
+                if found:
+                    top_titles.append(found["section"]["title"])
+            if top_titles:
+                mlines.append("资料综合重点：" + "、".join(top_titles))
+        material_block = "\n".join(mlines) + "\n"
     title = (focus[:24] + " · 复习计划") if focus else "复习计划"
 
     if cfg:
@@ -735,12 +798,15 @@ def generate_plan(
             "请为下面这些高数考点生成一份复习计划（Markdown 格式）。\n"
             f"{date_block}"
             f"考情/学校重点：{focus or '未填写'}\n"
-            f"需要复习的考点：\n{listing}\n{topic_hint}\n\n"
+            f"{material_block}"
+            f"需要复习的考点（右侧确认会考 + 左侧资料分析合并）：\n{listing}\n{topic_hint}\n\n"
             "要求：\n"
             "1. 先给一个「优先级排序」：最该先看的排前面，说明理由（结合考频/分值/性价比）；\n"
             "2. 给出按阶段/天数安排的复习顺序与节奏（不必按日历排期）；\n"
             "3. 每个考点给出：要看的速成课要点/知识点 + 要做的习题 + 易错提醒；\n"
-            "4. 用 Markdown，公式用 LaTeX，简洁能执行。"
+            "4. 用 Markdown，公式用 LaTeX，简洁能执行；\n"
+            "5. 右侧勾选的考点表示用户确认会考，要优先；左侧资料分析是证据和补充，也要纳入；"
+            "未勾选不等于不考，不要因为某个考点没勾选就排除。"
         )
         try:
             content = llm.call_chat(
@@ -749,7 +815,13 @@ def generate_plan(
                 temperature=0.3,
                 timeout=120.0,
             )
-            return {"title": title, "content": content, "ai_used": True, "error": None}
+            return {
+                "title": title,
+                "content": content,
+                "ai_used": True,
+                "error": None,
+                "section_ids": used_ids,
+            }
         except llm.LLMError as e:
             error = e.message
     else:
@@ -761,6 +833,8 @@ def generate_plan(
         lines.append(f"- 考试日期：{exam_date}" + (f"（还有 {days_left} 天）" if days_left is not None and days_left >= 0 else ""))
     if focus:
         lines.append(f"- 考情/重点：{focus}")
+    if materials:
+        lines.append(f"- 已纳入左侧资料分析：{len(materials)} 份")
     lines.append("")
     lines.append("## 复习顺序（建议）")
     lines.append("")
@@ -772,7 +846,13 @@ def generate_plan(
     lines.append("> 这是离线模板：配置并验证 API Key 后，内置 AI 会按你的考情给出更细致的倒排计划和刷题建议。")
     if error:
         lines.insert(1, f"> {error}")
-    return {"title": title, "content": "\n".join(lines), "ai_used": False, "error": error}
+    return {
+        "title": title,
+        "content": "\n".join(lines),
+        "ai_used": False,
+        "error": error,
+        "section_ids": used_ids,
+    }
 
 
 # ---------------------------------------------------------------- 速成课讲解 / 视频脚本
