@@ -45,8 +45,9 @@ REQUIRE_PLAN = os.environ.get("GAOSHU_REQUIRE_PLAN", "0").lower() in ("1", "true
 # 若 DSH 有专用地址/注册页，用环境变量覆盖即可，无需改代码。
 _DEEPSEEK_DEFAULTS = {
     "base_url": "https://api.deepseek.com/v1",
-    "model": "deepseek-chat",
-    "vision_model": "",
+    # DeepSeek 当前的模型（deepseek-flash = V4.1 Flash）支持图像输入，同一模型可直接做视觉识别
+    "model": "deepseek-flash",
+    "vision_model": "deepseek-flash",
     "signup_url": "https://platform.deepseek.com/sign_up",
     "recharge_url": "https://platform.deepseek.com/top_up",
 }
@@ -65,7 +66,7 @@ PROVIDER_PRESETS = {
         "label": "DeepSeek 官方",
         "base_url": os.environ.get("DEEPSEEK_BASE_URL", _DEEPSEEK_DEFAULTS["base_url"]),
         "model": os.environ.get("DEEPSEEK_MODEL", _DEEPSEEK_DEFAULTS["model"]),
-        "vision_model": os.environ.get("DEEPSEEK_VISION_MODEL", ""),
+        "vision_model": os.environ.get("DEEPSEEK_VISION_MODEL", _DEEPSEEK_DEFAULTS["vision_model"]),
         "signup_url": _DEEPSEEK_DEFAULTS["signup_url"],
         "recharge_url": _DEEPSEEK_DEFAULTS["recharge_url"],
         "note": "DeepSeek 官方 API（纯文本模型）。",

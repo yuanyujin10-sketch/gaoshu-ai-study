@@ -61,11 +61,15 @@ def get_config_for_user(conn, user_id: int) -> dict | None:
     key = security.decrypt_secret(row["key_cipher"])
     if not key:
         return None
+    vision_model = row["vision_model"] or ""
+    # 兼容旧配置：DeepSeek 预设未单独填视觉模型时，默认用同一个 deepseek-flash 模型读图
+    if not vision_model and row["provider"] in ("dsh", "deepseek"):
+        vision_model = "deepseek-flash"
     return {
         "provider": row["provider"],
         "base_url": row["base_url"],
         "model": row["model"],
-        "vision_model": row["vision_model"] or "",
+        "vision_model": vision_model,
         "key": key,
     }
 
