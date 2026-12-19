@@ -31,7 +31,7 @@ def test_health_and_taxonomy(client):
     data = r.json()
     assert len(data["chapters"]) == 7
     assert any(c["title"].startswith("第一章") for c in data["chapters"])
-    assert len(data["lectures"]) == 12
+    assert len(data["lectures"]) == 10
     point_id = data["chapters"][0]["sections"][0]["id"]
     assert data.get("pdf_page_count", 0) > 0
     assert data["chapters"][0]["sections"][0]["pdf_page_start"]

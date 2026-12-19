@@ -2668,7 +2668,7 @@ async function viewLectures() {
   const lecs = r.lectures;
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>速成课</h2>' +
-      '<div class="sub">12 讲书面化全稿 · 按讲 / 知识点查看，可让 AI 讲解本讲' +
+      '<div class="sub">' + lecs.length + ' 讲书面化全稿 · 按讲 / 知识点查看，可让 AI 讲解本讲' +
       (state.user && state.user.is_admin ? '；管理员可生成视频分镜脚本（创作者自用）' : '') + '</div></div></div>' +
     '<div id="lec-list">' +
       lecs.map((l) =>

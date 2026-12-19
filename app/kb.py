@@ -509,6 +509,28 @@ _kb: dict | None = None
 _chunks: list[dict] | None = None
 _index: _BM25 | None = None
 
+# 速成课清单里不展示的「课程通知」「结课」；保留原始 md，读取时过滤
+HIDDEN_LECTURE_IDS = {"g03", "g12"}
+HIDDEN_LECTURE_TITLES = {"课程通知", "结课"}
+
+
+def _filter_hidden_lectures(kb: dict) -> dict:
+    lectures = kb.get("lectures") or []
+    hidden = [l for l in lectures if l.get("id") in HIDDEN_LECTURE_IDS or l.get("title") in HIDDEN_LECTURE_TITLES]
+    if not hidden:
+        return kb
+    hidden_ids = {l.get("id") for l in hidden}
+    kb["lectures"] = [l for l in lectures if l.get("id") not in hidden_ids]
+    removed_topics = sum(len(l.get("sections") or []) for l in hidden)
+    stats = kb.setdefault("stats", {})
+    stats["lectures"] = len(kb["lectures"])
+    stats["lecture_topics"] = max(0, int(stats.get("lecture_topics") or 0) - removed_topics)
+    for ch, topics in (kb.get("lecture_topics_by_chapter") or {}).items():
+        kb["lecture_topics_by_chapter"][ch] = [
+            t for t in topics if t.get("lecture_id") not in hidden_ids
+        ]
+    return kb
+
 
 def ensure_kb() -> None:
     if not config.KB_PATH.exists() or not config.CHUNKS_PATH.exists():
@@ -519,7 +541,7 @@ def load_kb() -> dict:
     global _kb
     if _kb is None:
         ensure_kb()
-        _kb = json.loads(config.KB_PATH.read_text(encoding="utf-8"))
+        _kb = _filter_hidden_lectures(json.loads(config.KB_PATH.read_text(encoding="utf-8")))
     return _kb
 
 
@@ -527,7 +549,8 @@ def load_chunks() -> list[dict]:
     global _chunks
     if _chunks is None:
         ensure_kb()
-        _chunks = json.loads(config.CHUNKS_PATH.read_text(encoding="utf-8"))
+        raw = json.loads(config.CHUNKS_PATH.read_text(encoding="utf-8"))
+        _chunks = [c for c in raw if c.get("lecture_id") not in HIDDEN_LECTURE_IDS]
     return _chunks
 
 
