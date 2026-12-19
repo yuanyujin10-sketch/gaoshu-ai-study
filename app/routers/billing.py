@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import billing
+from .. import billing, growth
 from ..config import load_pricing
 from ..db import connect
 from ..deps import current_user, public_user
@@ -38,6 +38,7 @@ def plans(user: dict = Depends(current_user)):
     return {
         "plans": load_pricing()["plans"],
         "discount": load_pricing()["discount"],
+        "growth": growth.status(user["id"]),
         "user": {
             "plan": u["plan"],
             "plan_expires_at": u["plan_expires_at"],
@@ -162,7 +163,11 @@ def submit_feedback(payload: FeedbackIn, user: dict = Depends(current_user)):
         )
         conn.commit()
     pct = load_pricing()["discount"].get("suggestion_reward_percent", 0)
-    return {"ok": True, "message": f"感谢反馈！建议被采纳后会自动获得 {pct}% 的下次下单减免。"}
+    required = int((load_pricing().get("growth") or {}).get("feedback_required", 3) or 3)
+    return {
+        "ok": True,
+        "message": f"感谢反馈！被采纳后会获得 {pct}% 的下次下单减免；累计 {required} 条被采纳反馈可永久免费。",
+    }
 
 
 @feedback_router.get("")

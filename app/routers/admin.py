@@ -4,8 +4,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import billing
-from ..config import load_pricing
+from .. import billing, growth
+from ..config import load_pricing, save_pricing
 from ..db import connect
 from ..deps import admin_user, public_user
 from ..security import new_redeem_code
@@ -30,6 +30,15 @@ class CodeIn(BaseModel):
 class GrantIn(BaseModel):
     days: int = 0
     discount_percent: int = 0
+
+
+class GrowthIn(BaseModel):
+    trial_days: int = 3
+    new_user_plan: str = "test"
+    feedback_required: int = 3
+    share_required: int = 3
+    share_url: str = ""
+    public_base_url: str = ""
 
 
 @router.get("/overview")
@@ -113,8 +122,10 @@ def decide_feedback(feedback_id: int, payload: DecisionIn):
                 "UPDATE feedback SET status = 'accepted', reward_percent = ?, decided_at = ? WHERE id = ?",
                 (pct, now_iso(), feedback_id),
             )
+            unlocked = growth.maybe_grant(conn, row["user_id"])
             conn.commit()
-            return {"ok": True, "message": f"已采纳，并给用户增加 {pct}% 降价（累计 {new_discount}%）"}
+            extra = "；已达永久免费条件，已解锁" if unlocked else ""
+            return {"ok": True, "message": f"已采纳，并给用户增加 {pct}% 降价（累计 {new_discount}%）{extra}"}
         conn.execute(
             "UPDATE feedback SET status = 'rejected', decided_at = ? WHERE id = ?",
             (now_iso(), feedback_id),
@@ -179,3 +190,68 @@ def users(q: str = ""):
         else:
             rows = conn.execute("SELECT * FROM users ORDER BY id DESC LIMIT 100").fetchall()
     return {"users": [public_user(r) for r in rows]}
+
+
+@router.get("/growth")
+def get_growth():
+    data = load_pricing()
+    with connect() as conn:
+        counts = {
+            "test_users": conn.execute("SELECT COUNT(*) AS c FROM users WHERE plan = 'test' AND is_admin = 0").fetchone()["c"],
+            "trial_users": conn.execute("SELECT COUNT(*) AS c FROM users WHERE plan = 'trial'").fetchone()["c"],
+            "forever_users": conn.execute("SELECT COUNT(*) AS c FROM users WHERE plan = 'forever'").fetchone()["c"],
+        }
+    return {"growth": data.get("growth") or {}, "counts": counts}
+
+
+@router.put("/growth")
+def set_growth(payload: GrowthIn):
+    if payload.new_user_plan not in ("test", "trial"):
+        raise HTTPException(400, detail={"code": "bad_plan", "message": "新用户身份只能是 test 或 trial"})
+    if not (1 <= payload.trial_days <= 30):
+        raise HTTPException(400, detail={"code": "bad_days", "message": "试用天数需在 1–30 天"})
+    if not (1 <= payload.feedback_required <= 20) or not (1 <= payload.share_required <= 20):
+        raise HTTPException(400, detail={"code": "bad_required", "message": "任务数量需在 1–20"})
+    for field, value in (("share_url", payload.share_url), ("public_base_url", payload.public_base_url)):
+        value = (value or "").strip()
+        if value and not (value.startswith("http://") or value.startswith("https://")):
+            raise HTTPException(400, detail={"code": "bad_url", "message": f"{field} 必须以 http:// 或 https:// 开头"})
+    data = load_pricing()
+    data["growth"] = {
+        "trial_days": payload.trial_days,
+        "new_user_plan": payload.new_user_plan,
+        "feedback_required": payload.feedback_required,
+        "share_required": payload.share_required,
+        "share_url": payload.share_url.strip(),
+        "public_base_url": payload.public_base_url.strip().rstrip("/"),
+    }
+    save_pricing(data)
+    return {"ok": True, "growth": data["growth"]}
+
+
+@router.post("/users/{user_id}/to-normal")
+def to_normal(user_id: int):
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, detail={"code": "no_user", "message": "用户不存在"})
+        if row["is_admin"]:
+            raise HTTPException(400, detail={"code": "admin_user", "message": "管理员账号不需要转换"})
+        changed = growth.convert_to_normal(conn, user_id)
+        conn.commit()
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not changed:
+        raise HTTPException(400, detail={"code": "not_test", "message": "只有测试服账号可以转成普通用户"})
+    return {"user": public_user(row), "message": "已转为普通用户并开始 3 天试用"}
+
+
+@router.post("/test-users/convert")
+def convert_test_users():
+    with connect() as conn:
+        rows = conn.execute("SELECT id FROM users WHERE plan = 'test' AND is_admin = 0").fetchall()
+        changed = 0
+        for row in rows:
+            if growth.convert_to_normal(conn, row["id"]):
+                changed += 1
+        conn.commit()
+    return {"converted": changed, "message": f"已把 {changed} 个测试服账号转为普通用户并开始试用"}

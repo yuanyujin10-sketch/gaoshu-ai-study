@@ -305,6 +305,17 @@ function sameSectionIds(a, b) {
   return x === y;
 }
 
+function userHasAccess() {
+  const u = state.user;
+  if (!u) return false;
+  if (u.is_admin || u.is_active === true) return true;
+  if (u.plan === 'test' || u.plan === 'forever' || u.plan === 'admin') return true;
+  if (u.is_active === false) return false;
+  // 兼容旧会话：没有 is_active 字段时按到期时间判断
+  const exp = u.plan_expires_at ? new Date(u.plan_expires_at).getTime() : 0;
+  return !!exp && exp > Date.now();
+}
+
 function getDeviceId() {
   let id = localStorage.getItem('gs_device');
   if (!id) {
@@ -352,6 +363,10 @@ async function api(path, opts = {}) {
     err.data = data;
     if (res.status === 401 && state.token && !path.startsWith('/api/auth/')) {
       setTimeout(() => { logoutLocal(); toast(msg || '登录已失效，请重新登录', 'error'); }, 0);
+    }
+    if (err.code === 'trial_expired' && state.user) {
+      state.user.is_active = false;
+      setTimeout(() => { if (state.token && state.user && !userHasAccess()) showPaywallModal(); }, 0);
     }
     throw err;
   }
@@ -408,7 +423,7 @@ function showApp() {
 
 /* 首次进入（没有 API Key）时：只让用户粘贴一个 DeepSeek API Key，自动配好文字+视觉两个模型 */
 async function maybeOnboardApiKey() {
-  if (!state.token || state.onboardingShown || state.onboardingSkipped) return;
+  if (!state.token || !userHasAccess() || state.onboardingShown || state.onboardingSkipped) return;
   state.onboardingShown = true;
   try {
     const acc = await api('/api/account');
@@ -460,7 +475,13 @@ function openApiKeyOnboarding() {
 
 function updateChip() {
   const u = state.user;
-  $('#user-chip').textContent = u ? (u.username + (u.is_admin ? ' · 管理员' : '')) : '';
+  let suffix = '';
+  if (u && u.is_admin) suffix = ' · 管理员';
+  else if (u && u.plan === 'test') suffix = ' · 测试服';
+  else if (u && u.plan === 'forever') suffix = ' · 永久免费';
+  else if (u && u.is_active === false) suffix = ' · 试用已结束';
+  else if (u && u.plan === 'trial') suffix = ' · 试用中';
+  $('#user-chip').textContent = u ? (u.username + suffix) : '';
 }
 
 function bindAuth() {
@@ -618,6 +639,11 @@ const VIEW_LABELS = {
 };
 
 async function showView(view) {
+  if (state.user && !userHasAccess() && !['billing', 'account'].includes(view)) {
+    await showView('billing');
+    await showPaywallModal();
+    return;
+  }
   state.view = view;
   setAIContext(VIEW_LABELS[view] || '');
   buildSidebar();
@@ -2762,25 +2788,146 @@ async function viewAccount() {
   };
 }
 
+/* ============================================================ 试用到期 / 付款界面 */
+function hidePaywallModal() {
+  const root = $('#modal-root');
+  if (root && root.querySelector('.paywall-mask')) root.innerHTML = '';
+}
+
+async function showPaywallModal() {
+  if (!state.token || !state.user || userHasAccess()) return;
+  if (document.querySelector('.paywall-mask')) return;
+  let pl;
+  try {
+    pl = await api('/api/billing/plans');
+  } catch (e) {
+    toast(e.message, 'error');
+    return;
+  }
+  if (pl.user && pl.user.is_active) {
+    state.user = Object.assign({}, state.user, pl.user);
+    updateChip();
+    return;
+  }
+  const plans = pl.plans || [];
+  const disc = pl.user.discount_percent || 0;
+  const g = pl.growth || {};
+  const planCards = plans.map((p) => {
+    const price = p.price_cents / 100;
+    const final = Math.round(p.price_cents * (100 - disc) / 100) / 100;
+    return '<div class="plan-card">' +
+      '<div class="lec-title">' + esc(p.name) + '</div>' +
+      '<div class="price">¥' + final + ' <small>' + p.days + ' 天</small></div>' +
+      (disc > 0 && final < price ? '<div class="old">原价 ¥' + price + '（已减 ' + disc + '%）</div>' : '') +
+      '<div class="muted small">' + esc(p.desc || '') + '</div>' +
+      '<button class="btn primary small" type="button" data-paywall-buy="' + esc(p.id) + '">下单开通</button>' +
+      '</div>';
+  }).join('');
+  const root = $('#modal-root');
+  root.innerHTML =
+    '<div class="modal-mask paywall-mask"><div class="modal wide paywall-modal">' +
+      '<h3>试用期已结束</h3>' +
+      '<p>现在可以开通套餐继续使用；或者完成下面任一任务，永久免费使用：</p>' +
+      '<div class="notice" style="margin:8px 0">' +
+        '① 提交反馈，累计 <strong>' + (g.feedback_accepted || 0) + ' / ' + (g.feedback_required || 3) + '</strong> 条被管理员采纳；<br>' +
+        '② 把问卷/产品介绍链接发给同学，已有 <strong>' + (g.share_visits || 0) + ' / ' + (g.share_required || 3) + '</strong> 位独立访客打开。' +
+      '</div>' +
+      '<h4 style="margin:14px 0 6px">开通套餐</h4>' +
+      (planCards ? '<div class="grid cols-2">' + planCards + '</div>' : '<div class="empty">暂无可用套餐</div>') +
+      '<div class="notice" style="margin:8px 0">当前在线支付尚未接入：下单后把订单号发给管理员，确认收款后自动开通。付款方式确定后会替换为在线支付。</div>' +
+      '<div id="paywall-result"></div>' +
+      '<div class="chips" style="margin-top:12px">' +
+        '<button class="btn primary" id="btn-paywall-tasks" type="button">去提交反馈 / 查看分享链接</button>' +
+        '<button class="btn danger" id="btn-paywall-logout" type="button">退出登录</button>' +
+      '</div>' +
+    '</div></div>';
+  $$('[data-paywall-buy]', root).forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await api('/api/billing/order', { method: 'POST', body: { plan_id: b.dataset.paywallBuy } });
+        const box = $('#paywall-result');
+        if (r.order.status === 'paid') {
+          const me = await api('/api/auth/me');
+          state.user = me.user;
+          updateChip();
+          hidePaywallModal();
+          if (userHasAccess()) showView('dashboard');
+          toast(r.message, 'success');
+        } else {
+          box.innerHTML = '<div class="notice" style="margin-top:8px">订单 #' + r.order.id + ' 已创建。' + esc(r.payment_note || '请联系管理员确认付款') + '</div>';
+          toast('订单已创建', 'success');
+        }
+      } catch (e) {
+        $('#paywall-result').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>';
+      } finally {
+        b.disabled = false;
+      }
+    };
+  });
+  $('#btn-paywall-tasks').onclick = async () => {
+    hidePaywallModal();
+    await showView('billing');
+  };
+  $('#btn-paywall-logout').onclick = async () => {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    logoutLocal();
+  };
+}
+
 /* ============================================================ 收费与邀请 */
 async function viewBilling() {
   const [pl, orders, ref, fb] = await Promise.all([
     api('/api/billing/plans'), api('/api/billing/orders'), api('/api/billing/referral'), api('/api/feedback'),
   ]);
   const u = pl.user;
+  const g = pl.growth || {};
   const disc = u.discount_percent || 0;
+  if (state.user) {
+    state.user = Object.assign({}, state.user, {
+      is_active: u.is_active,
+      plan: u.plan,
+      plan_expires_at: u.plan_expires_at,
+      discount_percent: u.discount_percent,
+      referral_code: u.referral_code,
+    });
+    updateChip();
+  }
   const inviteLink = location.origin + '/?ref=' + encodeURIComponent(u.referral_code || '');
+  const shareRaw = g.share_link || ('/s/' + (u.referral_code || ''));
+  const shareLink = /^https?:\/\//.test(shareRaw) ? shareRaw : (location.origin + shareRaw);
+  const needFb = g.feedback_required || 3;
+  const needShare = g.share_required || 3;
+  let planLabel = '试用已结束';
+  if (u.is_admin) planLabel = '管理员（不受试用限制）';
+  else if (g.is_forever) planLabel = '永久免费';
+  else if (g.is_test) planLabel = '测试服（完整功能）';
+  else if (u.is_active) planLabel = (u.plan === 'trial' ? '试用中' : '套餐有效') +
+    (u.plan_expires_at ? ' · 至 ' + String(u.plan_expires_at).slice(0, 10) : '');
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>收费与邀请</h2>' +
-      '<div class="sub">小白鼠不收费/少收费；帮推销成功、提建议被采纳都会降价</div></div></div>' +
+      '<div class="sub">测试服 → 普通用户 3 天试用 → 完成反馈/分享任务永久免费，或开通套餐</div></div></div>' +
     '<div class="card">' +
       '<h3>我的状态</h3>' +
-      '<div class="kv"><span>套餐</span><span>' + (u.is_active ? '<span class="tag green">有效至 ' + esc(String(u.plan_expires_at).slice(0, 10)) + '</span>' : '<span class="tag amber">未开通</span>') + '</span></div>' +
+      '<div class="kv"><span>身份 / 套餐</span><span><span class="tag ' + (u.is_active ? 'green' : 'amber') + '">' + esc(planLabel) + '</span></span></div>' +
       '<div class="kv"><span>下次下单减免</span><span>' + disc + '%</span></div>' +
       '<div class="kv"><span>我的邀请码</span><span class="code-box">' + esc(u.referral_code || '') + '</span></div>' +
       '<div class="kv"><span>邀请链接</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="code-box" style="font-size:12px">' + esc(inviteLink) + '</span><button class="btn small" id="btn-copy-invite">复制</button></span></div>' +
       '<p class="muted small">好友用邀请链接注册：他获得 ' + (pl.discount.referee_welcome_percent || 0) + '% 欢迎减免；他首次开通后，你获得 ' + (pl.discount.referral_reward_percent || 0) + '% 降价。提建议被采纳获得 ' + (pl.discount.suggestion_reward_percent || 0) + '%。减免上限 ' + (pl.discount.max_percent || 0) + '%。</p>' +
       '<div class="chips"><button class="btn small danger" id="btn-logout-billing">退出登录</button></div>' +
+    '</div>' +
+    '<div class="card"><h3>试用 / 永久免费任务</h3>' +
+      (u.is_admin ? '<div class="notice">管理员账号不受试用限制。</div>'
+        : g.is_test ? '<div class="notice">当前是测试服账号，管理员转为普通用户后开始 ' + (g.trial_days || 3) + ' 天试用。</div>'
+        : g.is_forever ? '<div class="notice green">已解锁永久免费，继续使用即可。</div>'
+        : '<div class="notice">试用结束后，完成下列任一任务即可永久免费；也可以开通套餐。</div>') +
+      '<div class="kv"><span>路线 A：被管理员采纳的反馈</span><span>' + (g.feedback_accepted || 0) + ' / ' + needFb + '</span></div>' +
+      '<div class="kv"><span>路线 B：分享链接被独立访客打开</span><span>' + (g.share_visits || 0) + ' / ' + needShare + '</span></div>' +
+      (g.share_url_configured
+        ? '<div class="kv"><span>我的分享链接</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="code-box" style="font-size:12px">' + esc(shareLink) + '</span><button class="btn small" id="btn-copy-share">复制</button></span></div>'
+        : '<div class="notice">管理员还没配置问卷/产品介绍链接；配置后才能开始分享任务。</div>') +
+      (!g.public_base_url ? '<p class="muted small">分享链接默认用当前访问地址；如果同学打不开，请在管理后台设置公网地址。</p>' : '') +
+      '<div class="chips"><button class="btn small" id="btn-growth-refresh">刷新解锁状态</button></div>' +
     '</div>' +
     '<div class="card"><h3>套餐</h3><div class="grid cols-3">' +
       pl.plans.map((p) => {
@@ -2810,9 +2957,9 @@ async function viewBilling() {
             '</tbody></table>'
           : '<div class="empty">还没有订单</div>') +
       '</div>' +
-      '<div class="card"><h3>提建议换降价</h3>' +
-        '<textarea id="fb-content" placeholder="告诉我们哪里不好用、想要什么功能…被采纳有奖励"></textarea>' +
-        '<button class="btn primary" id="btn-fb" style="margin-top:8px">提交建议</button>' +
+      '<div class="card"><h3>提交反馈（被采纳计入永久免费）</h3>' +
+        '<textarea id="fb-content" placeholder="告诉我们哪里不好用、想要什么功能…被采纳既获减免，也计入永久免费任务"></textarea>' +
+        '<button class="btn primary" id="btn-fb" style="margin-top:8px">提交反馈</button>' +
         '<div id="fb-list" style="margin-top:12px">' +
           (fb.items.length
             ? fb.items.map((f) => '<div class="kv"><span>' + esc(f.content) + '</span><span class="tag ' +
@@ -2833,6 +2980,23 @@ async function viewBilling() {
     '</div>';
 
   $('#btn-copy-invite').onclick = () => copyText(inviteLink);
+  const btnCopyShare = $('#btn-copy-share');
+  if (btnCopyShare) btnCopyShare.onclick = () => copyText(shareLink);
+  $('#btn-growth-refresh').onclick = async () => {
+    try {
+      const me = await api('/api/auth/me');
+      state.user = me.user;
+      updateChip();
+      if (userHasAccess()) {
+        hidePaywallModal();
+        toast('已解锁，可以继续使用', 'success');
+        await showView('dashboard');
+      } else {
+        toast('还没有达到解锁条件', 'error');
+        await viewBilling();
+      }
+    } catch (e) { toast(e.message, 'error'); }
+  };
   $('#btn-logout-billing').onclick = async () => {
     try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
     logoutLocal();
@@ -2883,11 +3047,13 @@ async function viewBilling() {
 
 /* ============================================================ 管理后台 */
 async function viewAdmin() {
-  const [ov, orders, fb, codes, sup] = await Promise.all([
+  const [ov, orders, fb, codes, sup, gro] = await Promise.all([
     api('/api/admin/overview'), api('/api/admin/orders?status=pending'),
     api('/api/admin/feedback?status=pending'), api('/api/admin/codes'),
-    api('/api/admin/support/tickets'),
+    api('/api/admin/support/tickets'), api('/api/admin/growth'),
   ]);
+  const growthCfg = gro.growth || {};
+  const growthCounts = gro.counts || {};
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>管理后台</h2><div class="sub">确认收款、审核建议、发放兑换码与授权</div></div></div>' +
     '<div class="grid cols-4">' +
@@ -2895,6 +3061,25 @@ async function viewAdmin() {
       '<div class="stat-card"><div class="num">' + ov.pending_orders + '</div><div class="label">待确认订单</div></div>' +
       '<div class="stat-card"><div class="num">' + ov.pending_feedback + '</div><div class="label">待审建议</div></div>' +
       '<div class="stat-card"><div class="num">' + ov.materials + '</div><div class="label">资料分析</div></div>' +
+    '</div>' +
+    '<div class="card"><h3>试用 / 测试服 / 分享设置</h3>' +
+      '<p class="muted small">当前测试服 ' + (growthCounts.test_users || 0) + ' 人 · 试用中 ' + (growthCounts.trial_users || 0) +
+        ' 人 · 永久免费 ' + (growthCounts.forever_users || 0) + ' 人。新账号默认当测试服；切换后新账号走 3 天试用。</p>' +
+      '<div class="grid cols-2">' +
+        '<label>新注册账号<select id="growth-new-plan">' +
+          '<option value="test"' + (growthCfg.new_user_plan !== 'trial' ? ' selected' : '') + '>测试服（完整功能）</option>' +
+          '<option value="trial"' + (growthCfg.new_user_plan === 'trial' ? ' selected' : '') + '>普通用户（3 天试用）</option>' +
+        '</select></label>' +
+        '<label>试用天数<input type="number" id="growth-trial-days" min="1" max="30" value="' + (growthCfg.trial_days || 3) + '"></label>' +
+        '<label>反馈任务数量<input type="number" id="growth-fb-required" min="1" max="20" value="' + (growthCfg.feedback_required || 3) + '"></label>' +
+        '<label>分享任务数量<input type="number" id="growth-share-required" min="1" max="20" value="' + (growthCfg.share_required || 3) + '"></label>' +
+      '</div>' +
+      '<label>分享后跳转的固定链接（问卷/产品介绍）<input id="growth-share-url" placeholder="https://…" value="' + esc(growthCfg.share_url || '') + '"></label>' +
+      '<label>公网地址（可选，用于生成分享链接）<input id="growth-public-base" placeholder="例如 https://你的域名 或 http://公网IP:8000" value="' + esc(growthCfg.public_base_url || '') + '"></label>' +
+      '<div class="chips" style="margin-top:8px">' +
+        '<button class="btn primary" id="btn-growth-save" type="button">保存设置</button>' +
+        '<button class="btn" id="btn-convert-test" type="button"' + ((growthCounts.test_users || 0) ? '' : ' disabled') + '>把测试服全部转为普通用户</button>' +
+      '</div><div id="growth-msg"></div>' +
     '</div>' +
     '<div class="card"><h3>待确认订单</h3>' +
       (orders.orders.length
@@ -2970,6 +3155,31 @@ async function viewAdmin() {
       try { const r = await api('/api/admin/orders/' + b.dataset.paid + '/paid', { method: 'POST' }); toast(r.message, 'success'); viewAdmin(); } catch (e) { toast(e.message, 'error'); }
     };
   });
+  $('#btn-growth-save').onclick = async () => {
+    try {
+      const r = await api('/api/admin/growth', {
+        method: 'PUT',
+        body: {
+          new_user_plan: $('#growth-new-plan').value,
+          trial_days: Number($('#growth-trial-days').value),
+          feedback_required: Number($('#growth-fb-required').value),
+          share_required: Number($('#growth-share-required').value),
+          share_url: $('#growth-share-url').value.trim(),
+          public_base_url: $('#growth-public-base').value.trim(),
+        },
+      });
+      toast('设置已保存', 'success');
+      viewAdmin();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  $('#btn-convert-test').onclick = async () => {
+    if (!(await confirmModal('把当前所有测试服账号转为普通用户，并从现在开始 3 天试用？', '转换测试服', '全部转换'))) return;
+    try {
+      const r = await api('/api/admin/test-users/convert', { method: 'POST' });
+      toast(r.message || '已转换', 'success');
+      viewAdmin();
+    } catch (e) { toast(e.message, 'error'); }
+  };
   const decide = async (id, accept) => {
     try { const r = await api('/api/admin/feedback/' + id + '/decision', { method: 'POST', body: { accept } }); toast(r.message, 'success'); viewAdmin(); } catch (e) { toast(e.message, 'error'); }
   };
@@ -3022,10 +3232,24 @@ async function viewAdmin() {
   api('/api/admin/users').then((r) => {
     const el = $('#admin-users');
     if (!el) return;
-    el.innerHTML = '<table class="data"><thead><tr><th>ID</th><th>用户名</th><th>套餐到期</th><th>减免</th><th>管理员</th></tr></thead><tbody>' +
-      r.users.map((u) => '<tr><td>' + u.id + '</td><td>' + esc(u.username) + '</td><td>' + esc(String(u.plan_expires_at || '—').slice(0, 10)) +
-        '</td><td>' + (u.discount_percent || 0) + '%</td><td>' + (u.is_admin ? '是' : '') + '</td></tr>').join('') +
+    const planName = (u) => u.is_admin ? '管理员' : u.plan === 'test' ? '测试服' : u.plan === 'trial' ? '试用' :
+      u.plan === 'forever' ? '永久免费' : (u.is_active ? '套餐' : '已到期');
+    el.innerHTML = '<table class="data"><thead><tr><th>ID</th><th>用户名</th><th>身份</th><th>到期</th><th>减免</th><th></th></tr></thead><tbody>' +
+      r.users.map((u) => '<tr><td>' + u.id + '</td><td>' + esc(u.username) + '</td><td>' + esc(planName(u)) +
+        '</td><td>' + esc(String(u.plan_expires_at || '—').slice(0, 10)) +
+        '</td><td>' + (u.discount_percent || 0) + '%</td><td>' +
+        (u.plan === 'test' ? '<button class="btn small" data-to-normal="' + u.id + '">转普通用户</button>' : '') +
+        '</td></tr>').join('') +
       '</tbody></table>';
+    $$('#admin-users [data-to-normal]', el).forEach((b) => {
+      b.onclick = async () => {
+        try {
+          const r = await api('/api/admin/users/' + b.dataset.toNormal + '/to-normal', { method: 'POST' });
+          toast(r.message || '已转为普通用户', 'success');
+          viewAdmin();
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
   }).catch(() => {});
 }
 

@@ -6,6 +6,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from .. import growth
 from ..config import SESSION_DAYS, load_pricing
 from ..db import connect
 from ..deps import current_user, public_user
@@ -117,10 +118,14 @@ def register(payload: RegisterIn):
         while conn.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
             code = new_referral_code()
 
+        if is_admin:
+            initial_plan, initial_expiry = "admin", None
+        else:
+            initial_plan, initial_expiry = growth.initial_plan()
         cur = conn.execute(
             "INSERT INTO users (username, password_hash, email, recovery_question, recovery_answer_hash, "
             "is_admin, referral_code, referred_by, discount_percent, plan, plan_expires_at, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'free', NULL, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 username,
                 hash_password(payload.password),
@@ -131,6 +136,8 @@ def register(payload: RegisterIn):
                 code,
                 referred_by,
                 discount,
+                initial_plan,
+                initial_expiry,
                 now_iso(),
             ),
         )

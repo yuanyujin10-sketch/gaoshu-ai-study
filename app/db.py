@@ -120,6 +120,13 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS share_visits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  visitor_token TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(user_id, visitor_token)
+);
 """
 
 

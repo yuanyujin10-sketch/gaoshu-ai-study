@@ -187,11 +187,14 @@ def test_billing_referral_feedback_codes(client):
 
     token, _, user = _register(client, "buyer")
     plans = client.get("/api/billing/plans", headers=_auth(token)).json()["plans"]
-    beta = next(p for p in plans if p["id"] == "beta")
-    r = client.post("/api/billing/order", headers=_auth(token), json={"plan_id": beta["id"]})
+    month = next(p for p in plans if p["id"] == "month")
+    r = client.post("/api/billing/order", headers=_auth(token), json={"plan_id": month["id"]})
     assert r.status_code == 200
+    assert r.json()["order"]["status"] == "pending"
+    order_id = r.json()["order"]["id"]
+    r = client.post(f"/api/admin/orders/{order_id}/paid", headers=_auth(admin_token))
+    assert r.status_code == 200, r.text
     assert r.json()["order"]["status"] == "paid"
-    assert r.json()["order"]["final_cents"] == 0
 
     # 反馈 → 管理员采纳 → 降价
     r = client.post("/api/feedback", headers=_auth(token), json={"content": "建议增加错题本"})
@@ -210,8 +213,11 @@ def test_billing_referral_feedback_codes(client):
     code = me["referral_code"]
     ref_token, _, ref_user = _register(client, "invited1", referral_code=code)
     assert ref_user["discount_percent"] >= 10
-    r = client.post("/api/billing/order", headers=_auth(ref_token), json={"plan_id": "beta"})
-    assert r.status_code == 200 and r.json()["order"]["status"] == "paid"
+    r = client.post("/api/billing/order", headers=_auth(ref_token), json={"plan_id": "month"})
+    assert r.status_code == 200 and r.json()["order"]["status"] == "pending"
+    ref_order_id = r.json()["order"]["id"]
+    r = client.post(f"/api/admin/orders/{ref_order_id}/paid", headers=_auth(admin_token))
+    assert r.status_code == 200, r.text
     inviter = client.get("/api/account", headers=_auth(token)).json()["user"]
     assert inviter["discount_percent"] >= 20
 

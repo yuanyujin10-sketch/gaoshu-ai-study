@@ -2,7 +2,6 @@
 from fastapi import Depends, Header, HTTPException
 
 from .billing import is_active
-from .config import REQUIRE_PLAN
 from .db import connect
 from .security import sha256_hex
 from .utils import now_iso
@@ -41,15 +40,20 @@ def admin_user(user: dict = Depends(current_user)) -> dict:
     return user
 
 
-def entitled_user(user: dict = Depends(current_user)) -> dict:
-    """AI 功能入口：若开启了付费墙，需要有效套餐。"""
-    if REQUIRE_PLAN and not is_active(user):
+def active_user(user: dict = Depends(current_user)) -> dict:
+    """内容/功能入口：试用到期后所有功能锁定，只保留登录、收费/任务、账号设置。"""
+    if not is_active(user):
         raise _auth_error(
-            "plan_required",
-            "当前套餐未开通或已到期，请到「收费与邀请」开通（内测版免费）。",
+            "trial_expired",
+            "试用已结束：开通套餐，或完成 3 条被采纳反馈 / 让 3 位同学打开分享链接后继续使用。",
             status=403,
         )
     return user
+
+
+def entitled_user(user: dict = Depends(current_user)) -> dict:
+    """兼容旧调用：AI 功能入口也按同一套试用/测试服/永久免费规则。"""
+    return active_user(user)
 
 
 def public_user(row) -> dict:
@@ -65,6 +69,7 @@ def public_user(row) -> dict:
         "referral_code": d.get("referral_code"),
         "created_at": d.get("created_at"),
         "active_device_name": d.get("active_device_name"),
+        "is_active": is_active(d),
     }
 
 

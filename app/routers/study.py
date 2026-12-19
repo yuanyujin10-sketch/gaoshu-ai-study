@@ -10,9 +10,9 @@ from pydantic import BaseModel
 
 from .. import ai, bank, extract, kb, llm
 from ..billing import is_active
-from ..config import MAX_TEXT_CHARS, MAX_UPLOAD_MB, REQUIRE_PLAN
+from ..config import MAX_TEXT_CHARS, MAX_UPLOAD_MB
 from ..db import connect
-from ..deps import current_user, entitled_user
+from ..deps import active_user, current_user
 from ..utils import now_iso
 
 router = APIRouter(prefix="/api", tags=["study"])
@@ -48,12 +48,12 @@ def _cfg(user: dict) -> dict | None:
 
 # ---------------------------------------------------------------- 考点体系
 @router.get("/taxonomy")
-def taxonomy(user: dict = Depends(current_user)):
+def taxonomy(user: dict = Depends(active_user)):
     return kb.taxonomy_for_client()
 
 
 @router.get("/points/{point_id}")
-def point_detail(point_id: str, user: dict = Depends(current_user)):
+def point_detail(point_id: str, user: dict = Depends(active_user)):
     d = kb.point_detail(point_id)
     if not d:
         raise HTTPException(404, detail={"code": "no_point", "message": "考点不存在"})
@@ -61,7 +61,7 @@ def point_detail(point_id: str, user: dict = Depends(current_user)):
 
 
 @router.get("/points/{point_id}/scan")
-def point_scan(point_id: str, kind: str = "textbook", user: dict = Depends(current_user)):
+def point_scan(point_id: str, kind: str = "textbook", user: dict = Depends(active_user)):
     """考点体系阅读：把该节教材页/习题全解页拼成一张原书扫描图。"""
     d = kb.point_detail(point_id)
     if not d:
@@ -109,12 +109,12 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
     if payload.mode == "support":
         # AI 客服/帮助始终可用（付费墙下也一样），离线帮助不消耗任何额度
         return ai.ask_support(_cfg(user), q, page_context=page_context, history=history)
-    if REQUIRE_PLAN and not is_active(user):
+    if not is_active(user):
         raise HTTPException(
             403,
             detail={
-                "code": "plan_required",
-                "message": "当前套餐未开通或已到期，请到「收费与邀请」开通（内测版免费）。",
+                "code": "trial_expired",
+                "message": "试用已结束：开通套餐，或完成反馈/分享任务后继续使用。",
             },
         )
     return ai.ask_builtin(
@@ -129,7 +129,7 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
 
 # ---------------------------------------------------------------- 考情复习计划
 @router.post("/plans")
-def create_plan(payload: PlanIn, user: dict = Depends(entitled_user)):
+def create_plan(payload: PlanIn, user: dict = Depends(active_user)):
     valid = []
     for sid in payload.section_ids:
         if kb.find_section(sid) and sid not in valid:
@@ -162,7 +162,7 @@ def create_plan(payload: PlanIn, user: dict = Depends(entitled_user)):
 
 
 @router.get("/plans")
-def list_plans(user: dict = Depends(current_user)):
+def list_plans(user: dict = Depends(active_user)):
     with connect() as conn:
         rows = conn.execute(
             "SELECT id, title, exam_date, focus, ai_used, created_at FROM study_plans "
@@ -173,7 +173,7 @@ def list_plans(user: dict = Depends(current_user)):
 
 
 @router.get("/plans/{plan_id}")
-def get_plan(plan_id: int, user: dict = Depends(current_user)):
+def get_plan(plan_id: int, user: dict = Depends(active_user)):
     with connect() as conn:
         row = conn.execute(
             "SELECT * FROM study_plans WHERE id = ? AND user_id = ?", (plan_id, user["id"])
@@ -184,7 +184,7 @@ def get_plan(plan_id: int, user: dict = Depends(current_user)):
 
 
 @router.delete("/plans/{plan_id}")
-def delete_plan(plan_id: int, user: dict = Depends(current_user)):
+def delete_plan(plan_id: int, user: dict = Depends(active_user)):
     with connect() as conn:
         cur = conn.execute(
             "DELETE FROM study_plans WHERE id = ? AND user_id = ?", (plan_id, user["id"])
@@ -197,7 +197,7 @@ def delete_plan(plan_id: int, user: dict = Depends(current_user)):
 
 # ---------------------------------------------------------------- 资料上传分析
 @router.post("/materials")
-def upload_material(file: UploadFile = File(...), user: dict = Depends(entitled_user)):
+def upload_material(file: UploadFile = File(...), user: dict = Depends(active_user)):
     data = file.file.read()
     if not data:
         raise HTTPException(400, detail={"code": "empty", "message": "文件为空"})
@@ -245,7 +245,7 @@ def _material_item(row) -> dict:
 
 
 @router.get("/materials")
-def list_materials(user: dict = Depends(current_user)):
+def list_materials(user: dict = Depends(active_user)):
     with connect() as conn:
         rows = conn.execute(
             "SELECT * FROM materials WHERE user_id = ? ORDER BY id DESC LIMIT 50", (user["id"],)
@@ -254,7 +254,7 @@ def list_materials(user: dict = Depends(current_user)):
 
 
 @router.get("/materials/{material_id}")
-def get_material(material_id: int, user: dict = Depends(current_user)):
+def get_material(material_id: int, user: dict = Depends(active_user)):
     with connect() as conn:
         row = conn.execute(
             "SELECT * FROM materials WHERE id = ? AND user_id = ?", (material_id, user["id"])
@@ -265,7 +265,7 @@ def get_material(material_id: int, user: dict = Depends(current_user)):
 
 
 @router.delete("/materials/{material_id}")
-def delete_material(material_id: int, user: dict = Depends(current_user)):
+def delete_material(material_id: int, user: dict = Depends(active_user)):
     with connect() as conn:
         cur = conn.execute(
             "DELETE FROM materials WHERE id = ? AND user_id = ?", (material_id, user["id"])
@@ -278,12 +278,12 @@ def delete_material(material_id: int, user: dict = Depends(current_user)):
 
 # ---------------------------------------------------------------- 速成课
 @router.get("/lectures")
-def lectures(user: dict = Depends(current_user)):
+def lectures(user: dict = Depends(active_user)):
     return {"lectures": kb.taxonomy_for_client()["lectures"]}
 
 
 @router.get("/lectures/{lecture_id}")
-def lecture_detail(lecture_id: str, user: dict = Depends(current_user)):
+def lecture_detail(lecture_id: str, user: dict = Depends(active_user)):
     d = kb.lecture_detail(lecture_id)
     if not d:
         raise HTTPException(404, detail={"code": "no_lecture", "message": "没有找到这一讲"})
@@ -291,7 +291,7 @@ def lecture_detail(lecture_id: str, user: dict = Depends(current_user)):
 
 
 @router.post("/lectures/{lecture_id}/script")
-def lecture_script(lecture_id: str, payload: ScriptIn, user: dict = Depends(entitled_user)):
+def lecture_script(lecture_id: str, payload: ScriptIn, user: dict = Depends(active_user)):
     if payload.mode not in ("explain", "video"):
         payload.mode = "explain"
     # 视频分镜脚本是创作者（管理员）自用的功能，普通用户只开放「AI 讲解本讲」
@@ -304,7 +304,7 @@ def lecture_script(lecture_id: str, payload: ScriptIn, user: dict = Depends(enti
 
 # ---------------------------------------------------------------- 搜题（文字 / 图片）
 @router.post("/solve/text")
-def solve_text(payload: SolveTextIn, user: dict = Depends(entitled_user)):
+def solve_text(payload: SolveTextIn, user: dict = Depends(active_user)):
     text = payload.text.strip()
     if len(text) < 2:
         raise HTTPException(400, detail={"code": "bad_text", "message": "题目内容太短"})
@@ -312,7 +312,7 @@ def solve_text(payload: SolveTextIn, user: dict = Depends(entitled_user)):
 
 
 @router.post("/solve/image")
-def solve_image(file: UploadFile = File(...), user: dict = Depends(entitled_user)):
+def solve_image(file: UploadFile = File(...), user: dict = Depends(active_user)):
     data = file.file.read()
     if not data:
         raise HTTPException(400, detail={"code": "empty", "message": "图片为空"})

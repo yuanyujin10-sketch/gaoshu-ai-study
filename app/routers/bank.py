@@ -5,13 +5,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 
 from .. import bank, crops
-from ..deps import current_user
+from ..deps import active_user
 
 router = APIRouter(prefix="/api/bank", tags=["bank"])
 
 
 @router.get("/stats")
-def stats(user: dict = Depends(current_user)):
+def stats(user: dict = Depends(active_user)):
     return bank.stats()
 
 
@@ -23,7 +23,7 @@ def cards(
     q: str = "",
     limit: int = 20,
     offset: int = 0,
-    user: dict = Depends(current_user),
+    user: dict = Depends(active_user),
 ):
     limit = max(1, min(50, limit))
     offset = max(0, offset)
@@ -32,7 +32,7 @@ def cards(
 
 
 @router.get("/cards/{card_id}")
-def card_detail(card_id: str, user: dict = Depends(current_user)):
+def card_detail(card_id: str, user: dict = Depends(active_user)):
     card = bank.card_detail(card_id)
     if not card:
         raise HTTPException(404, detail={"code": "no_card", "message": "题卡不存在"})
@@ -44,14 +44,14 @@ def topic_cards(
     lecture_id: str,
     topic_index: int = 0,
     limit: int = 12,
-    user: dict = Depends(current_user),
+    user: dict = Depends(active_user),
 ):
     limit = max(1, min(30, limit))
     return bank.topic_related(lecture_id, topic_index, limit)
 
 
 @router.get("/page")
-def page_image(card_id: str, user: dict = Depends(current_user)):
+def page_image(card_id: str, user: dict = Depends(active_user)):
     data = bank.render_page(card_id)
     if not data:
         raise HTTPException(404, detail={"code": "no_page", "message": "原书页图不可用"})
@@ -65,7 +65,7 @@ def pool(
     source: str = "",
     chapter_ids: list[str] = Query(default=[]),
     section_ids: list[str] = Query(default=[]),
-    user: dict = Depends(current_user),
+    user: dict = Depends(active_user),
 ):
     items = bank.pool(
         chapter_id=chapter_id,
@@ -78,7 +78,7 @@ def pool(
 
 
 @router.get("/quiz/{card_id}")
-def quiz_card(card_id: str, user: dict = Depends(current_user)):
+def quiz_card(card_id: str, user: dict = Depends(active_user)):
     """抽题模式：返回题卡与展示方式；截图题卡会尝试拆分题目/解析。"""
     card = bank.card_detail(card_id)
     if not card:
@@ -105,7 +105,7 @@ def quiz_card(card_id: str, user: dict = Depends(current_user)):
 
 
 @router.get("/quiz-image")
-def quiz_image(card_id: str, part: str = "question", user: dict = Depends(current_user)):
+def quiz_image(card_id: str, part: str = "question", user: dict = Depends(active_user)):
     card = bank.card_detail(card_id)
     if not card or not card.get("incomplete"):
         raise HTTPException(404, detail={"code": "no_crop", "message": "这张题卡没有单题截图"})
@@ -122,7 +122,7 @@ def quiz_image(card_id: str, part: str = "question", user: dict = Depends(curren
 
 
 @router.get("/crop")
-def crop_image(card_id: str, user: dict = Depends(current_user)):
+def crop_image(card_id: str, user: dict = Depends(active_user)):
     """单题裁剪图（只针对文字不完整的题卡）；不存在时按需生成一次。"""
     card = bank.card_detail(card_id)
     if not card or not card.get("incomplete"):

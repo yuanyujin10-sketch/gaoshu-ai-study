@@ -38,7 +38,7 @@ LOCAL_SETUP_PATH = DATA_DIR / "apikey_setup.json"
 SESSION_DAYS = int(os.environ.get("GAOSHU_SESSION_DAYS", "30"))
 MAX_UPLOAD_MB = int(os.environ.get("GAOSHU_MAX_UPLOAD_MB", "20"))
 MAX_TEXT_CHARS = int(os.environ.get("GAOSHU_MAX_TEXT_CHARS", "30000"))
-# 付费墙：默认关闭（内测期全部功能可用）；上线后设为 1，则 AI 功能需要有效套餐
+# 旧付费墙开关（已废弃）：内容/功能统一按测试服、3 天试用、永久免费规则校验；保留变量避免旧配置报错
 REQUIRE_PLAN = os.environ.get("GAOSHU_REQUIRE_PLAN", "0").lower() in ("1", "true", "yes", "on")
 
 # AI 服务商预设。默认服务商 dsh：按 DeepSeek 官方 OpenAI 兼容接口预置。
@@ -94,13 +94,6 @@ PROVIDER_PRESETS = {
 DEFAULT_PRICING = {
     "plans": [
         {
-            "id": "beta",
-            "name": "小白鼠内测版",
-            "price_cents": 0,
-            "days": 30,
-            "desc": "早期测试用户免费/低价体验（内测）",
-        },
-        {
             "id": "month",
             "name": "标准月卡",
             "price_cents": 1990,
@@ -121,7 +114,16 @@ DEFAULT_PRICING = {
         "referee_welcome_percent": 10,
         "suggestion_reward_percent": 10,
     },
+    "growth": {
+        "trial_days": 3,
+        "new_user_plan": "test",
+        "feedback_required": 3,
+        "share_required": 3,
+        "share_url": "",
+        "public_base_url": "",
+    },
 }
+DEFAULT_GROWTH = DEFAULT_PRICING["growth"]
 
 
 def load_pricing() -> dict:
@@ -132,5 +134,22 @@ def load_pricing() -> dict:
         )
     data = json.loads(PRICING_PATH.read_text(encoding="utf-8"))
     data.setdefault("plans", DEFAULT_PRICING["plans"])
+    # 早期 0 元内测套餐不能再直接开通，否则会绕过测试服/试用规则；旧数据文件里残留也过滤掉
+    data["plans"] = [p for p in data.get("plans", []) if p.get("id") != "beta"]
     data.setdefault("discount", DEFAULT_PRICING["discount"])
+    growth = data.setdefault("growth", {})
+    for key, value in DEFAULT_GROWTH.items():
+        growth.setdefault(key, value)
     return data
+
+
+def save_pricing(data: dict) -> None:
+    """写回收费/增长配置（管理后台用）。"""
+    data = dict(data)
+    data.setdefault("plans", DEFAULT_PRICING["plans"])
+    data.setdefault("discount", DEFAULT_PRICING["discount"])
+    growth = dict(data.get("growth") or {})
+    for key, value in DEFAULT_GROWTH.items():
+        growth.setdefault(key, value)
+    data["growth"] = growth
+    PRICING_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

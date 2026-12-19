@@ -52,7 +52,10 @@ def activate_days(conn, user_id: int, days: int, plan: str | None = None) -> str
 
 
 def is_active(user_row) -> bool:
-    exp = parse_iso((dict(user_row) if not isinstance(user_row, dict) else user_row).get("plan_expires_at"))
+    d = dict(user_row) if not isinstance(user_row, dict) else user_row
+    if d.get("is_admin") or d.get("plan") in ("test", "forever"):
+        return True
+    exp = parse_iso(d.get("plan_expires_at"))
     return bool(exp and exp > now())
 
 
