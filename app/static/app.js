@@ -720,6 +720,42 @@ async function viewPoints() {
   }
 }
 
+async function loadPointScan(sectionId, kind, slotId) {
+  const slot = document.getElementById(slotId);
+  if (!slot || slot.dataset.loaded === '1' || slot.dataset.loading === '1') return;
+  slot.dataset.loading = '1';
+  slot.innerHTML = '<div class="muted"><span class="spinner"></span>正在加载原书扫描页…</div>';
+  try {
+    const url = await fetchAuthBlobUrl('/api/points/' + encodeURIComponent(sectionId) + '/scan?kind=' + kind);
+    slot.innerHTML = '<img class="point-scan-img" src="' + url + '" alt="原书扫描页" loading="lazy">';
+    slot.dataset.loaded = '1';
+  } catch (e) {
+    slot.innerHTML = '<div class="notice red">原书扫描页加载失败：' + esc(e.message) + '</div>';
+  } finally {
+    delete slot.dataset.loading;
+  }
+}
+
+function bindPointScanTabs(sectionId) {
+  $$('#point-detail .point-scan-tabs').forEach((tabs) => {
+    const kind = tabs.dataset.pointTabs === 'knowledge' ? 'textbook' : 'exercise';
+    const scanId = kind === 'textbook' ? 'point-knowledge-scan' : 'point-exercise-scan';
+    const textId = kind === 'textbook' ? 'point-knowledge-text' : 'point-exercise-text';
+    const buttons = $$('button[data-point-mode]', tabs);
+    const show = (mode) => {
+      buttons.forEach((b) => b.classList.toggle('primary', b.dataset.pointMode === mode));
+      const scan = document.getElementById(scanId);
+      const text = document.getElementById(textId);
+      if (scan) scan.style.display = mode === 'scan' ? '' : 'none';
+      if (text) text.style.display = mode === 'text' ? '' : 'none';
+      if (mode === 'scan') loadPointScan(sectionId, kind, scanId);
+    };
+    buttons.forEach((b) => { b.onclick = () => show(b.dataset.pointMode); });
+    const active = buttons.find((b) => b.classList.contains('primary'));
+    if (active && active.dataset.pointMode === 'scan') loadPointScan(sectionId, kind, scanId);
+  });
+}
+
 async function loadPoint(id) {
   $$('#chapter-list .sec-btn').forEach((b) => b.classList.toggle('active', b.dataset.point === id));
   const d = await api('/api/points/' + encodeURIComponent(id));
@@ -728,6 +764,9 @@ async function loadPoint(id) {
   const dp = $('#point-detail');
   const topics = d.lecture_topics || [];
   const ex = d.exercise;
+  const scanPages = d.scan_pages || {};
+  const tbPages = scanPages.textbook || [];
+  const exPages = scanPages.exercise || [];
   dp.innerHTML =
     '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
       '<div><h3>' + esc(d.title) + '</h3><div class="muted small">' + esc(d.chapter_title) + '</div></div>' +
@@ -740,16 +779,37 @@ async function loadPoint(id) {
     (topics.length ? '<div class="chips" style="margin:10px 0">' + topics.slice(0, 16).map((tp) =>
       '<span class="tag" title="' + esc(tp.lecture_title) + '">' + esc(tp.time) + ' ' + esc(readableMath(tp.title)) + '</span>').join('') + '</div>' : '') +
     '<h4 style="margin-top:14px">知识点整理</h4>' +
-    (d.knowledge_truncated ? '<div class="notice">内容较长，仅显示前一部分；完整原文见仓库 AI炼化 里的教材 Markdown。</div>' : '') +
-    '<div class="knowledge md">' + mdToHtml(d.knowledge) + '</div>' +
+    (tbPages.length
+      ? '<div class="chips point-scan-tabs" data-point-tabs="knowledge">' +
+          '<button class="btn small primary" data-point-mode="scan" type="button">原书扫描页（' + tbPages.length + ' 页，推荐）</button>' +
+          '<button class="btn small" data-point-mode="text" type="button">文字检索稿（OCR 不完整）</button>' +
+        '</div>' +
+        '<div class="notice" style="margin:8px 0">阅读以原书扫描页为准；文字检索稿仅供搜索/检索，可能缺符号。AI 讲解仍基于文字检索稿，公式请以扫描页为准。</div>'
+      : '') +
+    (tbPages.length ? '<div id="point-knowledge-scan" class="point-scan"></div>' : '') +
+    '<div id="point-knowledge-text" class="knowledge md"' + (tbPages.length ? ' style="display:none"' : '') + '>' +
+      (d.knowledge_truncated ? '<div class="notice">内容较长，仅显示前一部分；完整原文见仓库 AI炼化 里的教材 Markdown。</div>' : '') +
+      mdToHtml(d.knowledge) +
+    '</div>' +
     '<h4 style="margin-top:18px">常考题型' + (ex ? ' · ' + esc(ex.title) : '') + '</h4>' +
     (ex
-      ? '<div class="muted small">共 ' + ex.total + ' 题' + (ex.truncated ? '（展示前 12 题）' : '') + '</div>' +
-        ex.problems.map((p) =>
-          '<details class="problem"><summary>第 ' + esc(p.label) + ' 题</summary><div class="md">' + mdToHtml(p.md) + '</div></details>').join('')
+      ? (exPages.length
+          ? '<div class="chips point-scan-tabs" data-point-tabs="exercise">' +
+              '<button class="btn small primary" data-point-mode="scan" type="button">原书扫描页（' + exPages.length + ' 页，推荐）</button>' +
+              '<button class="btn small" data-point-mode="text" type="button">文字检索稿（OCR 不完整）</button>' +
+            '</div>' +
+            '<div class="notice" style="margin:8px 0">常考题型以原书习题解答扫描页为准；文字检索稿仅供检索。</div>'
+          : '') +
+        (exPages.length ? '<div id="point-exercise-scan" class="point-scan"></div>' : '') +
+        '<div id="point-exercise-text"' + (exPages.length ? ' style="display:none"' : '') + '>' +
+          '<div class="muted small">共 ' + ex.total + ' 题' + (ex.truncated ? '（展示前 12 题）' : '') + '</div>' +
+          ex.problems.map((p) =>
+            '<details class="problem"><summary>第 ' + esc(p.label) + ' 题</summary><div class="md">' + mdToHtml(p.md) + '</div></details>').join('') +
+        '</div>'
       : '<div class="empty">这一节没有对应的习题解析</div>') +
     '<div id="point-bank"></div>';
   renderMath(dp);
+  bindPointScanTabs(id);
   loadPointBank(id, d);
 
   $('#btn-ai-point').onclick = async () => {

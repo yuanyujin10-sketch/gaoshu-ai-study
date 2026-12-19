@@ -5,9 +5,10 @@ import json
 import re
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import ai, extract, kb, llm
+from .. import ai, bank, extract, kb, llm
 from ..billing import is_active
 from ..config import MAX_TEXT_CHARS, MAX_UPLOAD_MB, REQUIRE_PLAN
 from ..db import connect
@@ -57,6 +58,24 @@ def point_detail(point_id: str, user: dict = Depends(current_user)):
     if not d:
         raise HTTPException(404, detail={"code": "no_point", "message": "考点不存在"})
     return d
+
+
+@router.get("/points/{point_id}/scan")
+def point_scan(point_id: str, kind: str = "textbook", user: dict = Depends(current_user)):
+    """考点体系阅读：把该节教材页/习题全解页拼成一张原书扫描图。"""
+    d = kb.point_detail(point_id)
+    if not d:
+        raise HTTPException(404, detail={"code": "no_point", "message": "考点不存在"})
+    if kind not in ("textbook", "exercise"):
+        raise HTTPException(400, detail={"code": "bad_kind", "message": "kind 只能是 textbook 或 exercise"})
+    pages = (d.get("scan_pages") or {}).get(kind) or []
+    if not pages:
+        raise HTTPException(404, detail={"code": "no_scan", "message": "这节没有原书扫描页"})
+    pdf_kind = "textbook_example" if kind == "textbook" else "exercise"
+    data = bank.render_source_pages(pdf_kind, pages, f"point_{point_id}_{kind}")
+    if not data:
+        raise HTTPException(404, detail={"code": "no_scan", "message": "原书页图暂时不可用"})
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 # ---------------------------------------------------------------- 内置 AI 问答

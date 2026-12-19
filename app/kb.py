@@ -31,6 +31,7 @@ TOPIC_RE = re.compile(
 PROBLEM_RE = re.compile(r"^\*\*(\d+)\.\*\*\s*(.*)$")
 IMAGE_OR_LINK_RE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 ANCHOR_RE = re.compile(r"<a\s+id=\"[^\"]+\"></a>", re.IGNORECASE)
+PAGE_MARKER_RE = re.compile(r"PDF\s*第\s*(\d+)\s*页")
 
 
 # ---------------------------------------------------------------- 读取与清洗
@@ -598,6 +599,35 @@ def top_sections(text: str, k: int = 5) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 详情
+def _page_markers(lines: list[str]) -> list[tuple[int, int]]:
+    """md 里的「PDF 第 N 页」页标记：(行号, PDF 页码)。"""
+    return [
+        (i, int(m.group(1)))
+        for i, line in enumerate(lines, 1)
+        if (m := PAGE_MARKER_RE.search(line))
+    ]
+
+
+def _page_range(lines: list[str], start: int, end: int) -> list[int]:
+    """一段 md 内容落在哪些 PDF 页上；页标记在每页内容之前。"""
+    markers = _page_markers(lines)
+    start_page = None
+    for line_no, page_no in markers:
+        if line_no <= start:
+            start_page = page_no
+        else:
+            break
+    if start_page is None:
+        return []
+    end_page = start_page
+    for line_no, page_no in markers:
+        if line_no <= end:
+            end_page = page_no
+        else:
+            break
+    return list(range(start_page, end_page + 1))
+
+
 def find_section(section_id: str) -> dict | None:
     kb = load_kb()
     for ch in kb["chapters"]:
@@ -618,9 +648,11 @@ def point_detail(section_id: str, max_knowledge: int = 6000) -> dict | None:
     )
 
     exercise = None
+    exercise_pages: list[int] = []
     if sec.get("exercise_line"):
         ex_title = sec.get("exercise_title") or ""
         ex_lines = _read_lines(EXERCISE_FILE)
+        exercise_pages = _page_range(ex_lines, *sec["exercise_line"])
         blocks = _problem_blocks(ex_lines, *sec["exercise_line"])
         problems = []
         for label, md in blocks[:12]:
@@ -639,6 +671,10 @@ def point_detail(section_id: str, max_knowledge: int = 6000) -> dict | None:
         "chapter_title": ch["title"],
         "knowledge": _truncate(knowledge, max_knowledge),
         "knowledge_truncated": len(knowledge) > max_knowledge,
+        "scan_pages": {
+            "textbook": _page_range(tb_lines, sec["line_start"], sec["line_end"]),
+            "exercise": exercise_pages,
+        },
         "exercise": exercise,
         "lecture_topics": load_kb()["lecture_topics_by_chapter"].get(ch["id"], []),
     }

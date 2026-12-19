@@ -38,6 +38,11 @@ def test_health_and_taxonomy(client):
     p = r.json()
     assert p["exercise"] and p["exercise"]["total"] > 0
     assert p["knowledge"]
+    # 考点阅读以原书扫描页为主：教材/习题页范围 + 拼接图接口
+    assert p["scan_pages"]["textbook"] and p["scan_pages"]["exercise"]
+    r = client.get(f"/api/points/{point_id}/scan", headers=_auth(token), params={"kind": "textbook"})
+    assert r.status_code == 200, r.text
+    assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
 
 
 def test_single_device_login(client):

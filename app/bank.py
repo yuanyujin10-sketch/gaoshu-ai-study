@@ -574,3 +574,55 @@ def render_page(card_id: str) -> bytes | None:
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(buf.getvalue())
     return buf.getvalue()
+
+
+def render_source_pages(kind: str, pages: list[int], cache_key: str, scale: float = 1.4) -> bytes | None:
+    """把原书若干页（教材或习题全解）竖直接成一张 PNG，供考点体系直接阅读。
+
+    文字检索稿有大量省略号/缺符号；扫描页作为阅读主视图。结果缓存到
+    `data/page_cache/{cache_key}.png`，同一节第二次打开直接命中。
+    """
+    if not pages:
+        return None
+    pdf = _find_pdf(kind)
+    if not pdf:
+        return None
+    cache = config.DATA_DIR / "page_cache" / f"{cache_key}.png"
+    if cache.exists():
+        try:
+            return cache.read_bytes()
+        except OSError:
+            pass
+    try:
+        import pypdfium2 as pdfium
+        from PIL import Image
+
+        doc = pdfium.PdfDocument(str(pdf))
+        imgs = []
+        try:
+            for page_no in pages:
+                if page_no < 1 or page_no > len(doc):
+                    continue
+                imgs.append(doc[page_no - 1].render(scale=scale).to_pil().convert("RGB"))
+        finally:
+            doc.close()
+        if not imgs:
+            return None
+        width = max(im.width for im in imgs)
+        gap = 8
+        height = sum(im.height for im in imgs) + gap * (len(imgs) - 1)
+        canvas = Image.new("RGB", (width, height), "white")
+        y = 0
+        for im in imgs:
+            canvas.paste(im, (0, y))
+            y += im.height + gap
+        buf = io.BytesIO()
+        canvas.save(buf, format="PNG", optimize=True)
+    except Exception:  # noqa: BLE001
+        return None
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cache.write_bytes(buf.getvalue())
+    except OSError:
+        pass
+    return buf.getvalue()
