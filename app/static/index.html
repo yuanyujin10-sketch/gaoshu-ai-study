@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>高数 AI 学习包</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%233b5bfd%22/><text x=%2250%22 y=%2272%22 font-size=%2266%22 text-anchor=%22middle%22 fill=%22white%22>∫</text></svg>">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script async src="/static/vendor/mathjax/tex-chtml.js"></script>
+</head>
+<body>
+
+<!-- 登录 / 注册 -->
+<div id="auth-view" class="auth-wrap hidden">
+  <div class="auth-brand">
+    <div class="brand-mark">∫</div>
+    <h1>高数 AI 学习包</h1>
+    <p class="muted">把教材、习题和速成课变成你的应考助手</p>
+  </div>
+  <div class="auth-card">
+    <div class="auth-tabs">
+      <button id="tab-login" class="tab active" data-tab="login">登录</button>
+      <button id="tab-register" class="tab" data-tab="register">注册</button>
+    </div>
+
+    <form id="login-form" class="form">
+      <label>用户名<input id="login-username" autocomplete="username" required></label>
+      <label>密码<input id="login-password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="btn primary block">登录</button>
+      <div class="form-foot">
+        <a href="#" id="link-forgot">忘记密码？</a>
+        <span class="muted">一个账号同时只能登录一台设备</span>
+      </div>
+    </form>
+
+    <form id="register-form" class="form hidden">
+      <label>用户名<input id="reg-username" autocomplete="username" required placeholder="2-32 位中文/字母/数字/下划线"></label>
+      <label>密码<input id="reg-password" type="password" autocomplete="new-password" required placeholder="至少 6 位"></label>
+      <label>邮箱（可选）<input id="reg-email" type="email" autocomplete="email"></label>
+      <label>密保问题（用于找回密码）<input id="reg-question" placeholder="例如：你的小学叫什么？"></label>
+      <label>密保答案<input id="reg-answer" placeholder="至少 2 个字符"></label>
+      <label>邀请码（可选）<input id="reg-ref" placeholder="好友的邀请码，有 10% 欢迎减免"></label>
+      <button type="submit" class="btn primary block">注册并登录</button>
+    </form>
+
+    <form id="forgot-form" class="form hidden">
+      <p class="muted">输入用户名获取密保问题，回答正确即可重设密码。</p>
+      <label>用户名<input id="forgot-username" required></label>
+      <button type="button" id="forgot-load" class="btn block">下一步</button>
+      <div id="forgot-step2" class="hidden">
+        <p id="forgot-question" class="question-box"></p>
+        <label>密保答案<input id="forgot-answer" required></label>
+        <label>新密码<input id="forgot-newpass" type="password" required placeholder="至少 6 位"></label>
+        <button type="submit" class="btn primary block">重置密码</button>
+      </div>
+      <div class="form-foot"><a href="#" id="link-back-login">← 返回登录</a></div>
+    </form>
+  </div>
+</div>
+
+<!-- 应用主界面 -->
+<div id="app-view" class="hidden">
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="menu-toggle" class="icon-btn" title="菜单">☰</button>
+      <div class="brand-mini"><span class="brand-mark small">∫</span><span>高数 AI 学习包</span></div>
+      <span class="pill mode-pill">应考模式</span>
+    </div>
+    <div class="topbar-right">
+      <span id="user-chip" class="user-chip"></span>
+      <button id="btn-logout" class="btn ghost small">退出</button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <main id="main" class="main"></main>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<div id="modal-root"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

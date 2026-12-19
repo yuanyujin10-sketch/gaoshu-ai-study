@@ -1,0 +1,227 @@
+"""后端冒烟测试：覆盖账号、单设备、找回密码、Key 存储、考点、资料分析、收费与邀请。"""
+import io
+import uuid
+
+
+def _register(client, username, **extra):
+    payload = {
+        "username": username,
+        "password": "pass1234",
+        "device_id": str(uuid.uuid4()),
+        "device_name": "测试设备",
+        "recovery_question": "你小学叫什么？",
+        "recovery_answer": "小明",
+    }
+    payload.update(extra)
+    r = client.post("/api/auth/register", json=payload)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    return data["token"], payload["device_id"], data["user"]
+
+
+def _auth(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_health_and_taxonomy(client):
+    assert client.get("/api/health").json()["ok"] is True
+    token, _, _ = _register(client, "taxuser")
+    r = client.get("/api/taxonomy", headers=_auth(token))
+    assert r.status_code == 200
+    data = r.json()
+    assert len(data["chapters"]) == 7
+    assert any(c["title"].startswith("第一章") for c in data["chapters"])
+    assert len(data["lectures"]) == 12
+    point_id = data["chapters"][0]["sections"][0]["id"]
+    r = client.get(f"/api/points/{point_id}", headers=_auth(token))
+    assert r.status_code == 200
+    p = r.json()
+    assert p["exercise"] and p["exercise"]["total"] > 0
+    assert p["knowledge"]
+
+
+def test_single_device_login(client):
+    token1, device1, _ = _register(client, "devuser")
+    r = client.post(
+        "/api/auth/login",
+        json={"username": "devuser", "password": "pass1234", "device_id": str(uuid.uuid4()), "device_name": "第二台设备"},
+    )
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "device_conflict"
+    # 强制登录：旧会话失效
+    r = client.post(
+        "/api/auth/login",
+        json={
+            "username": "devuser",
+            "password": "pass1234",
+            "device_id": str(uuid.uuid4()),
+            "device_name": "第二台设备",
+            "force": True,
+        },
+    )
+    assert r.status_code == 200
+    token2 = r.json()["token"]
+    assert client.get("/api/auth/me", headers=_auth(token1)).status_code == 401
+    assert client.get("/api/auth/me", headers=_auth(token2)).status_code == 200
+
+
+def test_recovery_and_change_password(client):
+    token, _, _ = _register(client, "pwduser", referral_code=None)
+    r = client.get("/api/auth/recovery", params={"username": "pwduser"})
+    assert r.status_code == 200 and r.json()["question"] == "你小学叫什么？"
+    r = client.post(
+        "/api/auth/reset_password",
+        json={"username": "pwduser", "answer": "错误答案", "new_password": "newpass1"},
+    )
+    assert r.status_code == 400
+    r = client.post(
+        "/api/auth/reset_password",
+        json={"username": "pwduser", "answer": "小明", "new_password": "newpass1"},
+    )
+    assert r.status_code == 200
+    assert client.get("/api/auth/me", headers=_auth(token)).status_code == 401
+    r = client.post(
+        "/api/auth/login",
+        json={"username": "pwduser", "password": "newpass1", "device_id": str(uuid.uuid4())},
+    )
+    assert r.status_code == 200
+    token2 = r.json()["token"]
+    r = client.post(
+        "/api/auth/change_password",
+        headers=_auth(token2),
+        json={"old_password": "newpass1", "new_password": "newpass2"},
+    )
+    assert r.status_code == 200
+    # 旧密码不能再登录
+    r = client.post(
+        "/api/auth/login",
+        json={"username": "pwduser", "password": "newpass1", "device_id": str(uuid.uuid4())},
+    )
+    assert r.status_code == 401
+    # 新设备登录时旧会话仍在线 → 单设备冲突，可强制登录
+    r = client.post(
+        "/api/auth/login",
+        json={"username": "pwduser", "password": "newpass2", "device_id": str(uuid.uuid4()), "force": True},
+    )
+    assert r.status_code == 200
+
+
+def test_api_key_storage(client, monkeypatch):
+    token, _, _ = _register(client, "keyuser")
+    monkeypatch.setattr("app.llm.validate_config", lambda cfg: (True, "验证通过"))
+    r = client.put(
+        "/api/account/key",
+        headers=_auth(token),
+        json={"provider": "custom", "base_url": "https://example.com/v1", "model": "m1", "api_key": "sk-secret-123456"},
+    )
+    assert r.status_code == 200, r.text
+    info = r.json()["api_key"]
+    assert info["has_key"] is True
+    assert info["key_masked"].endswith("3456")
+    assert "sk-secret-123456" not in r.text
+    r = client.post(
+        "/api/account/key/validate",
+        headers=_auth(token),
+        json={"provider": "custom", "base_url": "https://example.com/v1", "model": "m1"},
+    )
+    assert r.status_code == 200 and r.json()["ok"] is True
+    r = client.get("/api/account", headers=_auth(token))
+    assert r.json()["api_key"]["provider"] == "custom"
+
+
+def test_ai_features_offline_fallback(client):
+    token, _, _ = _register(client, "aichuser")
+    # 未配置 Key：问答、搜题、计划都走离线兜底
+    r = client.post("/api/ai/ask", headers=_auth(token), json={"question": "等价无穷小替换怎么用"})
+    assert r.status_code == 200 and r.json()["ai_used"] is False
+    r = client.post("/api/solve/text", headers=_auth(token), json={"text": "求极限 lim_{x->0} sin x / x"})
+    assert r.status_code == 200 and r.json()["exam_points"]
+    r = client.post("/api/plans", headers=_auth(token), json={"focus": "极限计算", "section_ids": ["ch1-s3"]})
+    assert r.status_code == 200 and r.json()["content"]
+    # 速成课
+    r = client.get("/api/lectures/g01", headers=_auth(token))
+    assert r.status_code == 200 and r.json()["content"]
+    r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "video"})
+    assert r.status_code == 200 and r.json()["content"]
+
+
+def test_material_upload_offline(client):
+    token, _, _ = _register(client, "matuser")
+    content = "# 模拟卷\n\n1. 求 lim_{x→0} sin x / x 的值。\n2. 讨论函数在 x=0 处的连续性。\n3. 用洛必达法则求极限。\n"
+    files = {"file": ("mock.md", content.encode("utf-8"), "text/markdown")}
+    r = client.post("/api/materials", headers=_auth(token), files=files)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["result"]["analysis"]["exam_points"]
+    assert data["result"]["analysis"]["cram_plan"]
+    mid = data["id"]
+    assert client.get("/api/materials", headers=_auth(token)).json()["items"]
+    assert client.delete(f"/api/materials/{mid}", headers=_auth(token)).status_code == 200
+    # 不支持的类型
+    r = client.post("/api/materials", headers=_auth(token), files={"file": ("x.exe", b"MZ", "application/octet-stream")})
+    assert r.status_code == 400
+
+
+def test_billing_referral_feedback_codes(client):
+    # 测试环境里直接注册一个账号并设为管理员（生产环境第一个注册的账号是管理员）
+    from app.db import connect
+
+    _register(client, "admin_flow")
+    with connect() as conn:
+        conn.execute("UPDATE users SET is_admin = 1 WHERE username = 'admin_flow'")
+        conn.commit()
+    r = client.post(
+        "/api/auth/login",
+        json={"username": "admin_flow", "password": "pass1234", "device_id": str(uuid.uuid4()), "force": True},
+    )
+    admin_token = r.json()["token"]
+    assert r.json()["user"]["is_admin"] is True
+
+    token, _, user = _register(client, "buyer")
+    plans = client.get("/api/billing/plans", headers=_auth(token)).json()["plans"]
+    beta = next(p for p in plans if p["id"] == "beta")
+    r = client.post("/api/billing/order", headers=_auth(token), json={"plan_id": beta["id"]})
+    assert r.status_code == 200
+    assert r.json()["order"]["status"] == "paid"
+    assert r.json()["order"]["final_cents"] == 0
+
+    # 反馈 → 管理员采纳 → 降价
+    r = client.post("/api/feedback", headers=_auth(token), json={"content": "建议增加错题本"})
+    assert r.status_code == 200
+    fb = client.get("/api/admin/feedback", headers=_auth(admin_token)).json()["items"][0]
+    r = client.post(
+        f"/api/admin/feedback/{fb['id']}/decision",
+        headers=_auth(admin_token),
+        json={"accept": True},
+    )
+    assert r.status_code == 200
+    me = client.get("/api/account", headers=_auth(token)).json()["user"]
+    assert me["discount_percent"] >= 10
+
+    # 邀请：新用户用邀请码注册 → 有欢迎折扣；首单开通后邀请人获得奖励
+    code = me["referral_code"]
+    ref_token, _, ref_user = _register(client, "invited1", referral_code=code)
+    assert ref_user["discount_percent"] >= 10
+    r = client.post("/api/billing/order", headers=_auth(ref_token), json={"plan_id": "beta"})
+    assert r.status_code == 200 and r.json()["order"]["status"] == "paid"
+    inviter = client.get("/api/account", headers=_auth(token)).json()["user"]
+    assert inviter["discount_percent"] >= 20
+
+    # 兑换码
+    r = client.post(
+        "/api/admin/codes",
+        headers=_auth(admin_token),
+        json={"kind": "days", "value": 7, "max_uses": 2, "note": "test"},
+    )
+    assert r.status_code == 200
+    code_val = r.json()["code"]["code"]
+    r = client.post("/api/billing/redeem", headers=_auth(ref_token), json={"code": code_val})
+    assert r.status_code == 200
+    r = client.post("/api/billing/redeem", headers=_auth(ref_token), json={"code": code_val})
+    assert r.status_code == 400
+
+
+def test_admin_permission(client):
+    token, _, _ = _register(client, "plainuser")
+    r = client.get("/api/admin/overview", headers=_auth(token))
+    assert r.status_code == 403

@@ -1,0 +1,255 @@
+"""应考模式接口：考点体系、考情计划、资料分析、速成课、搜题、内置 AI 问答。"""
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel
+
+from .. import ai, extract, kb, llm
+from ..config import MAX_TEXT_CHARS, MAX_UPLOAD_MB
+from ..db import connect
+from ..deps import current_user, entitled_user
+from ..utils import now_iso
+
+router = APIRouter(prefix="/api", tags=["study"])
+
+
+class PlanIn(BaseModel):
+    exam_date: str | None = None
+    focus: str = ""
+    section_ids: list[str] = []
+
+
+class AskIn(BaseModel):
+    question: str
+
+
+class SolveTextIn(BaseModel):
+    text: str
+
+
+class ScriptIn(BaseModel):
+    focus: str = ""
+    mode: str = "explain"
+
+
+def _cfg(user: dict) -> dict | None:
+    return llm.get_user_config(user["id"])
+
+
+# ---------------------------------------------------------------- 考点体系
+@router.get("/taxonomy")
+def taxonomy(user: dict = Depends(current_user)):
+    return kb.taxonomy_for_client()
+
+
+@router.get("/points/{point_id}")
+def point_detail(point_id: str, user: dict = Depends(current_user)):
+    d = kb.point_detail(point_id)
+    if not d:
+        raise HTTPException(404, detail={"code": "no_point", "message": "考点不存在"})
+    return d
+
+
+# ---------------------------------------------------------------- 内置 AI 问答
+@router.post("/ai/ask")
+def ask(payload: AskIn, user: dict = Depends(entitled_user)):
+    q = payload.question.strip()
+    if len(q) < 2:
+        raise HTTPException(400, detail={"code": "bad_question", "message": "问题太短了"})
+    if len(q) > 4000:
+        q = q[:4000]
+    return ai.ask_builtin(_cfg(user), q)
+
+
+# ---------------------------------------------------------------- 考情复习计划
+@router.post("/plans")
+def create_plan(payload: PlanIn, user: dict = Depends(entitled_user)):
+    valid = []
+    for sid in payload.section_ids:
+        if kb.find_section(sid) and sid not in valid:
+            valid.append(sid)
+    focus = (payload.focus or "").strip()[:500]
+    result = ai.generate_plan(_cfg(user), payload.exam_date, focus, valid)
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO study_plans (user_id, title, exam_date, focus, content, ai_used, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                user["id"],
+                result["title"],
+                payload.exam_date,
+                focus,
+                result["content"],
+                1 if result["ai_used"] else 0,
+                now_iso(),
+            ),
+        )
+        plan_id = cur.lastrowid
+        conn.commit()
+    return {
+        "id": plan_id,
+        "title": result["title"],
+        "content": result["content"],
+        "ai_used": result["ai_used"],
+        "error": result.get("error"),
+    }
+
+
+@router.get("/plans")
+def list_plans(user: dict = Depends(current_user)):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, title, exam_date, focus, ai_used, created_at FROM study_plans "
+            "WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+            (user["id"],),
+        ).fetchall()
+    return {"items": [dict(r) for r in rows]}
+
+
+@router.get("/plans/{plan_id}")
+def get_plan(plan_id: int, user: dict = Depends(current_user)):
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM study_plans WHERE id = ? AND user_id = ?", (plan_id, user["id"])
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, detail={"code": "no_plan", "message": "计划不存在"})
+    return dict(row)
+
+
+@router.delete("/plans/{plan_id}")
+def delete_plan(plan_id: int, user: dict = Depends(current_user)):
+    with connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM study_plans WHERE id = ? AND user_id = ?", (plan_id, user["id"])
+        )
+        conn.commit()
+    if cur.rowcount == 0:
+        raise HTTPException(404, detail={"code": "no_plan", "message": "计划不存在"})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 资料上传分析
+@router.post("/materials")
+def upload_material(file: UploadFile = File(...), user: dict = Depends(entitled_user)):
+    data = file.file.read()
+    if not data:
+        raise HTTPException(400, detail={"code": "empty", "message": "文件为空"})
+    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, detail={"code": "too_large", "message": f"文件超过 {MAX_UPLOAD_MB}MB 限制"})
+    filename = file.filename or "未命名"
+    try:
+        text = extract.extract_text(filename, data)
+    except extract.ExtractError as e:
+        raise HTTPException(400, detail={"code": "extract_failed", "message": e.message})
+    text = text[: max(MAX_TEXT_CHARS * 2, 30000)]
+    result = ai.analyze_material(_cfg(user), filename, text)
+    excerpt = text[:800]
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO materials (user_id, filename, excerpt, text_len, analysis_json, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                user["id"],
+                filename[:200],
+                excerpt,
+                len(text),
+                json.dumps(result, ensure_ascii=False),
+                now_iso(),
+            ),
+        )
+        material_id = cur.lastrowid
+        conn.commit()
+    return {
+        "id": material_id,
+        "filename": filename,
+        "text_len": len(text),
+        "result": result,
+        "created_at": now_iso(),
+    }
+
+
+def _material_item(row) -> dict:
+    d = dict(row)
+    try:
+        d["result"] = json.loads(d.pop("analysis_json") or "{}")
+    except ValueError:
+        d["result"] = {}
+    return d
+
+
+@router.get("/materials")
+def list_materials(user: dict = Depends(current_user)):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM materials WHERE user_id = ? ORDER BY id DESC LIMIT 50", (user["id"],)
+        ).fetchall()
+    return {"items": [_material_item(r) for r in rows]}
+
+
+@router.get("/materials/{material_id}")
+def get_material(material_id: int, user: dict = Depends(current_user)):
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM materials WHERE id = ? AND user_id = ?", (material_id, user["id"])
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, detail={"code": "no_material", "message": "资料分析不存在"})
+    return _material_item(row)
+
+
+@router.delete("/materials/{material_id}")
+def delete_material(material_id: int, user: dict = Depends(current_user)):
+    with connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM materials WHERE id = ? AND user_id = ?", (material_id, user["id"])
+        )
+        conn.commit()
+    if cur.rowcount == 0:
+        raise HTTPException(404, detail={"code": "no_material", "message": "资料分析不存在"})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 速成课
+@router.get("/lectures")
+def lectures(user: dict = Depends(current_user)):
+    return {"lectures": kb.taxonomy_for_client()["lectures"]}
+
+
+@router.get("/lectures/{lecture_id}")
+def lecture_detail(lecture_id: str, user: dict = Depends(current_user)):
+    d = kb.lecture_detail(lecture_id)
+    if not d:
+        raise HTTPException(404, detail={"code": "no_lecture", "message": "没有找到这一讲"})
+    return d
+
+
+@router.post("/lectures/{lecture_id}/script")
+def lecture_script(lecture_id: str, payload: ScriptIn, user: dict = Depends(entitled_user)):
+    if payload.mode not in ("explain", "video"):
+        payload.mode = "explain"
+    return ai.lecture_explain(_cfg(user), lecture_id, payload.focus.strip()[:300], payload.mode)
+
+
+# ---------------------------------------------------------------- 搜题（文字 / 图片）
+@router.post("/solve/text")
+def solve_text(payload: SolveTextIn, user: dict = Depends(entitled_user)):
+    text = payload.text.strip()
+    if len(text) < 2:
+        raise HTTPException(400, detail={"code": "bad_text", "message": "题目内容太短"})
+    return ai.solve_text(_cfg(user), text[:6000])
+
+
+@router.post("/solve/image")
+def solve_image(file: UploadFile = File(...), user: dict = Depends(entitled_user)):
+    data = file.file.read()
+    if not data:
+        raise HTTPException(400, detail={"code": "empty", "message": "图片为空"})
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(413, detail={"code": "too_large", "message": "图片超过 8MB 限制"})
+    mime = (file.content_type or "image/png").split(";")[0].strip()
+    if not mime.startswith("image/"):
+        raise HTTPException(400, detail={"code": "bad_file", "message": "请上传图片文件（jpg/png/webp 等）"})
+    return ai.solve_image(_cfg(user), data, mime)

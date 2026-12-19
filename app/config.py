@@ -1,0 +1,135 @@
+"""全局配置：路径、AI 服务商预设、默认收费配置。"""
+import json
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv() -> None:
+    """轻量读取项目根目录 .env（不覆盖已存在的环境变量）。"""
+    env_file = BASE_DIR / ".env"
+    if not env_file.exists():
+        return
+    try:
+        for raw in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+
+_load_dotenv()
+DATA_DIR = Path(os.environ.get("GAOSHU_DATA_DIR") or (BASE_DIR / "data"))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+MD_DIR = BASE_DIR / "AI炼化"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+DB_PATH = DATA_DIR / "app.db"
+KB_PATH = DATA_DIR / "kb.json"
+CHUNKS_PATH = DATA_DIR / "kb_chunks.json"
+PRICING_PATH = DATA_DIR / "pricing.json"
+SECRET_PATH = DATA_DIR / "secret.key"
+LOCAL_SETUP_PATH = DATA_DIR / "apikey_setup.json"
+
+SESSION_DAYS = int(os.environ.get("GAOSHU_SESSION_DAYS", "30"))
+MAX_UPLOAD_MB = int(os.environ.get("GAOSHU_MAX_UPLOAD_MB", "20"))
+MAX_TEXT_CHARS = int(os.environ.get("GAOSHU_MAX_TEXT_CHARS", "30000"))
+# 付费墙：默认关闭（内测期全部功能可用）；上线后设为 1，则 AI 功能需要有效套餐
+REQUIRE_PLAN = os.environ.get("GAOSHU_REQUIRE_PLAN", "0").lower() in ("1", "true", "yes", "on")
+
+# AI 服务商预设。默认服务商 dsh：按 DeepSeek 官方 OpenAI 兼容接口预置。
+# 若 DSH 有专用地址/注册页，用环境变量覆盖即可，无需改代码。
+_DEEPSEEK_DEFAULTS = {
+    "base_url": "https://api.deepseek.com/v1",
+    "model": "deepseek-chat",
+    "vision_model": "",
+    "signup_url": "https://platform.deepseek.com/sign_up",
+    "recharge_url": "https://platform.deepseek.com/top_up",
+}
+
+PROVIDER_PRESETS = {
+    "dsh": {
+        "label": "DSH 默认（DeepSeek，OpenAI 兼容）",
+        "base_url": os.environ.get("DSH_BASE_URL", _DEEPSEEK_DEFAULTS["base_url"]),
+        "model": os.environ.get("DSH_DEFAULT_MODEL", _DEEPSEEK_DEFAULTS["model"]),
+        "vision_model": os.environ.get("DSH_VISION_MODEL", _DEEPSEEK_DEFAULTS["vision_model"]),
+        "signup_url": os.environ.get("DSH_SIGNUP_URL", _DEEPSEEK_DEFAULTS["signup_url"]),
+        "recharge_url": os.environ.get("DSH_RECHARGE_URL", _DEEPSEEK_DEFAULTS["recharge_url"]),
+        "note": "默认服务商。如 DSH 有专用地址，请用环境变量 DSH_BASE_URL / DSH_SIGNUP_URL / DSH_RECHARGE_URL 覆盖。",
+    },
+    "deepseek": {
+        "label": "DeepSeek 官方",
+        "base_url": os.environ.get("DEEPSEEK_BASE_URL", _DEEPSEEK_DEFAULTS["base_url"]),
+        "model": os.environ.get("DEEPSEEK_MODEL", _DEEPSEEK_DEFAULTS["model"]),
+        "vision_model": os.environ.get("DEEPSEEK_VISION_MODEL", ""),
+        "signup_url": _DEEPSEEK_DEFAULTS["signup_url"],
+        "recharge_url": _DEEPSEEK_DEFAULTS["recharge_url"],
+        "note": "DeepSeek 官方 API（纯文本模型）。",
+    },
+    "openai": {
+        "label": "OpenAI",
+        "base_url": os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+        "vision_model": os.environ.get("OPENAI_VISION_MODEL", "gpt-4o-mini"),
+        "signup_url": "https://platform.openai.com/signup",
+        "recharge_url": "https://platform.openai.com/settings/organization/billing/overview",
+        "note": "OpenAI 官方 API，需要海外网络环境。",
+    },
+    "custom": {
+        "label": "自定义（OpenAI 兼容）",
+        "base_url": "",
+        "model": "",
+        "vision_model": "",
+        "signup_url": "",
+        "recharge_url": "",
+        "note": "任意 OpenAI 兼容的 API 地址。支持视觉的模型请填「视觉模型」字段。",
+    },
+}
+
+DEFAULT_PRICING = {
+    "plans": [
+        {
+            "id": "beta",
+            "name": "小白鼠内测版",
+            "price_cents": 0,
+            "days": 30,
+            "desc": "早期测试用户免费/低价体验（内测）",
+        },
+        {
+            "id": "month",
+            "name": "标准月卡",
+            "price_cents": 1990,
+            "days": 30,
+            "desc": "示例价格，可在 data/pricing.json 调整",
+        },
+        {
+            "id": "term",
+            "name": "学期卡",
+            "price_cents": 4990,
+            "days": 150,
+            "desc": "示例价格，可在 data/pricing.json 调整",
+        },
+    ],
+    "discount": {
+        "max_percent": 80,
+        "referral_reward_percent": 15,
+        "referee_welcome_percent": 10,
+        "suggestion_reward_percent": 10,
+    },
+}
+
+
+def load_pricing() -> dict:
+    """读取收费配置；不存在时写入默认值。"""
+    if not PRICING_PATH.exists():
+        PRICING_PATH.write_text(
+            json.dumps(DEFAULT_PRICING, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    data = json.loads(PRICING_PATH.read_text(encoding="utf-8"))
+    data.setdefault("plans", DEFAULT_PRICING["plans"])
+    data.setdefault("discount", DEFAULT_PRICING["discount"])
+    return data

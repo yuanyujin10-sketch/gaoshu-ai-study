@@ -1,0 +1,1390 @@
+/* 高数 AI 学习包 · 前端 SPA（无构建依赖） */
+'use strict';
+
+/* ============================================================ 基础工具 */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+/* 把标题里的 LaTeX 转成可读纯文本（用于标签/目录，避免块级公式挤坏布局） */
+function readableMath(s) {
+  return String(s == null ? '' : s).replace(/\$([^$]*)\$/g, (_, m) =>
+    m.replace(/\\dfrac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '$1/$2')
+      .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '$1/$2')
+      .replace(/\\dfrac\s*(\S)\s*(\S)/g, '$1/$2')
+      .replace(/\\frac\s*(\S)\s*(\S)/g, '$1/$2')
+      .replace(/\\infty/g, '∞')
+      .replace(/\\cdot/g, '·')
+      .replace(/\\[a-zA-Z]+/g, '')
+      .replace(/[{}]/g, '')
+      .replace(/\s+/g, ' ')).trim();
+}
+
+function mdToHtml(src) {
+  if (!src) return '';
+  const text = String(src).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = text.split('\n');
+  const out = [];
+  let para = [], list = null, inCode = false, code = [];
+  const inline = (s) => esc(s)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  const flushPara = () => {
+    if (para.length) { out.push('<p>' + inline(para.join('\n')) + '</p>'); para = []; }
+  };
+  const closeList = () => {
+    if (list) { out.push(list === 'ul' ? '</ul>' : '</ol>'); list = null; }
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^```/.test(line)) {
+      if (!inCode) { flushPara(); closeList(); inCode = true; code = []; }
+      else { out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>'); inCode = false; }
+      continue;
+    }
+    if (inCode) { code.push(line); continue; }
+    if (/^\s*$/.test(line)) { flushPara(); closeList(); continue; }
+    if (line.includes('|') && i + 1 < lines.length &&
+        /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      flushPara(); closeList();
+      const cells = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => inline(c.trim()));
+      out.push('<table><thead><tr>' + cells(line).map((c) => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>');
+      i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') {
+        out.push('<tr>' + cells(lines[i]).map((c) => '<td>' + c + '</td>').join('') + '</tr>');
+        i++;
+      }
+      out.push('</tbody></table>');
+      i--;
+      continue;
+    }
+    let m = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (m) {
+      flushPara(); closeList();
+      const lv = Math.min(m[1].length + 1, 6);
+      out.push(`<h${lv}>` + inline(m[2]) + `</h${lv}>`);
+      continue;
+    }
+    if (/^\s*>/.test(line)) {
+      flushPara(); closeList();
+      const q = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) { q.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+      i--;
+      out.push('<blockquote>' + inline(q.join('\n')) + '</blockquote>');
+      continue;
+    }
+    if (/^\s*([-*+])\s+/.test(line)) {
+      flushPara();
+      if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul'; }
+      out.push('<li>' + inline(line.replace(/^\s*([-*+])\s+/, '')) + '</li>');
+      continue;
+    }
+    m = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
+    if (m) {
+      flushPara();
+      if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol'; }
+      out.push('<li>' + inline(m[2]) + '</li>');
+      continue;
+    }
+    if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) { flushPara(); closeList(); out.push('<hr>'); continue; }
+    closeList();
+    para.push(line);
+  }
+  if (inCode) out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
+  flushPara(); closeList();
+  return out.join('\n');
+}
+
+function renderMath(el) {
+  const run = () => {
+    if (window.MathJax && window.MathJax.typesetPromise) {
+      window.MathJax.typesetPromise([el]).catch(() => {});
+    }
+  };
+  if (window.MathJax && window.MathJax.typesetPromise) run();
+  else setTimeout(run, 900);
+}
+
+function sourcesHtml(sources) {
+  if (!sources || !sources.length) return '';
+  return '<div class="sources">参考：' + sources.map((s) =>
+    '<span class="tag">' + esc(s.source) + ' · ' + esc(s.heading) + '</span>').join(' ') + '</div>';
+}
+
+let toastTimer = null;
+function toast(msg, kind = '') {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast ' + (kind || '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = 'toast hidden'; }, 3800);
+}
+
+function confirmModal(message, title = '确认', confirmText = '确定') {
+  return new Promise((resolve) => {
+    const root = $('#modal-root');
+    root.innerHTML = '<div class="modal-mask"><div class="modal"><h3>' + esc(title) +
+      '</h3><p>' + esc(message) + '</p><div class="row"><button class="btn" data-m="cancel">取消</button>' +
+      '<button class="btn primary" data-m="ok">' + esc(confirmText) + '</button></div></div></div>';
+    const done = (v) => { root.innerHTML = ''; resolve(v); };
+    $('[data-m="cancel"]', root).onclick = () => done(false);
+    $('[data-m="ok"]', root).onclick = () => done(true);
+  });
+}
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast('已复制', 'success')).catch(() => prompt('复制下面内容：', text));
+  } else {
+    prompt('复制下面内容：', text);
+  }
+}
+
+/* ============================================================ 状态与接口 */
+const state = {
+  token: localStorage.getItem('gs_token') || '',
+  user: null,
+  taxonomy: null,
+  view: 'dashboard',
+  selectedSections: [],
+  pendingPoint: null,
+  currentLecture: null,
+  lectureDetail: null,
+  askHistory: [],
+  account: null,
+  providers: null,
+};
+
+function getDeviceId() {
+  let id = localStorage.getItem('gs_device');
+  if (!id) {
+    id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : 'dev-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    localStorage.setItem('gs_device', id);
+  }
+  return id;
+}
+
+function getDeviceName() {
+  const ua = navigator.userAgent || '';
+  const b = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome'
+    : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '浏览器';
+  const p = /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS'
+    : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : (navigator.platform || '设备');
+  return p + ' · ' + b;
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  let body = opts.body;
+  if (body && !(body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(path, Object.assign({}, opts, { headers, body }));
+  } catch (e) {
+    const err = new Error('无法连接服务器，请确认服务已启动');
+    err.network = true;
+    throw err;
+  }
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = {}; }
+  if (!res.ok) {
+    const d = data.detail;
+    const msg = (d && d.message) || (typeof d === 'string' ? d : '') || data.message || ('请求失败（' + res.status + '）');
+    const err = new Error(msg);
+    err.status = res.status;
+    err.code = d && d.code;
+    err.detail = d;
+    err.data = data;
+    if (res.status === 401 && state.token && !path.startsWith('/api/auth/')) {
+      setTimeout(() => { logoutLocal(); toast(msg || '登录已失效，请重新登录', 'error'); }, 0);
+    }
+    throw err;
+  }
+  return data;
+}
+
+/* ============================================================ 登录 / 注册 */
+function setSession(token, user) {
+  state.token = token;
+  state.user = user;
+  localStorage.setItem('gs_token', token);
+  showApp();
+}
+
+function logoutLocal() {
+  state.token = '';
+  state.user = null;
+  state.askHistory = [];
+  localStorage.removeItem('gs_token');
+  $('#app-view').classList.add('hidden');
+  $('#auth-view').classList.remove('hidden');
+  $('#login-form').classList.remove('hidden');
+  $('#register-form').classList.add('hidden');
+  $('#forgot-form').classList.add('hidden');
+  $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
+}
+
+function showApp() {
+  $('#auth-view').classList.add('hidden');
+  $('#app-view').classList.remove('hidden');
+  buildSidebar();
+  updateChip();
+  showView('dashboard');
+}
+
+function updateChip() {
+  const u = state.user;
+  $('#user-chip').textContent = u ? (u.username + (u.is_admin ? ' · 管理员' : '')) : '';
+}
+
+function bindAuth() {
+  $$('.auth-tabs .tab').forEach((tab) => {
+    tab.onclick = () => {
+      const name = tab.dataset.tab;
+      $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
+      $('#login-form').classList.toggle('hidden', name !== 'login');
+      $('#register-form').classList.toggle('hidden', name !== 'register');
+      $('#forgot-form').classList.add('hidden');
+    };
+  });
+
+  $('#login-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const username = $('#login-username').value.trim();
+    const password = $('#login-password').value;
+    if (!username || !password) return;
+    const send = async (force) => api('/api/auth/login', {
+      method: 'POST',
+      body: { username, password, device_id: getDeviceId(), device_name: getDeviceName(), force: !!force },
+    });
+    try {
+      let r;
+      try {
+        r = await send(false);
+      } catch (e) {
+        if (e.code === 'device_conflict' && e.detail) {
+          const ok = await confirmModal(e.detail.message, '账号已在其他设备登录', '强制登录');
+          if (!ok) return;
+          r = await send(true);
+        } else {
+          throw e;
+        }
+      }
+      setSession(r.token, r.user);
+      toast('登录成功', 'success');
+    } catch (e) {
+      toast(e.message || '登录失败', 'error');
+    }
+  };
+
+  $('#register-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const payload = {
+      username: $('#reg-username').value.trim(),
+      password: $('#reg-password').value,
+      email: $('#reg-email').value.trim() || null,
+      recovery_question: $('#reg-question').value.trim() || null,
+      recovery_answer: $('#reg-answer').value.trim() || null,
+      referral_code: $('#reg-ref').value.trim() || null,
+      device_id: getDeviceId(),
+      device_name: getDeviceName(),
+    };
+    try {
+      const r = await api('/api/auth/register', { method: 'POST', body: payload });
+      setSession(r.token, r.user);
+      toast('注册成功，已自动登录', 'success');
+    } catch (e) {
+      toast(e.message || '注册失败', 'error');
+    }
+  };
+
+  $('#link-forgot').onclick = (ev) => {
+    ev.preventDefault();
+    $('#login-form').classList.add('hidden');
+    $('#register-form').classList.add('hidden');
+    $('#forgot-form').classList.remove('hidden');
+    $('#forgot-step2').classList.add('hidden');
+  };
+  $('#link-back-login').onclick = (ev) => {
+    ev.preventDefault();
+    $('#forgot-form').classList.add('hidden');
+    $('#login-form').classList.remove('hidden');
+    $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
+  };
+  $('#forgot-load').onclick = async () => {
+    const username = $('#forgot-username').value.trim();
+    if (!username) return;
+    try {
+      const r = await api('/api/auth/recovery?username=' + encodeURIComponent(username));
+      $('#forgot-question').textContent = '密保问题：' + r.question;
+      $('#forgot-step2').classList.remove('hidden');
+    } catch (e) {
+      toast(e.message || '查询失败', 'error');
+    }
+  };
+  $('#forgot-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/api/auth/reset_password', {
+        method: 'POST',
+        body: {
+          username: $('#forgot-username').value.trim(),
+          answer: $('#forgot-answer').value.trim(),
+          new_password: $('#forgot-newpass').value,
+        },
+      });
+      toast('密码已重置，请用新密码登录', 'success');
+      $('#forgot-form').classList.add('hidden');
+      $('#login-form').classList.remove('hidden');
+      $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
+    } catch (e) {
+      toast(e.message || '重置失败', 'error');
+    }
+  };
+
+  $('#btn-logout').onclick = async () => {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    logoutLocal();
+  };
+  $('#menu-toggle').onclick = () => $('#sidebar').classList.toggle('open');
+}
+
+/* ============================================================ 导航与视图调度 */
+const NAV = [
+  { id: 'dashboard', label: '应考首页', icon: '🏠' },
+  { id: 'points', label: '考点体系', icon: '📚' },
+  { id: 'plan', label: '考情复习计划', icon: '🗓️' },
+  { id: 'materials', label: '资料上传分析', icon: '📄' },
+  { id: 'lectures', label: '速成课', icon: '🎬' },
+  { id: 'solve', label: '搜题', icon: '🔍' },
+  { id: 'ask', label: '内置 AI 问答', icon: '🤖' },
+  { id: 'key', label: '我的 API Key', icon: '🔑' },
+  { id: 'account', label: '账号与设备', icon: '👤' },
+  { id: 'billing', label: '收费与邀请', icon: '💳' },
+  { id: 'admin', label: '管理后台', icon: '🛠️', admin: true },
+];
+
+function buildSidebar() {
+  const sb = $('#sidebar');
+  if (!sb) return;
+  const items = NAV.filter((n) => !n.admin || (state.user && state.user.is_admin));
+  sb.innerHTML = items.map((n) =>
+    '<button class="nav-item ' + (n.id === state.view ? 'active' : '') + '" data-view="' + n.id + '">' +
+    '<span class="nav-icon">' + n.icon + '</span>' + esc(n.label) + '</button>').join('') +
+    '<div class="nav-sep"></div><div class="muted small" style="padding:4px 12px">学习模式 · 后续开放</div>';
+  $$('.nav-item', sb).forEach((b) => {
+    b.onclick = () => { sb.classList.remove('open'); showView(b.dataset.view); };
+  });
+}
+
+async function showView(view) {
+  state.view = view;
+  buildSidebar();
+  const main = $('#main');
+  main.innerHTML = '<div class="empty"><span class="spinner"></span>加载中…</div>';
+  try {
+    await VIEWS[view]();
+  } catch (e) {
+    if (e && (e.code === 'session_expired' || e.code === 'unauthorized')) return;
+    main.innerHTML = '<div class="card"><div class="notice red">加载失败：' + esc(e.message || e) + '</div></div>';
+  }
+}
+
+async function ensureTaxonomy() {
+  if (!state.taxonomy) state.taxonomy = await api('/api/taxonomy');
+  return state.taxonomy;
+}
+
+function bindGotoPoint(root) {
+  $$('[data-goto-point]', root).forEach((b) => {
+    b.onclick = () => {
+      const id = b.dataset.gotoPoint;
+      if (!id) return;
+      state.pendingPoint = id;
+      showView('points');
+    };
+  });
+}
+
+/* ============================================================ 首页 */
+async function viewDashboard() {
+  const t = await ensureTaxonomy();
+  const s = t.stats;
+  const u = state.user;
+  const planLine = u.plan_expires_at
+    ? '<span class="tag green">套餐有效期至 ' + esc(String(u.plan_expires_at).slice(0, 10)) + '</span>'
+    : '<span class="tag amber">未开通套餐 · 内测版可免费开通</span>';
+  $('#main').innerHTML =
+    '<div class="card hero">' +
+      '<h2>你好，' + esc(u.username) + ' 👋</h2>' +
+      '<p>当前是「应考模式」：考点体系、资料突击、速成课、搜题一步到位。先选一个入口开始。</p>' +
+      '<div class="chips">' +
+        '<button class="btn small" data-go="points">浏览考点体系</button>' +
+        '<button class="btn small" data-go="materials">上传资料突击</button>' +
+        '<button class="btn small" data-go="lectures">看速成课</button>' +
+        '<button class="btn small" data-go="solve">搜题</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="grid cols-2">' +
+      '<div class="mode-card"><div class="mode-title">📈 应考模式 <span class="tag primary">当前开发</span></div>' +
+        '<p class="muted small">按考点分类复习；上传模拟题/复习PPT/真题让 AI 找突击点；配合速成课和搜题。</p>' +
+        '<button class="btn small primary" data-go="points">进入应考模式</button></div>' +
+      '<div class="mode-card disabled"><div class="mode-title">📖 学习模式 <span class="tag gray">暂未开放</span></div>' +
+        '<p class="muted small">按章节系统学习，具体内容后续版本开放。</p>' +
+        '<button class="btn small" disabled>敬请期待</button></div>' +
+    '</div>' +
+    '<div class="grid cols-4">' +
+      '<div class="stat-card"><div class="num">' + s.chapters + '</div><div class="label">章（教材目录）</div></div>' +
+      '<div class="stat-card"><div class="num">' + s.sections + '</div><div class="label">节 · 考点</div></div>' +
+      '<div class="stat-card"><div class="num">' + s.lectures + '</div><div class="label">速成课讲数</div></div>' +
+      '<div class="stat-card"><div class="num">' + s.lecture_topics + '</div><div class="label">速成课要点</div></div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h3>我的状态</h3>' +
+      '<div class="kv"><span>账号</span><span>' + esc(u.username) + (u.is_admin ? '（管理员）' : '') + '</span></div>' +
+      '<div class="kv"><span>套餐</span><span>' + planLine + '</span></div>' +
+      '<div class="kv"><span>下次下单减免</span><span>' + (u.discount_percent || 0) + '%</span></div>' +
+      '<div class="chips" style="margin-top:10px">' +
+        '<button class="btn small" data-go="key">配置 / 查看 API Key</button>' +
+        '<button class="btn small" data-go="billing">查看套餐与邀请</button>' +
+      '</div>' +
+    '</div>';
+  $$('#main [data-go]').forEach((b) => { b.onclick = () => showView(b.dataset.go); });
+}
+
+/* ============================================================ 考点体系 */
+async function viewPoints() {
+  const t = await ensureTaxonomy();
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>考点体系</h2>' +
+      '<div class="sub">按教材目录多层分类 · 每个考点配「知识点整理」与「常考题型」</div></div></div>' +
+    '<div class="points-layout">' +
+      '<div id="chapter-list">' +
+        t.chapters.map((ch, i) =>
+          '<details class="chapter" ' + (i === 0 ? 'open' : '') + '>' +
+            '<summary><span>' + esc(ch.title) + '</span><span class="tag">' + ch.sections.length + ' 节</span></summary>' +
+            '<div class="sec-list">' +
+              ch.sections.map((sec) =>
+                '<button class="sec-btn" data-point="' + esc(sec.id) + '">' + esc(sec.title) + '</button>').join('') +
+            '</div>' +
+          '</details>').join('') +
+      '</div>' +
+      '<div class="detail-panel" id="point-detail"><div class="empty">← 从左侧选择一个考点</div></div>' +
+    '</div>';
+  $$('#chapter-list .sec-btn').forEach((b) => { b.onclick = () => loadPoint(b.dataset.point); });
+  if (state.pendingPoint) {
+    const id = state.pendingPoint;
+    state.pendingPoint = null;
+    loadPoint(id);
+  }
+}
+
+async function loadPoint(id) {
+  $$('#chapter-list .sec-btn').forEach((b) => b.classList.toggle('active', b.dataset.point === id));
+  const d = await api('/api/points/' + encodeURIComponent(id));
+  state.currentPoint = d;
+  const dp = $('#point-detail');
+  const topics = d.lecture_topics || [];
+  const ex = d.exercise;
+  dp.innerHTML =
+    '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+      '<div><h3>' + esc(d.title) + '</h3><div class="muted small">' + esc(d.chapter_title) + '</div></div>' +
+      '<div class="chips">' +
+        '<button class="btn small primary" id="btn-ai-point">AI 讲解</button>' +
+        '<button class="btn small" id="btn-add-plan">' + (state.selectedSections.includes(d.id) ? '移出复习计划' : '加入复习计划') + '</button>' +
+      '</div>' +
+    '</div>' +
+    '<div id="point-ai-result"></div>' +
+    (topics.length ? '<div class="chips" style="margin:10px 0">' + topics.slice(0, 16).map((tp) =>
+      '<span class="tag" title="' + esc(tp.lecture_title) + '">' + esc(tp.time) + ' ' + esc(readableMath(tp.title)) + '</span>').join('') + '</div>' : '') +
+    '<h4 style="margin-top:14px">知识点整理</h4>' +
+    (d.knowledge_truncated ? '<div class="notice">内容较长，仅显示前一部分；完整原文见仓库 AI炼化 里的教材 Markdown。</div>' : '') +
+    '<div class="knowledge md">' + mdToHtml(d.knowledge) + '</div>' +
+    '<h4 style="margin-top:18px">常考题型' + (ex ? ' · ' + esc(ex.title) : '') + '</h4>' +
+    (ex
+      ? '<div class="muted small">共 ' + ex.total + ' 题' + (ex.truncated ? '（展示前 12 题）' : '') + '</div>' +
+        ex.problems.map((p) =>
+          '<details class="problem"><summary>第 ' + esc(p.label) + ' 题</summary><div class="md">' + mdToHtml(p.md) + '</div></details>').join('')
+      : '<div class="empty">这一节没有对应的习题解析</div>');
+  renderMath(dp);
+
+  $('#btn-ai-point').onclick = async () => {
+    const box = $('#point-ai-result');
+    box.innerHTML = '<div class="result-box"><span class="spinner"></span>AI 正在讲解…</div>';
+    try {
+      const r = await api('/api/ai/ask', {
+        method: 'POST',
+        body: { question: '请讲解考点「' + d.chapter_title + ' · ' + d.title + '」：核心知识点、常考题型、做题思路和易错点。' },
+      });
+      box.innerHTML = '<div class="result-box"><div class="md">' + mdToHtml(r.answer) + '</div>' + sourcesHtml(r.sources) + '</div>';
+      renderMath(box);
+      bindGotoPoint(box);
+    } catch (e) {
+      box.innerHTML = '<div class="result-box error">' + esc(e.message) + '</div>';
+    }
+  };
+  $('#btn-add-plan').onclick = () => {
+    toggleSection(d.id);
+    loadPoint(id);
+    toast(state.selectedSections.includes(d.id) ? '已加入复习计划' : '已移出复习计划');
+  };
+}
+
+function toggleSection(id) {
+  const i = state.selectedSections.indexOf(id);
+  if (i >= 0) state.selectedSections.splice(i, 1);
+  else state.selectedSections.push(id);
+}
+
+/* ============================================================ 考情复习计划 */
+async function viewPlan() {
+  const t = await ensureTaxonomy();
+  const selected = new Set(state.selectedSections);
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>考情复习计划</h2>' +
+      '<div class="sub">按你们学校的考情定向复习：选考点 + 填考情 → AI 给顺序与节奏</div></div></div>' +
+    '<div class="grid cols-2">' +
+      '<div class="card">' +
+        '<h3>生成新计划</h3>' +
+        '<label>考试日期（可选）<input type="date" id="plan-date"></label>' +
+        '<label>考情 / 学校重点（可选）<textarea id="plan-focus" placeholder="例如：我们学校期末只考第一章到第三章，极限计算和导数应用是大题；导数证明较弱…"></textarea></label>' +
+        '<label>选择考点（可不选：留空则按考情检索，没有考情则用全部考点）</label>' +
+        '<div style="max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:8px">' +
+          t.chapters.map((ch) =>
+            '<details class="chapter"><summary><span>' + esc(ch.title) + '</span><span class="tag">' +
+              ch.sections.filter((s) => selected.has(s.id)).length + '/' + ch.sections.length + '</span></summary>' +
+              '<div class="sec-list">' +
+                ch.sections.map((s) =>
+                  '<label class="small" style="display:flex;gap:8px;align-items:center;margin:0 0 4px"><input type="checkbox" data-sid="' +
+                  esc(s.id) + '" ' + (selected.has(s.id) ? 'checked' : '') + ' style="width:auto">' + esc(s.title) + '</label>').join('') +
+              '</div></details>').join('') +
+        '</div>' +
+        '<button class="btn primary" id="btn-generate-plan" style="margin-top:10px">生成复习计划</button>' +
+        '<div id="plan-result"></div>' +
+      '</div>' +
+      '<div class="card"><h3>我的计划</h3><div id="plan-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>' +
+    '</div>';
+
+  $('#btn-generate-plan').onclick = async () => {
+    const ids = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
+    state.selectedSections = ids;
+    const btn = $('#btn-generate-plan');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>生成中…';
+    const box = $('#plan-result');
+    box.innerHTML = '';
+    try {
+      const r = await api('/api/plans', {
+        method: 'POST',
+        body: { exam_date: $('#plan-date').value || null, focus: $('#plan-focus').value || '', section_ids: ids },
+      });
+      box.innerHTML = '<div class="result-box">' +
+        (r.ai_used ? '' : '<div class="notice">' + esc(r.error || '未调用 AI') + '</div>') +
+        '<div class="md">' + mdToHtml(r.content) + '</div></div>';
+      renderMath(box);
+      loadPlanList();
+    } catch (e) {
+      box.innerHTML = '<div class="result-box error">' + esc(e.message) + '</div>';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '生成复习计划';
+    }
+  };
+  loadPlanList();
+}
+
+async function loadPlanList() {
+  const el = $('#plan-list');
+  if (!el) return;
+  try {
+    const r = await api('/api/plans');
+    el.innerHTML = r.items.length
+      ? r.items.map((p) =>
+        '<div class="lecture-card" data-plan="' + p.id + '">' +
+          '<div><div class="lec-title">' + esc(p.title) + '</div>' +
+          '<div class="muted small">' + (p.exam_date ? '考试 ' + esc(p.exam_date) : '未填日期') +
+          ' · ' + (p.ai_used ? 'AI 生成' : '离线模板') + ' · ' + esc(String(p.created_at || '').slice(0, 10)) + '</div></div>' +
+          '<div class="chips"><button class="btn small" data-plan-view="' + p.id + '">查看</button>' +
+          '<button class="btn small danger" data-plan-del="' + p.id + '">删除</button></div>' +
+        '</div>').join('')
+      : '<div class="empty">还没有复习计划</div>';
+    $$('#plan-list [data-plan-view]', el).forEach((b) => {
+      b.onclick = async () => {
+        try {
+          const p = await api('/api/plans/' + b.dataset.planView);
+          const box = $('#plan-result');
+          box.innerHTML = '<div class="result-box"><div class="md">' + mdToHtml(p.content) + '</div></div>';
+          renderMath(box);
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+    $$('#plan-list [data-plan-del]', el).forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await api('/api/plans/' + b.dataset.planDel, { method: 'DELETE' });
+          loadPlanList();
+          toast('已删除', 'success');
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+  } catch (e) {
+    el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
+
+/* ============================================================ 资料上传分析 */
+async function viewMaterials() {
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>资料上传分析</h2>' +
+      '<div class="sub">上传模拟题 / 期末复习 PPT / 历年真题 → AI 找考点、排突击清单</div></div></div>' +
+    '<div class="card">' +
+      '<h3>上传资料</h3>' +
+      '<p class="muted small">支持 .md .txt .pdf .docx .pptx（旧版 .doc/.ppt 请先另存为新格式）；单个文件不超过 20 MB。</p>' +
+      '<form id="mat-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">' +
+        '<input type="file" id="mat-file" accept=".md,.markdown,.txt,.pdf,.docx,.pptx" style="max-width:360px">' +
+        '<button type="submit" class="btn primary" id="mat-upload">开始分析</button>' +
+      '</form>' +
+      '<div id="mat-result"></div>' +
+    '</div>' +
+    '<div class="card"><h3>历史分析</h3><div id="mat-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>';
+
+  $('#mat-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = $('#mat-file').files[0];
+    if (!f) { toast('请选择文件', 'error'); return; }
+    const fd = new FormData();
+    fd.append('file', f);
+    const btn = $('#mat-upload');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>分析中…';
+    const box = $('#mat-result');
+    box.innerHTML = '';
+    try {
+      const r = await api('/api/materials', { method: 'POST', body: fd });
+      box.innerHTML = materialHtml(r);
+      renderMath(box);
+      bindMaterialActions(box);
+      loadMaterialList();
+      toast('分析完成', 'success');
+    } catch (e) {
+      box.innerHTML = '<div class="result-box error">' + esc(e.message) + '</div>';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '开始分析';
+    }
+  };
+  loadMaterialList();
+}
+
+function materialHtml(item) {
+  const res = item.result || {};
+  const a = res.analysis || {};
+  const eps = (a.exam_points || []).map((ep) =>
+    '<li><strong>' + esc(ep.title) + '</strong>' +
+    (ep.chapter_title ? ' <span class="muted small">' + esc(ep.chapter_title) + '</span>' : '') +
+    ' <span class="tag amber">重要度 ' + esc(ep.importance) + '/5</span>' +
+    (ep.why ? '<div class="muted small">' + esc(ep.why) + '</div>' : '') +
+    (ep.section_id ? '<button class="btn small" data-goto-point="' + esc(ep.section_id) + '">查看考点</button>' : '') +
+    '</li>').join('');
+  const cram = (a.cram_plan || []).map((c) =>
+    '<div class="card" style="padding:12px 14px;margin-bottom:8px">' +
+      '<strong>' + esc(c.priority) + '. ' + esc(c.title) + '</strong> <span class="tag">约 ' + esc(c.minutes) + ' 分钟</span>' +
+      (c.section_ids && c.section_ids.length ? ' <button class="btn small" data-goto-point="' + esc(c.section_ids[0]) + '">去复习</button>' : '') +
+      '<ul class="small" style="margin:6px 0 0;padding-left:20px">' +
+        (c.actions || []).map((x) => '<li>' + esc(x) + '</li>').join('') +
+      '</ul>' +
+    '</div>').join('');
+  return '<div class="result-box">' +
+    '<div class="muted small">' + esc(item.filename || '') + ' · 提取 ' + esc(item.text_len || '?') + ' 字</div>' +
+    (res.ai_used ? '' : '<div class="notice">' + esc(res.error || '未调用 AI') + '</div>') +
+    '<p><strong>总结：</strong>' + esc(a.summary || '') + '</p>' +
+    '<h4>识别到的考点</h4>' +
+    (eps ? '<ul>' + eps + '</ul>' : '<div class="empty">未识别出考点</div>') +
+    '<h4>突击清单</h4>' +
+    (cram || '<div class="empty">无</div>') +
+    ((a.tips || []).length ? '<h4>提醒</h4><ul class="small">' + a.tips.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+    sourcesHtml(res.sources) +
+    '</div>';
+}
+
+function bindMaterialActions(root) {
+  bindGotoPoint(root);
+}
+
+async function loadMaterialList() {
+  const el = $('#mat-list');
+  if (!el) return;
+  try {
+    const r = await api('/api/materials');
+    el.innerHTML = r.items.length
+      ? r.items.map((it) =>
+        '<div class="lecture-card" data-mat="' + it.id + '">' +
+          '<div><div class="lec-title">' + esc(it.filename) + '</div>' +
+          '<div class="muted small">' + esc(String(it.created_at || '').slice(0, 16).replace('T', ' ')) +
+          ' · ' + esc(it.text_len) + ' 字</div></div>' +
+          '<div class="chips"><button class="btn small danger" data-mat-del="' + it.id + '">删除</button></div>' +
+        '</div>').join('')
+      : '<div class="empty">还没有分析记录</div>';
+    $$('#mat-list [data-mat]', el).forEach((card) => {
+      card.onclick = async () => {
+        try {
+          const it = await api('/api/materials/' + card.dataset.mat);
+          const box = $('#mat-result');
+          box.innerHTML = materialHtml(it);
+          renderMath(box);
+          bindMaterialActions(box);
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+    $$('#mat-list [data-mat-del]', el).forEach((b) => {
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        try {
+          await api('/api/materials/' + b.dataset.matDel, { method: 'DELETE' });
+          loadMaterialList();
+          toast('已删除', 'success');
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+  } catch (e) {
+    el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
+
+/* ============================================================ 速成课 */
+async function viewLectures() {
+  if (state.currentLecture && state.lectureDetail) { renderLectureDetail(); return; }
+  const r = await api('/api/lectures');
+  const lecs = r.lectures;
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>速成课</h2>' +
+      '<div class="sub">12 讲书面化全稿 · 按讲 / 时间段查看，可让 AI 讲解或生成视频分镜脚本</div></div></div>' +
+    '<div id="lec-list">' +
+      lecs.map((l) =>
+        '<div class="lecture-card" data-lec="' + esc(l.id) + '">' +
+          '<div><div class="lec-title">' + esc(l.id) + ' · ' + esc(l.title) + '</div>' +
+          '<div class="muted small">' + (l.chapter_ids.length ? '对应 ' + esc(l.chapter_ids.join('、')) : '非考点讲') +
+          ' · ' + l.section_count + ' 个时间段</div></div>' +
+          '<span class="tag primary">查看 →</span>' +
+        '</div>').join('') +
+    '</div>';
+  $$('#lec-list .lecture-card').forEach((c) => {
+    c.onclick = async () => {
+      try {
+        state.currentLecture = c.dataset.lec;
+        state.lectureDetail = await api('/api/lectures/' + c.dataset.lec);
+        renderLectureDetail();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+  });
+}
+
+function renderLectureDetail() {
+  const d = state.lectureDetail;
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>' + esc(d.id) + ' · ' + esc(d.title) + '</h2>' +
+      '<div class="sub">' + (d.chapter_ids.length ? '对应 ' + esc(d.chapter_ids.join('、')) : '非考点讲') + '</div></div>' +
+      '<button class="btn" id="btn-lec-back">← 返回列表</button></div>' +
+    '<div class="card" style="padding:12px 16px">' +
+      '<div class="chips">' +
+        '<button class="btn small primary" id="btn-lec-explain">AI 讲解本讲</button>' +
+        '<button class="btn small" id="btn-lec-video">生成视频分镜脚本</button>' +
+      '</div>' +
+      '<div id="lec-ai-result"></div>' +
+    '</div>' +
+    '<div class="grid cols-2">' +
+      '<div class="card"><h3>本讲时间段</h3><ul class="lecture-toc">' +
+        d.sections.map((s) => '<li><span class="time">' + esc(s.time) + '</span><span>' + esc(readableMath(s.title)) + '</span></li>').join('') +
+      '</ul></div>' +
+      '<div class="card"><h3>本讲内容</h3>' +
+        '<div class="md" style="max-height:60vh;overflow-y:auto" id="lec-content">' + mdToHtml(d.content) + '</div></div>' +
+    '</div>';
+  renderMath($('#lec-content'));
+  $('#btn-lec-back').onclick = () => {
+    state.currentLecture = null;
+    state.lectureDetail = null;
+    showView('lectures');
+  };
+  const run = async (mode) => {
+    const box = $('#lec-ai-result');
+    box.innerHTML = '<div class="result-box"><span class="spinner"></span>AI 处理中…</div>';
+    try {
+      const r = await api('/api/lectures/' + d.id + '/script', { method: 'POST', body: { mode, focus: '' } });
+      box.innerHTML = '<div class="result-box">' +
+        (r.ai_used ? '' : '<div class="notice">' + esc(r.error || '未调用 AI') + '</div>') +
+        '<div class="md">' + mdToHtml(r.content) + '</div></div>';
+      renderMath(box);
+    } catch (e) {
+      box.innerHTML = '<div class="result-box error">' + esc(e.message) + '</div>';
+    }
+  };
+  $('#btn-lec-explain').onclick = () => run('explain');
+  $('#btn-lec-video').onclick = () => run('video');
+}
+
+/* ============================================================ 搜题 */
+async function viewSolve() {
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>搜题</h2>' +
+      '<div class="sub">文字或拍照 → 判断考点 → 生成做题思路</div></div></div>' +
+    '<div class="card">' +
+      '<div class="chips" id="solve-tabs" style="margin-bottom:12px">' +
+        '<button class="chip active" data-stab="text">文字搜题</button>' +
+        '<button class="chip" data-stab="image">拍照搜题</button>' +
+      '</div>' +
+      '<div id="solve-text-panel">' +
+        '<textarea id="solve-text" placeholder="把题目粘进来，例：求 $\\lim_{x\\to 0}\\frac{\\sin x}{x}$"></textarea>' +
+        '<button class="btn primary" id="btn-solve-text" style="margin-top:10px">开始分析</button>' +
+      '</div>' +
+      '<div id="solve-image-panel" class="hidden">' +
+        '<p class="muted small">拍照/截图上传，需先在「我的 API Key」填写支持识图的视觉模型（如 qwen-vl-plus、gpt-4o-mini）。</p>' +
+        '<input type="file" id="solve-image" accept="image/*">' +
+        '<button class="btn primary" id="btn-solve-image" style="margin-top:10px">识别并分析</button>' +
+      '</div>' +
+      '<div id="solve-result"></div>' +
+    '</div>';
+  $$('#solve-tabs .chip').forEach((c) => {
+    c.onclick = () => {
+      $$('#solve-tabs .chip').forEach((x) => x.classList.toggle('active', x === c));
+      $('#solve-text-panel').classList.toggle('hidden', c.dataset.stab !== 'text');
+      $('#solve-image-panel').classList.toggle('hidden', c.dataset.stab !== 'image');
+    };
+  });
+  $('#btn-solve-text').onclick = async () => {
+    const text = $('#solve-text').value.trim();
+    if (text.length < 2) { toast('题目内容太短', 'error'); return; }
+    const btn = $('#btn-solve-text');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>分析中…';
+    try {
+      const r = await api('/api/solve/text', { method: 'POST', body: { text } });
+      const box = $('#solve-result');
+      box.innerHTML = solveResultHtml(r);
+      renderMath(box);
+      bindGotoPoint(box);
+    } catch (e) {
+      $('#solve-result').innerHTML = '<div class="result-box error">' + esc(e.message) + '</div>';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '开始分析';
+    }
+  };
+  $('#btn-solve-image').onclick = async () => {
+    const f = $('#solve-image').files[0];
+    if (!f) { toast('请选择图片', 'error'); return; }
+    const fd = new FormData();
+    fd.append('file', f);
+    const btn = $('#btn-solve-image');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>识别中…';
+    try {
+      const r = await api('/api/solve/image', { method: 'POST', body: fd });
+      const box = $('#solve-result');
+      box.innerHTML = solveResultHtml(r);
+      renderMath(box);
+      bindGotoPoint(box);
+    } catch (e) {
+      $('#solve-result').innerHTML = '<div class="result-box error">' + esc(e.message) + '</div>';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '识别并分析';
+    }
+  };
+}
+
+function solveResultHtml(r) {
+  const eps = (r.exam_points || []).map((e) =>
+    e.section_id
+      ? '<button class="chip" data-goto-point="' + esc(e.section_id) + '">' + esc(e.title) + '</button>'
+      : '<span class="tag">' + esc(e.title) + '</span>').join('');
+  return '<div class="result-box">' +
+    (r.error ? '<div class="notice red">' + esc(r.error) + '</div>' : '') +
+    (r.recognized_text ? '<p class="muted small">题目：</p><div class="md">' + mdToHtml(r.recognized_text) + '</div>' : '') +
+    '<h4>考点</h4><div class="chips">' + (eps || '<span class="muted">未识别</span>') + '</div>' +
+    '<h4>做题思路</h4>' +
+    ((r.approach || []).length
+      ? '<ol>' + r.approach.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>'
+      : '<div class="empty">暂无</div>') +
+    (r.answer ? '<h4>解答</h4><div class="md">' + mdToHtml(r.answer) + '</div>' : '') +
+    ((r.key_points || []).length
+      ? '<h4>易错 / 关键点</h4><ul>' + r.key_points.map((k) => '<li>' + esc(k) + '</li>').join('') + '</ul>'
+      : '') +
+    sourcesHtml(r.sources) +
+    '</div>';
+}
+
+/* ============================================================ 内置 AI 问答 */
+async function viewAsk() {
+  const SUGGEST = ['等价无穷小怎么用？', '洛必达法则什么时候不能用？', '罗尔定理的辅助函数怎么构造？', '分部积分法怎么选 u 和 dv？'];
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>内置 AI 问答</h2>' +
+      '<div class="sub">基于教材 + 习题全解 + 速成课检索作答，给出考点定位与做题思路</div></div></div>' +
+    '<div class="card">' +
+      '<div id="chat" class="chat"></div>' +
+      '<div class="chat-input">' +
+        '<textarea id="ask-input" placeholder="问一个高数问题…（Ctrl+Enter 发送）"></textarea>' +
+        '<button class="btn primary" id="btn-ask-send">发送</button>' +
+      '</div>' +
+      '<div class="chips" id="ask-suggest" style="margin-top:10px">' +
+        SUGGEST.map((q) => '<button class="chip" data-q="' + esc(q) + '">' + esc(q) + '</button>').join('') +
+      '</div>' +
+    '</div>';
+  renderAskHistory();
+  $('#btn-ask-send').onclick = sendAsk;
+  $('#ask-input').onkeydown = (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); sendAsk(); } };
+  $$('#ask-suggest .chip').forEach((c) => {
+    c.onclick = () => { $('#ask-input').value = c.dataset.q; sendAsk(); };
+  });
+}
+
+function renderAskHistory() {
+  const chat = $('#chat');
+  if (!chat) return;
+  chat.innerHTML = state.askHistory.length
+    ? state.askHistory.map((m) => m.role === 'user'
+      ? '<div class="bubble user">' + esc(m.content) + '</div>'
+      : '<div class="bubble assistant"><div class="md">' + mdToHtml(m.content) + '</div>' + sourcesHtml(m.sources) + '</div>').join('')
+    : '<div class="empty">问一个高数问题，内置 AI 会结合教材、习题和速成课回答</div>';
+  chat.scrollTop = chat.scrollHeight;
+  renderMath(chat);
+}
+
+async function sendAsk() {
+  const input = $('#ask-input');
+  const q = input.value.trim();
+  if (!q) return;
+  input.value = '';
+  state.askHistory.push({ role: 'user', content: q });
+  state.askHistory.push({ role: 'assistant', content: '（思考中…）' });
+  renderAskHistory();
+  try {
+    const r = await api('/api/ai/ask', { method: 'POST', body: { question: q } });
+    const last = state.askHistory[state.askHistory.length - 1];
+    last.content = r.answer;
+    last.sources = r.sources;
+    renderAskHistory();
+  } catch (e) {
+    const last = state.askHistory[state.askHistory.length - 1];
+    last.content = '出错了：' + e.message;
+    renderAskHistory();
+  }
+}
+
+/* ============================================================ 我的 API Key */
+async function viewKey() {
+  const [acc, prov] = await Promise.all([api('/api/account'), api('/api/account/providers')]);
+  state.account = acc;
+  state.providers = prov.providers;
+  const presets = {};
+  prov.providers.forEach((p) => { presets[p.id] = p; });
+  const info = acc.api_key;
+  const provider = info ? info.provider : 'dsh';
+  const pr = presets[provider] || presets.dsh || {};
+  let localSetup = null;
+  try { localSetup = await api('/api/account/local-setup'); } catch (e) { localSetup = null; }
+
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>我的 API Key</h2>' +
+      '<div class="sub">用自己的 API Key 调用 AI（加密存储，绝不回传给前端；所有 AI 功能走你的 Key）</div></div></div>' +
+    (info
+      ? '<div class="notice green">已配置：' + esc(info.provider) + ' · ' + esc(info.model) + ' · 密钥 ' + esc(info.key_masked) + (info.vision_model ? ' · 视觉模型 ' + esc(info.vision_model) : ' · 未配视觉模型') + '</div>'
+      : '<div class="notice">还没有配置 API Key。配置后才能使用 AI 讲解、资料分析、搜题等功能；未配置时部分功能会用离线检索兜底。</div>') +
+    (localSetup && localSetup.found && !info
+      ? '<div class="notice green">检测到本机「一键配置助手」保存的 API Key（' + esc(localSetup.provider) + ' · ' + esc(localSetup.model) + '）。' +
+        ' <button class="btn small primary" id="btn-import-local">一键导入</button></div>'
+      : '') +
+    '<div class="card">' +
+      '<h3>配置</h3>' +
+      '<label>服务商<select id="key-provider">' +
+        prov.providers.map((p) => '<option value="' + esc(p.id) + '" ' + (p.id === provider ? 'selected' : '') + '>' + esc(p.label) + '</option>').join('') +
+      '</select></label>' +
+      '<div class="grid cols-2">' +
+        '<label>API 地址（OpenAI 兼容）<input id="key-base" value="' + esc(info ? info.base_url : (pr.base_url || '')) + '" placeholder="https://api.deepseek.com/v1"></label>' +
+        '<label>文本模型<input id="key-model" value="' + esc(info ? info.model : (pr.model || '')) + '" placeholder="deepseek-chat"></label>' +
+      '</div>' +
+      '<div class="grid cols-2">' +
+        '<label>视觉模型（拍照搜题用，可选）<input id="key-vision" value="' + esc(info ? info.vision_model : (pr.vision_model || '')) + '" placeholder="支持识图的模型名"></label>' +
+        '<label>API Key<input id="key-api" type="password" autocomplete="off" placeholder="' + (info ? '留空则保持原 Key 不变' : '粘贴你的 API Key') + '"></label>' +
+      '</div>' +
+      '<div class="chips">' +
+        '<button class="btn" id="btn-key-validate">验证可用性</button>' +
+        '<button class="btn primary" id="btn-key-save">保存</button>' +
+        '<button class="btn danger" id="btn-key-delete" ' + (info ? '' : 'disabled') + '>删除 Key</button>' +
+      '</div>' +
+      '<div id="key-msg"></div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h3>新手一键助手（默认 DSH）</h3>' +
+      '<p class="muted small">完全不懂 AI、没有 API Key？按 3 步走：① 点「去注册」注册服务商账号 → ② 点「去充值」充值或领取额度 → ③ 复制 API Key 粘贴到上面并保存。</p>' +
+      '<div class="chips">' +
+        '<a class="btn small primary" id="link-signup" target="_blank" rel="noopener">去注册</a>' +
+        '<a class="btn small" id="link-recharge" target="_blank" rel="noopener">去充值</a>' +
+      '</div>' +
+      '<p class="muted small" style="margin-top:8px">也可以先运行仓库里的「一键配置API.cmd」（前置工具）：它会打开注册/充值页、校验并保存 Key 到本机，登录后再点上面的「一键导入」。</p>' +
+      '<div id="provider-note" class="muted small"></div>' +
+    '</div>';
+
+  const fillLinks = (p) => {
+    const su = p.signup_url || '', rc = p.recharge_url || '';
+    const $s = $('#link-signup'), $r = $('#link-recharge');
+    $s.href = su || '#'; $r.href = rc || '#';
+    $s.classList.toggle('hidden', !su); $r.classList.toggle('hidden', !rc);
+    $('#provider-note').textContent = p.note || '';
+  };
+  fillLinks(pr);
+  $('#key-provider').onchange = () => {
+    const p = presets[$('#key-provider').value] || presets.custom || {};
+    $('#key-base').value = p.base_url || '';
+    $('#key-model').value = p.model || '';
+    $('#key-vision').value = p.vision_model || '';
+    fillLinks(p);
+  };
+  const collect = () => ({
+    provider: $('#key-provider').value,
+    base_url: $('#key-base').value.trim(),
+    model: $('#key-model').value.trim(),
+    vision_model: $('#key-vision').value.trim(),
+    api_key: $('#key-api').value.trim(),
+  });
+  const showMsg = (ok, message) => {
+    $('#key-msg').innerHTML = '<div class="notice ' + (ok ? 'green' : 'red') + '" style="margin-top:10px">' + esc(message) + '</div>';
+  };
+  $('#btn-key-validate').onclick = async () => {
+    try { const r = await api('/api/account/key/validate', { method: 'POST', body: collect() }); showMsg(r.ok, r.message); } catch (e) { showMsg(false, e.message); }
+  };
+  $('#btn-key-save').onclick = async () => {
+    try {
+      const r = await api('/api/account/key', { method: 'PUT', body: collect() });
+      showMsg(true, r.message);
+      toast('已保存', 'success');
+      state.account = await api('/api/account');
+      viewKey();
+    } catch (e) { showMsg(false, e.message); }
+  };
+  $('#btn-key-delete').onclick = async () => {
+    if (!(await confirmModal('确定删除已保存的 API Key？删除后 AI 功能将不可用或使用离线兜底。', '删除 API Key', '删除'))) return;
+    try { await api('/api/account/key', { method: 'DELETE' }); toast('已删除', 'success'); viewKey(); } catch (e) { toast(e.message, 'error'); }
+  };
+  const importBtn = $('#btn-import-local');
+  if (importBtn) {
+    importBtn.onclick = async () => {
+      try {
+        const r = await api('/api/account/key/import-local', { method: 'POST' });
+        toast(r.message || '已导入', 'success');
+        viewKey();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+  }
+}
+
+/* ============================================================ 账号与设备 */
+async function viewAccount() {
+  const acc = await api('/api/account');
+  state.account = acc;
+  const u = acc.user;
+  const dev = acc.active_device || {};
+  const planLine = u.plan_expires_at ? '有效期至 ' + String(u.plan_expires_at).slice(0, 10) : '未开通套餐';
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>账号与设备</h2><div class="sub">单设备登录 · 密码与设备安全</div></div></div>' +
+    '<div class="grid cols-2">' +
+      '<div class="card"><h3>账号信息</h3>' +
+        '<div class="kv"><span>用户名</span><span>' + esc(u.username) + '</span></div>' +
+        '<div class="kv"><span>邮箱</span><span>' + esc(u.email || '未填写') + '</span></div>' +
+        '<div class="kv"><span>套餐</span><span>' + esc(planLine) + '</span></div>' +
+        '<div class="kv"><span>下次下单减免</span><span>' + (u.discount_percent || 0) + '%</span></div>' +
+        '<div class="kv"><span>当前设备</span><span>' + esc(dev.device_name || '未知') + '</span></div>' +
+      '</div>' +
+      '<div class="card"><h3>修改密码</h3>' +
+        '<form id="pwd-form">' +
+          '<label>原密码<input type="password" id="pwd-old" required autocomplete="current-password"></label>' +
+          '<label>新密码（至少 6 位）<input type="password" id="pwd-new" required autocomplete="new-password"></label>' +
+          '<button type="submit" class="btn primary">修改密码</button>' +
+        '</form>' +
+        '<p class="muted small" style="margin-top:8px">修改密码后，其他设备上的登录会被注销（当前设备保留）。忘记密码时，在登录页用注册时填的密保问题重置。</p>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h3>单设备登录说明</h3>' +
+      '<p class="muted small">同一账号同时只能在一台设备登录。在另一台设备登录时，系统会提示并强制下线原设备。这样能防止账号被多人共用；请勿把账号密码或 API Key 转发给他人。</p>' +
+      '<button class="btn danger" id="btn-account-logout">退出登录</button>' +
+    '</div>';
+  $('#pwd-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/api/auth/change_password', { method: 'POST', body: { old_password: $('#pwd-old').value, new_password: $('#pwd-new').value } });
+      toast('密码已修改', 'success');
+      $('#pwd-old').value = '';
+      $('#pwd-new').value = '';
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  $('#btn-account-logout').onclick = async () => {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    logoutLocal();
+  };
+}
+
+/* ============================================================ 收费与邀请 */
+async function viewBilling() {
+  const [pl, orders, ref, fb] = await Promise.all([
+    api('/api/billing/plans'), api('/api/billing/orders'), api('/api/billing/referral'), api('/api/feedback'),
+  ]);
+  const u = pl.user;
+  const disc = u.discount_percent || 0;
+  const inviteLink = location.origin + '/?ref=' + encodeURIComponent(u.referral_code || '');
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>收费与邀请</h2>' +
+      '<div class="sub">小白鼠不收费/少收费；帮推销成功、提建议被采纳都会降价</div></div></div>' +
+    '<div class="card">' +
+      '<h3>我的状态</h3>' +
+      '<div class="kv"><span>套餐</span><span>' + (u.is_active ? '<span class="tag green">有效至 ' + esc(String(u.plan_expires_at).slice(0, 10)) + '</span>' : '<span class="tag amber">未开通</span>') + '</span></div>' +
+      '<div class="kv"><span>下次下单减免</span><span>' + disc + '%</span></div>' +
+      '<div class="kv"><span>我的邀请码</span><span class="code-box">' + esc(u.referral_code || '') + '</span></div>' +
+      '<div class="kv"><span>邀请链接</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="code-box" style="font-size:12px">' + esc(inviteLink) + '</span><button class="btn small" id="btn-copy-invite">复制</button></span></div>' +
+      '<p class="muted small">好友用邀请链接注册：他获得 ' + (pl.discount.referee_welcome_percent || 0) + '% 欢迎减免；他首次开通后，你获得 ' + (pl.discount.referral_reward_percent || 0) + '% 降价。提建议被采纳获得 ' + (pl.discount.suggestion_reward_percent || 0) + '%。减免上限 ' + (pl.discount.max_percent || 0) + '%。</p>' +
+      '<div class="chips"><button class="btn small danger" id="btn-logout-billing">退出登录</button></div>' +
+    '</div>' +
+    '<div class="card"><h3>套餐</h3><div class="grid cols-3">' +
+      pl.plans.map((p) => {
+        const price = p.price_cents / 100;
+        const final = Math.round(p.price_cents * (100 - disc) / 100) / 100;
+        return '<div class="plan-card">' +
+          '<div class="lec-title">' + esc(p.name) + '</div>' +
+          '<div class="price">¥' + final + ' <small>' + p.days + ' 天</small></div>' +
+          (disc > 0 && final < price ? '<div class="old">原价 ¥' + price + '（已减 ' + disc + '%）</div>' : '') +
+          '<div class="muted small">' + esc(p.desc || '') + '</div>' +
+          '<button class="btn primary small" data-buy="' + esc(p.id) + '">' + (final <= 0 ? '免费开通' : '下单开通') + '</button>' +
+        '</div>';
+      }).join('') +
+    '</div>' +
+    '<div id="order-result"></div>' +
+    '</div>' +
+    '<div class="grid cols-2">' +
+      '<div class="card"><h3>兑换码</h3>' +
+        '<div style="display:flex;gap:8px"><input id="redeem-code" placeholder="输入兑换码"><button class="btn primary" id="btn-redeem">兑换</button></div>' +
+        '<div id="redeem-result"></div>' +
+        '<h3 style="margin-top:16px">我的订单</h3>' +
+        (orders.orders.length
+          ? '<table class="data"><thead><tr><th>#</th><th>套餐</th><th>金额</th><th>状态</th><th>时间</th></tr></thead><tbody>' +
+            orders.orders.map((o) => '<tr><td>' + o.id + '</td><td>' + esc(o.plan_name) + '</td><td>¥' + (o.final_cents / 100) + '</td><td>' +
+              (o.status === 'paid' ? '<span class="tag green">已开通</span>' : '<span class="tag amber">待支付</span>') +
+              '</td><td>' + esc(String(o.created_at || '').slice(0, 16).replace('T', ' ')) + '</td></tr>').join('') +
+            '</tbody></table>'
+          : '<div class="empty">还没有订单</div>') +
+      '</div>' +
+      '<div class="card"><h3>提建议换降价</h3>' +
+        '<textarea id="fb-content" placeholder="告诉我们哪里不好用、想要什么功能…被采纳有奖励"></textarea>' +
+        '<button class="btn primary" id="btn-fb" style="margin-top:8px">提交建议</button>' +
+        '<div id="fb-list" style="margin-top:12px">' +
+          (fb.items.length
+            ? fb.items.map((f) => '<div class="kv"><span>' + esc(f.content) + '</span><span class="tag ' +
+              (f.status === 'accepted' ? 'green' : f.status === 'rejected' ? 'gray' : 'amber') + '">' +
+              (f.status === 'accepted' ? '已采纳 +' + (f.reward_percent || 0) + '%' : f.status === 'rejected' ? '未采纳' : '待处理') + '</span></div>').join('')
+            : '<div class="empty">暂无建议</div>') +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h3>我邀请的人</h3>' +
+      (ref.invited.length
+        ? '<table class="data"><thead><tr><th>用户名</th><th>状态</th><th>注册时间</th></tr></thead><tbody>' +
+          ref.invited.map((x) => '<tr><td>' + esc(x.username) + '</td><td>' +
+            (x.status === 'rewarded' ? '<span class="tag green">已奖励</span>' : '<span class="tag amber">待首次开通</span>') +
+            '</td><td>' + esc(String(x.created_at || '').slice(0, 10)) + '</td></tr>').join('') +
+          '</tbody></table>'
+        : '<div class="empty">还没有人通过你的邀请码注册</div>') +
+    '</div>';
+
+  $('#btn-copy-invite').onclick = () => copyText(inviteLink);
+  $('#btn-logout-billing').onclick = async () => {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    logoutLocal();
+  };
+  $$('#main [data-buy]').forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await api('/api/billing/order', { method: 'POST', body: { plan_id: b.dataset.buy } });
+        const box = $('#order-result');
+        if (r.order.status === 'paid') {
+          box.innerHTML = '<div class="notice green">' + esc(r.message) + '（订单 #' + r.order.id + '）</div>';
+          toast(r.message, 'success');
+          state.user = await api('/api/auth/me').then((x) => x.user);
+          updateChip();
+          setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
+        } else {
+          box.innerHTML = '<div class="notice">' + esc(r.payment_note || '订单已创建') + ' 订单号：#' + r.order.id + '</div>';
+          toast('订单已创建', 'success');
+          setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
+        }
+      } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; }
+    };
+  });
+  $('#btn-redeem').onclick = async () => {
+    const code = $('#redeem-code').value.trim();
+    if (!code) return;
+    try {
+      const r = await api('/api/billing/redeem', { method: 'POST', body: { code } });
+      $('#redeem-result').innerHTML = '<div class="notice green" style="margin-top:8px">' + esc(r.message) + '</div>';
+      toast(r.message, 'success');
+      state.user = await api('/api/auth/me').then((x) => x.user);
+      updateChip();
+      setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
+    } catch (e) { $('#redeem-result').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>'; }
+  };
+  $('#btn-fb').onclick = async () => {
+    const content = $('#fb-content').value.trim();
+    if (!content) return;
+    try {
+      const r = await api('/api/feedback', { method: 'POST', body: { content } });
+      toast(r.message, 'success');
+      $('#fb-content').value = '';
+      setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 600);
+    } catch (e) { toast(e.message, 'error'); }
+  };
+}
+
+/* ============================================================ 管理后台 */
+async function viewAdmin() {
+  const [ov, orders, fb, codes] = await Promise.all([
+    api('/api/admin/overview'), api('/api/admin/orders?status=pending'),
+    api('/api/admin/feedback?status=pending'), api('/api/admin/codes'),
+  ]);
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>管理后台</h2><div class="sub">确认收款、审核建议、发放兑换码与授权</div></div></div>' +
+    '<div class="grid cols-4">' +
+      '<div class="stat-card"><div class="num">' + ov.users + '</div><div class="label">用户</div></div>' +
+      '<div class="stat-card"><div class="num">' + ov.pending_orders + '</div><div class="label">待确认订单</div></div>' +
+      '<div class="stat-card"><div class="num">' + ov.pending_feedback + '</div><div class="label">待审建议</div></div>' +
+      '<div class="stat-card"><div class="num">' + ov.materials + '</div><div class="label">资料分析</div></div>' +
+    '</div>' +
+    '<div class="card"><h3>待确认订单</h3>' +
+      (orders.orders.length
+        ? '<table class="data"><thead><tr><th>#</th><th>用户</th><th>套餐</th><th>金额</th><th>时间</th><th></th></tr></thead><tbody>' +
+          orders.orders.map((o) => '<tr><td>' + o.id + '</td><td>' + esc(o.username) + '</td><td>' + esc(o.plan_name) +
+            '</td><td>¥' + (o.final_cents / 100) + '</td><td>' + esc(String(o.created_at || '').slice(0, 16).replace('T', ' ')) +
+            '</td><td><button class="btn small btn-success" data-paid="' + o.id + '">确认已支付</button></td></tr>').join('') +
+          '</tbody></table>'
+        : '<div class="empty">没有待确认订单</div>') +
+    '</div>' +
+    '<div class="card"><h3>待审建议</h3>' +
+      (fb.items.length
+        ? fb.items.map((f) => '<div class="kv"><span><strong>' + esc(f.username) + '</strong>：' + esc(f.content) +
+          '</span><span class="chips"><button class="btn small btn-success" data-fb-ok="' + f.id + '">采纳</button>' +
+          '<button class="btn small danger" data-fb-no="' + f.id + '">拒绝</button></span></div>').join('')
+        : '<div class="empty">没有待审建议</div>') +
+    '</div>' +
+    '<div class="grid cols-2">' +
+      '<div class="card"><h3>生成兑换码</h3>' +
+        '<div class="grid cols-2">' +
+          '<label>类型<select id="code-kind"><option value="days">天数（开通时长）</option><option value="discount">减免百分比</option></select></label>' +
+          '<label>数值<input type="number" id="code-value" value="7" min="1"></label>' +
+          '<label>可用次数<input type="number" id="code-uses" value="1" min="1"></label>' +
+          '<label>备注<input id="code-note" placeholder="例如：内测奖励"></label>' +
+        '</div>' +
+        '<button class="btn primary" id="btn-code-create">生成</button>' +
+        '<div id="code-created"></div>' +
+        '<h3 style="margin-top:16px">已有兑换码</h3>' +
+        (codes.codes.length
+          ? '<table class="data"><thead><tr><th>码</th><th>类型</th><th>数值</th><th>已用/上限</th></tr></thead><tbody>' +
+            codes.codes.slice(0, 20).map((c) => '<tr><td class="mono">' + esc(c.code) + '</td><td>' + (c.kind === 'days' ? '天数' : '减免%') +
+              '</td><td>' + c.value + '</td><td>' + c.used_count + '/' + c.max_uses + '</td></tr>').join('') +
+            '</tbody></table>'
+          : '<div class="empty">暂无兑换码</div>') +
+      '</div>' +
+      '<div class="card"><h3>给用户发授权</h3>' +
+        '<p class="muted small">输入用户 ID（可在下方用户列表查看），发天数或减免。</p>' +
+        '<div class="grid cols-2">' +
+          '<label>用户 ID<input type="number" id="grant-uid" min="1"></label>' +
+          '<label>天数<input type="number" id="grant-days" min="0" value="0"></label>' +
+          '<label>减免百分比<input type="number" id="grant-disc" min="0" value="0"></label>' +
+        '</div>' +
+        '<button class="btn primary" id="btn-grant">发放</button>' +
+        '<div id="grant-msg"></div>' +
+        '<h3 style="margin-top:16px">用户列表</h3><div id="admin-users"><div class="empty"><span class="spinner"></span>加载中…</div></div>' +
+      '</div>' +
+    '</div>';
+
+  $$('#main [data-paid]').forEach((b) => {
+    b.onclick = async () => {
+      try { const r = await api('/api/admin/orders/' + b.dataset.paid + '/paid', { method: 'POST' }); toast(r.message, 'success'); viewAdmin(); } catch (e) { toast(e.message, 'error'); }
+    };
+  });
+  const decide = async (id, accept) => {
+    try { const r = await api('/api/admin/feedback/' + id + '/decision', { method: 'POST', body: { accept } }); toast(r.message, 'success'); viewAdmin(); } catch (e) { toast(e.message, 'error'); }
+  };
+  $$('#main [data-fb-ok]').forEach((b) => { b.onclick = () => decide(b.dataset.fbOk, true); });
+  $$('#main [data-fb-no]').forEach((b) => { b.onclick = () => decide(b.dataset.fbNo, false); });
+  $('#btn-code-create').onclick = async () => {
+    try {
+      const r = await api('/api/admin/codes', { method: 'POST', body: { kind: $('#code-kind').value, value: Number($('#code-value').value), max_uses: Number($('#code-uses').value), note: $('#code-note').value, expires_days: 90 } });
+      $('#code-created').innerHTML = '<div class="notice green" style="margin-top:8px">兑换码：<span class="mono">' + esc(r.code.code) + '</span> <button class="btn small" id="btn-copy-code">复制</button></div>';
+      $('#btn-copy-code').onclick = () => copyText(r.code.code);
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  $('#btn-grant').onclick = async () => {
+    try {
+      const r = await api('/api/admin/users/' + $('#grant-uid').value + '/grant', { method: 'POST', body: { days: Number($('#grant-days').value), discount_percent: Number($('#grant-disc').value) } });
+      $('#grant-msg').innerHTML = '<div class="notice green" style="margin-top:8px">' + esc(r.message) + '</div>';
+      toast('已发放', 'success');
+    } catch (e) { $('#grant-msg').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>'; }
+  };
+  api('/api/admin/users').then((r) => {
+    const el = $('#admin-users');
+    if (!el) return;
+    el.innerHTML = '<table class="data"><thead><tr><th>ID</th><th>用户名</th><th>套餐到期</th><th>减免</th><th>管理员</th></tr></thead><tbody>' +
+      r.users.map((u) => '<tr><td>' + u.id + '</td><td>' + esc(u.username) + '</td><td>' + esc(String(u.plan_expires_at || '—').slice(0, 10)) +
+        '</td><td>' + (u.discount_percent || 0) + '%</td><td>' + (u.is_admin ? '是' : '') + '</td></tr>').join('') +
+      '</tbody></table>';
+  }).catch(() => {});
+}
+
+/* ============================================================ 启动 */
+const VIEWS = {
+  dashboard: viewDashboard,
+  points: viewPoints,
+  plan: viewPlan,
+  materials: viewMaterials,
+  lectures: viewLectures,
+  solve: viewSolve,
+  ask: viewAsk,
+  key: viewKey,
+  account: viewAccount,
+  billing: viewBilling,
+  admin: viewAdmin,
+};
+
+async function init() {
+  bindAuth();
+  const params = new URLSearchParams(location.search);
+  const ref = params.get('ref');
+  if (ref) {
+    localStorage.setItem('gs_ref', ref);
+    const el = $('#reg-ref');
+    if (el) el.value = ref;
+  } else {
+    const saved = localStorage.getItem('gs_ref');
+    if (saved && $('#reg-ref')) $('#reg-ref').value = saved;
+  }
+  if (state.token) {
+    try {
+      const r = await api('/api/auth/me');
+      state.user = r.user;
+      showApp();
+      return;
+    } catch (e) {
+      logoutLocal();
+      return;
+    }
+  }
+  logoutLocal();
+}
+
+document.addEventListener('DOMContentLoaded', init);

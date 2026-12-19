@@ -33,6 +33,10 @@ temp/
 .env
 .env.*
 !.env.example
+# 运行数据（数据库、生成的索引、密钥、本机助手配置）不提交
+data/
+*.key
+apikey_setup.json
 
 # 模型/大文件（需要共享请放网盘或 Release）
 *.pt
