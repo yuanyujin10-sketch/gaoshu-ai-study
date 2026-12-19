@@ -504,14 +504,15 @@ def generate_plan(
         date_line = (
             f"距离考试还有 {days_left} 天" if days_left is not None and days_left >= 0 else ""
         )
+        date_block = f"考试日期：{exam_date}（{date_line}）\n" if exam_date else ""
         prompt = (
-            "请为下面这些高数考点生成一份考前复习计划（Markdown 格式）。\n"
-            f"考试日期：{exam_date or '未填写'} {date_line}\n"
+            "请为下面这些高数考点生成一份复习计划（Markdown 格式）。\n"
+            f"{date_block}"
             f"考情/学校重点：{focus or '未填写'}\n"
             f"需要复习的考点：\n{listing}\n{topic_hint}\n\n"
             "要求：\n"
             "1. 先给一个「优先级排序」：最该先看的排前面，说明理由（结合考频/分值/性价比）；\n"
-            "2. 给出按天倒排的计划（如果没填考试日期就按阶段给）；\n"
+            "2. 给出按阶段/天数安排的复习顺序与节奏（不必按日历排期）；\n"
             "3. 每个考点给出：要看的速成课要点/知识点 + 要做的习题 + 易错提醒；\n"
             "4. 用 Markdown，公式用 LaTeX，简洁能执行。"
         )
