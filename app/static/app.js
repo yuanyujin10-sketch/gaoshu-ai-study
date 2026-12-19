@@ -796,12 +796,12 @@ async function viewLectures() {
   const lecs = r.lectures;
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>速成课</h2>' +
-      '<div class="sub">12 讲书面化全稿 · 按讲 / 时间段查看，可让 AI 讲解本讲' +
+      '<div class="sub">12 讲书面化全稿 · 按讲 / 知识点查看，可让 AI 讲解本讲' +
       (state.user && state.user.is_admin ? '；管理员可生成视频分镜脚本（创作者自用）' : '') + '</div></div></div>' +
     '<div id="lec-list">' +
       lecs.map((l) =>
         '<div class="lecture-card" data-lec="' + esc(l.id) + '">' +
-          '<div><div class="lec-title">' + esc(l.id) + ' · ' + esc(l.title) + '</div>' +
+          '<div><div class="lec-title">' + esc(l.title) + '</div>' +
           '<div class="muted small">' + (l.chapter_ids.length ? '对应 ' + esc(l.chapter_ids.map(chapterTitle).join('、')) : '非考点讲') +
           ' · ' + l.section_count + ' 个知识点</div></div>' +
           '<span class="tag primary">查看 →</span>' +
@@ -854,15 +854,13 @@ function renderLectureDetail() {
     return '<button class="htoc-item" data-toc="' + i + '">' +
       '<span class="htoc-no">' + String(i + 1).padStart(2, '0') + '</span>' +
       '<span class="htoc-main"><span class="htoc-title">' + esc(readableMath(s.title)) + '</span>' +
-      '<span class="htoc-meta"><span class="htoc-time">' + esc(s.time) + '</span>' +
-      '<span class="sec-tag ' + tag.cls + '">' + tag.label + '</span></span></span></button>';
+      '<span class="htoc-meta"><span class="sec-tag ' + tag.cls + '">' + tag.label + '</span></span></span></button>';
   }).join('');
   const bodyHtml = secs.length
     ? secs.map((s, i) => {
       const tag = handoutTag(s.title);
       return '<article class="handout-section" id="hsec-' + i + '">' +
         '<div class="hsec-head"><span class="hsec-no">' + String(i + 1).padStart(2, '0') + '</span>' +
-        '<span class="hsec-time">' + esc(s.time) + '</span>' +
         '<span class="sec-tag ' + tag.cls + '">' + tag.label + '</span></div>' +
         '<h3>' + esc(readableMath(s.title)) + '</h3>' +
         '<div class="md">' + mdToHtml(s.content || '') + '</div>' +
@@ -871,7 +869,7 @@ function renderLectureDetail() {
     : '<article class="handout-section"><div class="md">' + mdToHtml(d.content || '') + '</div></article>';
 
   $('#main').innerHTML =
-    '<div class="page-head"><div><h2>' + esc(d.id) + ' · ' + esc(d.title) + '</h2>' +
+    '<div class="page-head"><div><h2>' + esc(d.title) + '</h2>' +
       '<div class="sub">' + esc(chLabel) + ' · ' + secs.length + ' 个知识点 · 约 ' + minutes + ' 分钟读完</div></div>' +
       '<button class="btn" id="btn-lec-back">← 返回列表</button></div>' +
     '<div class="card" style="padding:12px 16px">' +
@@ -885,7 +883,7 @@ function renderLectureDetail() {
     '</div>' +
     '<div class="handout-layout">' +
       '<aside class="handout-toc card"><h3>本讲目录</h3>' +
-        (tocHtml ? '<div class="htoc">' + tocHtml + '</div>' : '<div class="empty">本讲没有时间段目录</div>') +
+        (tocHtml ? '<div class="htoc">' + tocHtml + '</div>' : '<div class="empty">本讲没有知识点目录</div>') +
       '</aside>' +
       '<div class="handout-body" id="handout-body">' + bodyHtml + '</div>' +
     '</div>';

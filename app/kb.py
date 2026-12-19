@@ -25,7 +25,9 @@ EX_TITLE_RE = re.compile(
     r"^###\s+([＊*]?)(习题|总习题)\s*([0-9]+[-–][0-9]+|[一二三四五六七八九十]+)\s*(.*?)\s*$"
 )
 LECTURE_RE = re.compile(r"^##\s+(g\d+)\s*[·•]\s*(.+?)\s*$")
-TOPIC_RE = re.compile(r"^###\s+(\d{1,2}:\d{2}\s*[–\-—~]\s*\d{1,2}:\d{2})[\s　]*(.+?)\s*$")
+TOPIC_RE = re.compile(
+    r"^###\s+(?:(\d{1,2}:\d{2}\s*[–\-—~]\s*\d{1,2}:\d{2})[\s　]*)?(.+?)\s*$"
+)
 PROBLEM_RE = re.compile(r"^\*\*(\d+)\.\*\*\s*(.*)$")
 IMAGE_OR_LINK_RE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 ANCHOR_RE = re.compile(r"<a\s+id=\"[^\"]+\"></a>", re.IGNORECASE)
@@ -214,7 +216,7 @@ def _parse_lectures(lines: list[str]) -> list[dict]:
         if m:
             close_topic(i - 1)
             cur_topic = {
-                "time": m.group(1).strip(),
+                "time": (m.group(1) or "").strip(),
                 "title": m.group(2),
                 "line_start": i,
                 "line_end": len(lines),
@@ -228,9 +230,9 @@ def _parse_lectures(lines: list[str]) -> list[dict]:
 
 
 def _lecture_end(lines: list[str], lec: dict) -> int:
-    """上一讲最后一节结束行 = 下一讲标题行 - 1。"""
+    """上一讲结束行 = 下一个一级/二级标题（下一讲或附录）行 - 1。"""
     for i in range(lec["line_start"], len(lines)):
-        if LECTURE_RE.match(lines[i]):
+        if lines[i].startswith("# ") or lines[i].startswith("## "):
             return i  # i 是从 0 开始的下标，等于上一行号
     return len(lines)
 
@@ -426,7 +428,7 @@ def _build_chunks(
                 {
                     "source": "速成课",
                     "file": LECTURE_FILE,
-                    "heading": f"{lec['title']} / {topic['time']} {topic['title']}",
+                    "heading": f"{lec['title']} / {topic['title']}",
                     "text": text,
                     "lecture_id": lec["id"],
                 }
@@ -659,7 +661,8 @@ def lecture_detail(lecture_id: str) -> dict | None:
         return None
     end = len(lec_lines)
     for i in range(start + 1, len(lec_lines) + 1):
-        if LECTURE_RE.match(lec_lines[i - 1]):
+        line = lec_lines[i - 1]
+        if line.startswith("# ") or line.startswith("## "):
             end = i - 1
             break
 
@@ -670,7 +673,12 @@ def lecture_detail(lecture_id: str) -> dict | None:
         if m:
             if cur is not None:
                 cur["line_end"] = ln - 1
-            cur = {"time": m.group(1).strip(), "title": m.group(2), "line_start": ln, "line_end": end}
+            cur = {
+                "time": (m.group(1) or "").strip(),
+                "title": m.group(2),
+                "line_start": ln,
+                "line_end": end,
+            }
             topics.append(cur)
     if cur is not None:
         cur["line_end"] = end
