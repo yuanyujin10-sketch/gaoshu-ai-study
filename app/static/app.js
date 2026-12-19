@@ -252,6 +252,7 @@ const state = {
   view: 'dashboard',
   selectedSections: [],
   materialFiles: [],
+  customFiles: [],
   pendingPoint: null,
   pendingLecture: null,
   pointIndex: [],
@@ -1304,9 +1305,11 @@ async function viewBank() {
       '<p class="muted small">上传你自己的题目 PDF 或图片，系统自动按题号识别并截成题卡，AI 自动归类到考点、打上知识点标签，切好的题卡会和原题库放在同一个列表里。支持 PDF / PNG / JPG / JPEG / WEBP / BMP；扫描件会本地 OCR。</p>' +
       '<div class="toolbar">' +
         '<input type="file" id="custom-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp" multiple>' +
-        '<button class="btn primary" id="btn-custom-upload" type="button">上传并智能切题</button>' +
+        '<button class="btn primary" id="btn-custom-upload" type="button">' + esc(customUploadLabel()) + '</button>' +
         '<span class="muted small" id="custom-hint"></span>' +
       '</div>' +
+      '<div id="custom-queue" class="mat-queue"></div>' +
+      '<div class="muted small mat-drop-tip">📥 也可以直接把文件从桌面拖到本页任意位置，松开即开始切题；可一次拖多个，也可分多次拖入累积</div>' +
       '<div id="custom-sources" class="custom-sources"></div>' +
     '</div>' +
     '<div class="card">' +
@@ -1323,6 +1326,10 @@ async function viewBank() {
       '<div class="muted small" id="bank-count" style="margin-top:8px"></div>' +
       '<div id="bank-list" class="qcard-list"></div>' +
       '<div style="text-align:center;margin-top:12px"><button class="btn" id="btn-bank-more" type="button" style="display:none">加载更多</button></div>' +
+    '</div>' +
+    '<div id="bank-drop-overlay" class="plan-drop-overlay hidden">' +
+      '<div class="plan-drop-box"><div class="plan-drop-icon">📥</div><div><strong>松开鼠标，上传并开始切题</strong>' +
+      '<div class="muted small">支持一次拖多个 PDF / 图片；扫描件会自动 OCR，切好的题卡进入「自定义题库」</div></div></div>' +
     '</div>';
   const chapterSel = $('#bank-chapter');
   const sectionSel = $('#bank-section');
@@ -1404,15 +1411,20 @@ async function viewBank() {
   $('#btn-bank-search').onclick = () => load(true);
   $('#bank-q').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); load(true); } };
   $('#btn-bank-more').onclick = () => load(false);
+  const customInput = $('#custom-file');
+  customInput.onchange = () => {
+    addCustomFiles(customInput.files);
+    customInput.value = '';
+  };
   $('#btn-custom-upload').onclick = async () => {
-    const input = $('#custom-file');
-    const files = Array.from(input.files || []);
+    const files = (state.customFiles || []).slice();
     const btn = $('#btn-custom-upload');
     const hint = $('#custom-hint');
-    if (!files.length) { toast('请先选择 PDF 或图片文件', 'error'); return; }
+    if (!files.length) { toast('请先选择或拖入 PDF / 图片文件', 'error'); return; }
     btn.disabled = true;
     let ok = 0;
     const errors = [];
+    const failed = [];
     for (let i = 0; i < files.length; i++) {
       const fd = new FormData();
       fd.append('file', files[i]);
@@ -1422,12 +1434,14 @@ async function viewBank() {
         ok += 1;
         hint.textContent = files[i].name + ' 切出 ' + r.cards + ' 张题卡';
       } catch (e) {
+        failed.push(files[i]);
         errors.push(files[i].name + '：' + e.message);
       }
     }
     btn.disabled = false;
-    input.value = '';
-    hint.textContent = ok ? ('已完成 ' + ok + ' 个文件' + (errors.length ? '；失败 ' + errors.length + ' 个' : '')) : '处理失败';
+    state.customFiles = failed;
+    renderCustomQueue();
+    hint.textContent = ok ? ('已完成 ' + ok + ' 个文件' + (errors.length ? '；失败 ' + errors.length + ' 个，失败项已留在待上传列表' : '')) : '处理失败';
     if (errors.length) toast(errors.join('\n'), 'error');
     if (ok) {
       // 上传后直接筛到“自定义题库”，让新切出的题卡立刻出现
@@ -1442,6 +1456,7 @@ async function viewBank() {
       await loadCustomSources();
     }
   };
+  renderCustomQueue();
   loadCustomSources();
   load(true);
 }
@@ -2072,6 +2087,69 @@ function openMockExamModal(exam) {
   if (bottom) bottom.onclick = close;
   const mask = requiredRoot.querySelector('.report-modal-mask');
   if (mask) mask.addEventListener('click', (ev) => { if (ev.target === mask) close(); });
+}
+
+/* ============================================================ 自定义题库待上传队列 */
+const CUSTOM_BANK_EXTS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.bmp'];
+
+function customUploadLabel() {
+  const n = (state.customFiles || []).length;
+  return n ? '上传并智能切题（' + n + '）' : '上传并智能切题';
+}
+
+function addCustomFiles(files) {
+  const incoming = Array.from(files || []);
+  if (!incoming.length) return [];
+  const accepted = [];
+  const rejected = [];
+  for (const f of incoming) {
+    const name = String(f.name || '').toLowerCase();
+    if (!CUSTOM_BANK_EXTS.some((ext) => name.endsWith(ext))) {
+      rejected.push(f.name);
+      continue;
+    }
+    accepted.push(f);
+  }
+  const existing = state.customFiles || [];
+  const seen = new Set(existing.map((f) => [f.name, f.size, f.lastModified].join(':')));
+  for (const f of accepted) {
+    const key = [f.name, f.size, f.lastModified].join(':');
+    if (!seen.has(key)) {
+      existing.push(f);
+      seen.add(key);
+    }
+  }
+  state.customFiles = existing;
+  renderCustomQueue();
+  if (rejected.length) toast('这些文件不是支持的类型：' + rejected.join('、'), 'error');
+  return accepted;
+}
+
+function renderCustomQueue() {
+  const box = $('#custom-queue');
+  if (!box) return;
+  const files = state.customFiles || [];
+  if (!files.length) {
+    box.innerHTML = '<div class="muted small">还没有待上传文件；可多次点「选择文件」累积，也可以直接拖进来。</div>';
+  } else {
+    box.innerHTML =
+      '<div class="mat-queue-head"><strong>待上传（' + files.length + ' 个）</strong>' +
+      '<button class="btn small ghost" type="button" id="custom-queue-clear">清空</button></div>' +
+      files.map((f, i) =>
+        '<div class="mat-queue-item"><span class="mat-queue-name">' + esc(f.name) +
+        ' <span class="muted small">' + Math.max(1, Math.round(f.size / 1024)) + ' KB</span></span>' +
+        '<button class="btn small ghost" type="button" data-custom-remove="' + i + '">移除</button></div>').join('');
+    const clear = $('#custom-queue-clear');
+    if (clear) clear.onclick = () => { state.customFiles = []; renderCustomQueue(); };
+    $$('[data-custom-remove]', box).forEach((b) => {
+      b.onclick = () => {
+        state.customFiles.splice(Number(b.dataset.customRemove), 1);
+        renderCustomQueue();
+      };
+    });
+  }
+  const btn = $('#btn-custom-upload');
+  if (btn && !btn.disabled) btn.textContent = customUploadLabel();
 }
 
 /* ============================================================ 考情与复习计划（合并资料上传分析） */
@@ -4139,6 +4217,48 @@ function bindPlanFileDrop() {
   document.addEventListener('dragend', () => setOverlay(false));
 }
 
+/* ============================================================ 文件拖入自定义题库 */
+function bindBankFileDrop() {
+  const setOverlay = (show) => {
+    const overlay = $('#bank-drop-overlay');
+    if (overlay) overlay.classList.toggle('hidden', !show);
+  };
+  const inAIPanel = (target) => !!(target && target.closest && target.closest('#ai-panel'));
+  const hasFiles = (ev) => {
+    const types = ev.dataTransfer && ev.dataTransfer.types ? Array.from(ev.dataTransfer.types) : [];
+    return types.includes('Files');
+  };
+  document.addEventListener('dragover', (ev) => {
+    if (!$('#bank-drop-overlay')) return;
+    if (inAIPanel(ev.target)) { setOverlay(false); return; }
+    if (!hasFiles(ev)) return;
+    const btn = $('#btn-custom-upload');
+    if (btn && btn.disabled) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    setOverlay(true);
+  });
+  document.addEventListener('dragleave', (ev) => {
+    if (!ev.relatedTarget) setOverlay(false);
+  });
+  document.addEventListener('drop', (ev) => {
+    if (!$('#bank-drop-overlay')) return;
+    if (inAIPanel(ev.target)) return;
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    setOverlay(false);
+    const btn = $('#btn-custom-upload');
+    if (btn && btn.disabled) { toast('正在切题，请等当前上传完成再拖入', 'error'); return; }
+    const files = ev.dataTransfer && ev.dataTransfer.files ? Array.from(ev.dataTransfer.files) : [];
+    if (!files.length) return;
+    const accepted = addCustomFiles(files);
+    if (!accepted.length) return;
+    toast('已接收 ' + files.length + ' 个文件，开始智能切题…', 'success');
+    if (btn) btn.click();
+  });
+  document.addEventListener('dragend', () => setOverlay(false));
+}
+
 /* ============================================================ 启动 */
 const VIEWS = {
   dashboard: viewDashboard,
@@ -4158,6 +4278,7 @@ async function init() {
   bindAuth();
   initAIPanel();
   bindPlanFileDrop();
+  bindBankFileDrop();
   const params = new URLSearchParams(location.search);
   const ref = params.get('ref');
   if (ref) {
