@@ -138,6 +138,40 @@ def test_ai_paths_material_solve_ask_plan_script(client, monkeypatch):
     assert r.json()["ai_used"] is True and "视频分镜" in r.json()["content"]
 
 
+def test_ask_with_selection_context_and_history(client, monkeypatch):
+    token, _ = _register(client, "askcontext")
+    _save_key(client, token)
+    captured = {}
+
+    def fake_chat(cfg, messages, **kwargs):
+        captured["messages"] = messages
+        return "针对选中内容的回答"
+
+    monkeypatch.setattr("app.llm.call_chat", fake_chat)
+    r = client.post(
+        "/api/ai/ask",
+        headers=_auth(token),
+        json={
+            "question": "为什么这里可以用等价无穷小？",
+            "selected_text": "当 x→0 时，sin x ~ x",
+            "page_context": "讲义 · 第一讲：极限与连续（一）",
+            "history": [
+                {"role": "user", "content": "上一问"},
+                {"role": "assistant", "content": "上一答"},
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["ai_used"] is True and d["answer"] == "针对选中内容的回答"
+    msgs = captured["messages"]
+    assert msgs[0]["role"] == "system"
+    assert any("选中的内容" in str(m.get("content", "")) for m in msgs)
+    assert "为什么这里可以用等价无穷小" in msgs[-1]["content"]
+    assert "讲义 · 第一讲" in msgs[-1]["content"]
+    assert any(m.get("role") == "user" and m.get("content") == "上一问" for m in msgs)
+
+
 def test_video_script_creator_only(client):
     token, _ = _register(client, "regular_video_user")
     from app.db import connect

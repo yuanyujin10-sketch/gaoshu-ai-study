@@ -155,7 +155,7 @@ const state = {
   pendingPoint: null,
   currentLecture: null,
   lectureDetail: null,
-  askHistory: [],
+  ai: { messages: [], quote: '', context: '', sending: false },
   account: null,
   providers: null,
 };
@@ -224,8 +224,17 @@ function setSession(token, user) {
 function logoutLocal() {
   state.token = '';
   state.user = null;
-  state.askHistory = [];
+  state.ai.messages = [];
+  state.ai.quote = '';
+  state.ai.sending = false;
   localStorage.removeItem('gs_token');
+  document.body.classList.remove('ai-open');
+  const aiPanel = $('#ai-panel');
+  if (aiPanel) aiPanel.classList.add('hidden');
+  const aiFab = $('#ai-fab');
+  if (aiFab) aiFab.classList.add('hidden');
+  const aiSel = $('#ai-select-btn');
+  if (aiSel) aiSel.classList.add('hidden');
   $('#app-view').classList.add('hidden');
   $('#auth-view').classList.remove('hidden');
   $('#login-form').classList.remove('hidden');
@@ -237,6 +246,8 @@ function logoutLocal() {
 function showApp() {
   $('#auth-view').classList.add('hidden');
   $('#app-view').classList.remove('hidden');
+  const aiFab = $('#ai-fab');
+  if (aiFab) aiFab.classList.remove('hidden');
   buildSidebar();
   updateChip();
   showView('dashboard');
@@ -366,7 +377,6 @@ const NAV = [
   { id: 'plan', label: '考情复习计划', icon: '🗓️' },
   { id: 'lectures', label: '速成课', icon: '🎬' },
   { id: 'solve', label: '搜题', icon: '🔍' },
-  { id: 'ask', label: '内置 AI 问答', icon: '🤖' },
   { id: 'key', label: '我的 API Key', icon: '🔑' },
   { id: 'account', label: '账号与设备', icon: '👤' },
   { id: 'billing', label: '收费与邀请', icon: '💳' },
@@ -386,8 +396,21 @@ function buildSidebar() {
   });
 }
 
+const VIEW_LABELS = {
+  dashboard: '应考首页',
+  points: '考点体系',
+  plan: '考情复习计划',
+  lectures: '速成课',
+  solve: '搜题',
+  key: '我的 API Key',
+  account: '账号与设备',
+  billing: '收费与邀请',
+  admin: '管理后台',
+};
+
 async function showView(view) {
   state.view = view;
+  setAIContext(VIEW_LABELS[view] || '');
   buildSidebar();
   const main = $('#main');
   main.innerHTML = '<div class="empty"><span class="spinner"></span>加载中…</div>';
@@ -492,6 +515,7 @@ async function loadPoint(id) {
   $$('#chapter-list .sec-btn').forEach((b) => b.classList.toggle('active', b.dataset.point === id));
   const d = await api('/api/points/' + encodeURIComponent(id));
   state.currentPoint = d;
+  setAIContext('考点 · ' + d.chapter_title + ' · ' + d.title);
   const dp = $('#point-detail');
   const topics = d.lecture_topics || [];
   const ex = d.exercise;
@@ -844,6 +868,7 @@ function handoutTag(title) {
 
 function renderLectureDetail() {
   const d = state.lectureDetail;
+  setAIContext('讲义 · ' + d.title);
   const secs = d.sections || [];
   const totalChars = d.char_count || (d.content || '').length;
   const minutes = Math.max(1, Math.round(totalChars / 500));
@@ -1020,60 +1045,162 @@ function solveResultHtml(r) {
     '</div>';
 }
 
-/* ============================================================ 内置 AI 问答 */
-async function viewAsk() {
-  const SUGGEST = ['等价无穷小怎么用？', '洛必达法则什么时候不能用？', '罗尔定理的辅助函数怎么构造？', '分部积分法怎么选 u 和 dv？'];
-  $('#main').innerHTML =
-    '<div class="page-head"><div><h2>内置 AI 问答</h2>' +
-      '<div class="sub">基于教材 + 习题全解 + 速成课检索作答，给出考点定位与做题思路</div></div></div>' +
-    '<div class="card">' +
-      '<div id="chat" class="chat"></div>' +
-      '<div class="chat-input">' +
-        '<textarea id="ask-input" placeholder="问一个高数问题…（Ctrl+Enter 发送）"></textarea>' +
-        '<button class="btn primary" id="btn-ask-send">发送</button>' +
-      '</div>' +
-      '<div class="chips" id="ask-suggest" style="margin-top:10px">' +
-        SUGGEST.map((q) => '<button class="chip" data-q="' + esc(q) + '">' + esc(q) + '</button>').join('') +
-      '</div>' +
-    '</div>';
-  renderAskHistory();
-  $('#btn-ask-send').onclick = sendAsk;
-  $('#ask-input').onkeydown = (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); sendAsk(); } };
-  $$('#ask-suggest .chip').forEach((c) => {
-    c.onclick = () => { $('#ask-input').value = c.dataset.q; sendAsk(); };
-  });
+/* ============================================================ 全局 AI 老师面板（随处可调用 + 划选引用） */
+const AI_SUGGEST = ['这段话没看懂，帮我讲清楚', '这个考点的常考题型有哪些？', '给我出一道同类型例题并讲解', '这一步为什么可以这样做？'];
+
+function toggleAIPanel(open) {
+  const panel = $('#ai-panel');
+  if (!panel) return;
+  if (open === undefined) open = panel.classList.contains('hidden');
+  state.ai.open = open;
+  panel.classList.toggle('hidden', !open);
+  const fab = $('#ai-fab');
+  if (fab) fab.classList.toggle('hidden', open || !state.token);
+  document.body.classList.toggle('ai-open', open);
+  if (open) {
+    renderAIPanel();
+    setTimeout(() => { const inp = $('#ai-input'); if (inp) inp.focus(); }, 60);
+  }
 }
 
-function renderAskHistory() {
-  const chat = $('#chat');
+function setAIContext(label) {
+  state.ai.context = label || '';
+  const el = $('#ai-context');
+  if (el) {
+    el.textContent = state.ai.context ? '当前：' + state.ai.context : '';
+    el.title = state.ai.context || '';
+  }
+}
+
+function renderAIPanel() {
+  const chat = $('#ai-chat');
   if (!chat) return;
-  chat.innerHTML = state.askHistory.length
-    ? state.askHistory.map((m) => m.role === 'user'
-      ? '<div class="bubble user">' + esc(m.content) + '</div>'
+  const msgs = state.ai.messages;
+  chat.innerHTML = msgs.length
+    ? msgs.map((m) => m.role === 'user'
+      ? '<div class="bubble user">' +
+          (m.quote ? '<div class="quote">「' + esc(m.quote.slice(0, 300)) + (m.quote.length > 300 ? '…' : '') + '」</div>' : '') +
+          esc(m.content) + '</div>'
       : '<div class="bubble assistant"><div class="md">' + mdToHtml(m.content) + '</div>' + sourcesHtml(m.sources) + '</div>').join('')
-    : '<div class="empty">问一个高数问题，内置 AI 会结合教材、习题和速成课回答</div>';
+    : '<div class="empty" style="margin:auto;text-align:center;padding:20px 6px;line-height:1.9">' +
+        '我是你的高数 AI 老师。<br>选中讲义或考点里的任意一段文字，点「引用问 AI」，就能针对它提问；<br>' +
+        '也可以直接在下面输入问题。我会结合当前页面、教材、习题和速成课回答。</div>';
   chat.scrollTop = chat.scrollHeight;
   renderMath(chat);
+  const qbox = $('#ai-quote');
+  if (qbox) {
+    if (state.ai.quote) {
+      qbox.classList.remove('hidden');
+      qbox.innerHTML = '<div class="quote-head"><span>已引用选中的内容</span>' +
+        '<button class="btn small ghost" id="ai-quote-clear" type="button">清除</button></div>' +
+        '<div class="quote-text">' + esc(state.ai.quote) + '</div>';
+      const clear = $('#ai-quote-clear');
+      if (clear) clear.onclick = () => { state.ai.quote = ''; renderAIPanel(); };
+    } else {
+      qbox.classList.add('hidden');
+      qbox.innerHTML = '';
+    }
+  }
 }
 
-async function sendAsk() {
-  const input = $('#ask-input');
-  const q = input.value.trim();
+function handleTextSelection() {
+  const btn = $('#ai-select-btn');
+  if (!btn) return;
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { btn.classList.add('hidden'); return; }
+  const text = String(sel.toString() || '').trim();
+  if (text.length < 4) { btn.classList.add('hidden'); return; }
+  const node = sel.anchorNode;
+  const el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+  if (!el || (el.closest && el.closest('#ai-panel'))) { btn.classList.add('hidden'); return; }
+  if (!el.closest || !el.closest('.md, .handout-section, .result-box, .knowledge')) {
+    btn.classList.add('hidden');
+    return;
+  }
+  const rect = sel.getRangeAt(0).getBoundingClientRect();
+  btn.dataset.text = text.slice(0, 3000);
+  btn.style.left = Math.max(8, Math.min(window.innerWidth - 116, rect.right)) + 'px';
+  btn.style.top = Math.min(window.innerHeight - 44, rect.bottom + 6) + 'px';
+  btn.classList.remove('hidden');
+  btn.onclick = (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    state.ai.quote = btn.dataset.text || '';
+    btn.classList.add('hidden');
+    try { if (window.getSelection) window.getSelection().removeAllRanges(); } catch (e) { /* 忽略 */ }
+    toggleAIPanel(true);
+    renderAIPanel();
+    const inp = $('#ai-input');
+    if (inp) inp.focus();
+  };
+}
+
+function initAIPanel() {
+  if (!$('#ai-panel')) return;
+  $('#ai-fab').onclick = () => toggleAIPanel(true);
+  $('#ai-close').onclick = () => toggleAIPanel(false);
+  $('#ai-new').onclick = () => {
+    state.ai.messages = [];
+    state.ai.quote = '';
+    $('#ai-input').value = '';
+    renderAIPanel();
+  };
+  $('#ai-send').onclick = aiSend;
+  $('#ai-input').onkeydown = (ev) => {
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); aiSend(); }
+  };
+  $('#ai-suggest').innerHTML = AI_SUGGEST.map((q) =>
+    '<button class="chip" type="button" data-ai-q="' + esc(q) + '">' + esc(q) + '</button>').join('');
+  $$('#ai-suggest .chip').forEach((c) => {
+    c.onclick = () => { $('#ai-input').value = c.dataset.aiQ; aiSend(); };
+  });
+  document.addEventListener('mouseup', () => setTimeout(handleTextSelection, 10));
+  document.addEventListener('touchend', () => setTimeout(handleTextSelection, 300));
+  document.addEventListener('scroll', () => {
+    const btn = $('#ai-select-btn');
+    if (btn) btn.classList.add('hidden');
+  }, true);
+  document.addEventListener('mousedown', (ev) => {
+    const btn = $('#ai-select-btn');
+    if (btn && ev.target !== btn && !btn.contains(ev.target)) btn.classList.add('hidden');
+  });
+  renderAIPanel();
+}
+
+async function aiSend() {
+  const input = $('#ai-input');
+  if (!input) return;
+  let q = input.value.trim();
+  const quote = state.ai.quote || '';
+  if (!q && quote) q = '请讲解这段内容：它属于什么考点，关键思路和易错点是什么？';
   if (!q) return;
+  if (state.ai.sending) return;
+  const history = state.ai.messages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
+  state.ai.messages.push({ role: 'user', content: q, quote });
+  state.ai.messages.push({ role: 'assistant', content: '（思考中…）' });
+  state.ai.quote = '';
   input.value = '';
-  state.askHistory.push({ role: 'user', content: q });
-  state.askHistory.push({ role: 'assistant', content: '（思考中…）' });
-  renderAskHistory();
+  state.ai.sending = true;
+  renderAIPanel();
   try {
-    const r = await api('/api/ai/ask', { method: 'POST', body: { question: q } });
-    const last = state.askHistory[state.askHistory.length - 1];
+    const r = await api('/api/ai/ask', {
+      method: 'POST',
+      body: {
+        question: q,
+        selected_text: quote,
+        page_context: state.ai.context || '',
+        history,
+      },
+    });
+    const last = state.ai.messages[state.ai.messages.length - 1];
     last.content = r.answer;
     last.sources = r.sources;
-    renderAskHistory();
   } catch (e) {
-    const last = state.askHistory[state.askHistory.length - 1];
+    const last = state.ai.messages[state.ai.messages.length - 1];
     last.content = '出错了：' + e.message;
-    renderAskHistory();
+  } finally {
+    state.ai.sending = false;
+    renderAIPanel();
   }
 }
 
@@ -1450,7 +1577,6 @@ const VIEWS = {
   plan: viewPlan,
   lectures: viewLectures,
   solve: viewSolve,
-  ask: viewAsk,
   key: viewKey,
   account: viewAccount,
   billing: viewBilling,
@@ -1459,6 +1585,7 @@ const VIEWS = {
 
 async function init() {
   bindAuth();
+  initAIPanel();
   const params = new URLSearchParams(location.search);
   const ref = params.get('ref');
   if (ref) {

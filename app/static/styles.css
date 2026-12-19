@@ -240,3 +240,37 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
   .htoc-item { flex: 0 0 auto; max-width: 230px; border-left: none; border-bottom: 3px solid transparent; }
   .htoc-item.active { border-bottom-color: var(--primary); }
 }
+
+/* ============================================================ 全局 AI 老师面板 */
+:root { --ai-width: clamp(360px, 33vw, 560px); }
+.ai-fab { position: fixed; right: 22px; bottom: 22px; z-index: 70; display: inline-flex; align-items: center; gap: 6px; border: none; border-radius: 999px; padding: 11px 18px; background: linear-gradient(135deg, #3b5bfd, #7c5cff); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 10px 26px rgba(59, 91, 253, .38); font-family: inherit; }
+.ai-fab:hover { filter: brightness(1.06); }
+.ai-panel { position: fixed; top: 54px; right: 0; bottom: 0; width: var(--ai-width); z-index: 65; background: #fff; border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(15, 23, 42, .12); display: flex; flex-direction: column; }
+.ai-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.ai-panel-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ai-title { font-weight: 700; font-size: 15px; }
+.ai-context { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+.ai-panel-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+.ai-chat { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #f8faff; }
+.ai-chat .bubble { max-width: 94%; }
+.ai-chat .bubble.user { align-self: flex-end; background: var(--primary); color: #fff; padding: 9px 12px; border-radius: 12px 12px 4px 12px; font-size: 14px; white-space: pre-wrap; }
+.ai-chat .bubble.assistant { align-self: flex-start; background: #fff; border: 1px solid #e6ebf7; padding: 10px 12px; border-radius: 12px 12px 12px 4px; font-size: 14px; }
+.ai-chat .bubble .quote { border-left: 3px solid #b9c6f5; background: rgba(255,255,255,.18); border-radius: 6px; padding: 4px 8px; margin-bottom: 6px; font-size: 12px; color: inherit; opacity: .92; max-height: 86px; overflow: hidden; }
+.ai-chat .bubble.assistant .quote { background: #f4f7ff; color: #47506b; }
+.ai-chat .bubble .md p:last-child { margin-bottom: 0; }
+.ai-quote { margin: 0 14px 8px; padding: 8px 10px; border: 1px dashed #b9c6f5; background: #f4f7ff; border-radius: 10px; font-size: 12.5px; color: #3d4763; }
+.ai-quote .quote-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.ai-quote .quote-text { max-height: 80px; overflow: hidden; white-space: pre-wrap; }
+.ai-input-row { display: flex; gap: 8px; padding: 0 14px 8px; align-items: flex-end; }
+.ai-input-row textarea { min-height: 44px; max-height: 120px; }
+.ai-suggest { padding: 0 14px 12px; }
+.ai-select-btn { position: fixed; z-index: 80; border: none; border-radius: 999px; padding: 6px 12px; font-size: 12.5px; background: #1f2937; color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.25); font-family: inherit; }
+body.ai-open .ai-fab { display: none; }
+@media (min-width: 921px) {
+  body.ai-open .layout { padding-right: var(--ai-width); }
+}
+@media (max-width: 920px) {
+  .ai-panel { width: 100%; }
+  body.ai-open .layout { padding-right: 0; }
+  .ai-fab { bottom: 16px; right: 16px; }
+}

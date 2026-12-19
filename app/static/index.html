@@ -83,6 +83,29 @@
   </div>
 </div>
 
+<!-- 全局 AI 老师面板 -->
+<button id="ai-fab" class="ai-fab hidden" type="button" title="打开 AI 老师">🤖 AI 老师</button>
+<aside id="ai-panel" class="ai-panel hidden" aria-label="AI 老师">
+  <div class="ai-panel-head">
+    <div class="ai-panel-title">
+      <span class="ai-title">🤖 AI 老师</span>
+      <span id="ai-context" class="ai-context"></span>
+    </div>
+    <div class="ai-panel-actions">
+      <button id="ai-new" class="btn small ghost" type="button" title="清空当前对话">新对话</button>
+      <button id="ai-close" class="btn small ghost" type="button" title="收起面板">✕</button>
+    </div>
+  </div>
+  <div id="ai-chat" class="ai-chat"></div>
+  <div id="ai-quote" class="ai-quote hidden"></div>
+  <div class="ai-input-row">
+    <textarea id="ai-input" placeholder="选中正文后点「引用问 AI」，或直接输入问题…（Ctrl+Enter 发送）"></textarea>
+    <button id="ai-send" class="btn primary" type="button">发送</button>
+  </div>
+  <div class="ai-suggest chips" id="ai-suggest"></div>
+</aside>
+<button id="ai-select-btn" class="ai-select-btn hidden" type="button">引用问 AI</button>
+
 <div id="toast" class="toast hidden"></div>
 <div id="modal-root"></div>
 <script src="/static/app.js"></script>

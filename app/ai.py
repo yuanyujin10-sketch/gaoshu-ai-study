@@ -62,9 +62,18 @@ def _fallback_answer(hits: list[dict], error: str | None) -> str:
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------- 内置 AI 问答
-def ask_builtin(cfg: dict | None, question: str) -> dict:
-    hits = kb.retrieve(question, 6)
+# ---------------------------------------------------------------- 内置 AI 问答（AI 老师面板）
+def ask_builtin(
+    cfg: dict | None,
+    question: str,
+    selected_text: str = "",
+    page_context: str = "",
+    history: list[dict] | None = None,
+) -> dict:
+    selected_text = (selected_text or "").strip()[:4000]
+    page_context = (page_context or "").strip()[:300]
+    query = "\n".join(x for x in (page_context, selected_text, question) if x)
+    hits = kb.retrieve(query, 8)
     sources = _sources(hits)
     if not cfg:
         return {
@@ -72,18 +81,25 @@ def ask_builtin(cfg: dict | None, question: str) -> dict:
             "sources": sources,
             "ai_used": False,
         }
-    messages = [
-        {"role": "system", "content": skill_text()},
-        {
-            "role": "user",
-            "content": (
-                "【检索到的参考资料】\n"
-                f"{_context(hits)}\n\n"
-                "请回答下面的问题，按你的回答规则给出考点定位、知识点、做题思路，"
-                f"并标注来源：\n\n{question}"
-            ),
-        },
-    ]
+    messages: list[dict] = [{"role": "system", "content": skill_text()}]
+    for m in (history or [])[-8:]:
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
+            messages.append({"role": m["role"], "content": str(m["content"])[:2000]})
+
+    parts = []
+    if page_context:
+        parts.append(f"【用户当前所在页面】{page_context}")
+    if selected_text:
+        parts.append(
+            f"【用户选中的内容（要针对它回答；若其中有错误或歧义请指出）】\n{selected_text}"
+        )
+    parts.append(f"【检索到的参考资料】\n{_context(hits)}")
+    parts.append(
+        "请针对用户的问题作答：先明确回答用户问的那一点，再给考点定位、关键步骤/公式与必要的延伸；"
+        "紧扣选中内容或问题，不要输出空话、套话和泛泛的学习建议；引用资料时标注来源。\n\n"
+        f"用户的问题：{question}"
+    )
+    messages.append({"role": "user", "content": "\n\n".join(parts)})
     try:
         answer = llm.call_chat(cfg, messages, temperature=0.2)
         return {"answer": answer, "sources": sources, "ai_used": True}

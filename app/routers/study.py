@@ -23,6 +23,9 @@ class PlanIn(BaseModel):
 
 class AskIn(BaseModel):
     question: str
+    selected_text: str = ""
+    page_context: str = ""
+    history: list[dict] = []
 
 
 class SolveTextIn(BaseModel):
@@ -60,7 +63,19 @@ def ask(payload: AskIn, user: dict = Depends(entitled_user)):
         raise HTTPException(400, detail={"code": "bad_question", "message": "问题太短了"})
     if len(q) > 4000:
         q = q[:4000]
-    return ai.ask_builtin(_cfg(user), q)
+    selected = (payload.selected_text or "").strip()[:4000]
+    page_context = (payload.page_context or "").strip()[:300]
+    history = []
+    for m in (payload.history or [])[-8:]:
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role")
+        content = str(m.get("content") or "").strip()[:2000]
+        if role in ("user", "assistant") and content:
+            history.append({"role": role, "content": content})
+    return ai.ask_builtin(
+        _cfg(user), q, selected_text=selected, page_context=page_context, history=history
+    )
 
 
 # ---------------------------------------------------------------- 考情复习计划
