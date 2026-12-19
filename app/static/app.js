@@ -802,8 +802,8 @@ async function viewLectures() {
       lecs.map((l) =>
         '<div class="lecture-card" data-lec="' + esc(l.id) + '">' +
           '<div><div class="lec-title">' + esc(l.id) + ' · ' + esc(l.title) + '</div>' +
-          '<div class="muted small">' + (l.chapter_ids.length ? '对应 ' + esc(l.chapter_ids.join('、')) : '非考点讲') +
-          ' · ' + l.section_count + ' 个时间段</div></div>' +
+          '<div class="muted small">' + (l.chapter_ids.length ? '对应 ' + esc(l.chapter_ids.map(chapterTitle).join('、')) : '非考点讲') +
+          ' · ' + l.section_count + ' 个知识点</div></div>' +
           '<span class="tag primary">查看 →</span>' +
         '</div>').join('') +
     '</div>';
@@ -818,11 +818,61 @@ async function viewLectures() {
   });
 }
 
+function chapterTitle(cid) {
+  if (state.taxonomy && state.taxonomy.chapters) {
+    const ch = state.taxonomy.chapters.find((c) => c.id === cid);
+    if (ch) return ch.title;
+  }
+  return cid;
+}
+
+/* 按小节标题自动打「讲义标签」，帮助学生一眼分辨题型/方法/易错 */
+const HANDOUT_TAGS = [
+  { re: /易错|注意|错误|陷阱|误区|不能|不要|容易忘/, cls: 'red', label: '易错提醒' },
+  { re: /小结|总结|梳理|速查|回顾|串讲|框架/, cls: 'green', label: '小结' },
+  { re: /题型|例题|总览|概览|例[：:（(]|^例/, cls: 'amber', label: '题型 / 例题' },
+  { re: /定义|概念|定理|性质|准则|判定/, cls: 'blue', label: '概念 / 定理' },
+  { re: /方法|公式|步骤|构造|求法|技巧|计算|变换/, cls: 'purple', label: '方法 / 公式' },
+];
+function handoutTag(title) {
+  const t = String(title || '');
+  for (const tag of HANDOUT_TAGS) {
+    if (tag.re.test(t)) return tag;
+  }
+  return { cls: 'gray', label: '讲解' };
+}
+
 function renderLectureDetail() {
   const d = state.lectureDetail;
+  const secs = d.sections || [];
+  const totalChars = d.char_count || (d.content || '').length;
+  const minutes = Math.max(1, Math.round(totalChars / 500));
+  const chLabel = d.chapter_ids && d.chapter_ids.length
+    ? '对应 ' + d.chapter_ids.map(chapterTitle).join('、') : '非考点讲';
+  const tocHtml = secs.map((s, i) => {
+    const tag = handoutTag(s.title);
+    return '<button class="htoc-item" data-toc="' + i + '">' +
+      '<span class="htoc-no">' + String(i + 1).padStart(2, '0') + '</span>' +
+      '<span class="htoc-main"><span class="htoc-title">' + esc(readableMath(s.title)) + '</span>' +
+      '<span class="htoc-meta"><span class="htoc-time">' + esc(s.time) + '</span>' +
+      '<span class="sec-tag ' + tag.cls + '">' + tag.label + '</span></span></span></button>';
+  }).join('');
+  const bodyHtml = secs.length
+    ? secs.map((s, i) => {
+      const tag = handoutTag(s.title);
+      return '<article class="handout-section" id="hsec-' + i + '">' +
+        '<div class="hsec-head"><span class="hsec-no">' + String(i + 1).padStart(2, '0') + '</span>' +
+        '<span class="hsec-time">' + esc(s.time) + '</span>' +
+        '<span class="sec-tag ' + tag.cls + '">' + tag.label + '</span></div>' +
+        '<h3>' + esc(readableMath(s.title)) + '</h3>' +
+        '<div class="md">' + mdToHtml(s.content || '') + '</div>' +
+      '</article>';
+    }).join('')
+    : '<article class="handout-section"><div class="md">' + mdToHtml(d.content || '') + '</div></article>';
+
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>' + esc(d.id) + ' · ' + esc(d.title) + '</h2>' +
-      '<div class="sub">' + (d.chapter_ids.length ? '对应 ' + esc(d.chapter_ids.join('、')) : '非考点讲') + '</div></div>' +
+      '<div class="sub">' + esc(chLabel) + ' · ' + secs.length + ' 个知识点 · 约 ' + minutes + ' 分钟读完</div></div>' +
       '<button class="btn" id="btn-lec-back">← 返回列表</button></div>' +
     '<div class="card" style="padding:12px 16px">' +
       '<div class="chips">' +
@@ -833,14 +883,31 @@ function renderLectureDetail() {
       '</div>' +
       '<div id="lec-ai-result"></div>' +
     '</div>' +
-    '<div class="grid cols-2">' +
-      '<div class="card"><h3>本讲时间段</h3><ul class="lecture-toc">' +
-        d.sections.map((s) => '<li><span class="time">' + esc(s.time) + '</span><span>' + esc(readableMath(s.title)) + '</span></li>').join('') +
-      '</ul></div>' +
-      '<div class="card"><h3>本讲内容</h3>' +
-        '<div class="md" style="max-height:60vh;overflow-y:auto" id="lec-content">' + mdToHtml(d.content) + '</div></div>' +
+    '<div class="handout-layout">' +
+      '<aside class="handout-toc card"><h3>本讲目录</h3>' +
+        (tocHtml ? '<div class="htoc">' + tocHtml + '</div>' : '<div class="empty">本讲没有时间段目录</div>') +
+      '</aside>' +
+      '<div class="handout-body" id="handout-body">' + bodyHtml + '</div>' +
     '</div>';
-  renderMath($('#lec-content'));
+
+  renderMath($('#handout-body'));
+  $$('.htoc-item').forEach((btn) => {
+    btn.onclick = () => {
+      const el = $('#hsec-' + btn.dataset.toc);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+  if (secs.length && 'IntersectionObserver' in window) {
+    const obs = new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        if (en.isIntersecting) {
+          $$('.htoc-item').forEach((b) => b.classList.toggle('active', b.dataset.toc === en.target.id.replace('hsec-', '')));
+        }
+      });
+    }, { rootMargin: '-80px 0px -65% 0px', threshold: 0 });
+    secs.forEach((_, i) => { const el = $('#hsec-' + i); if (el) obs.observe(el); });
+  }
+
   $('#btn-lec-back').onclick = () => {
     state.currentLecture = null;
     state.lectureDetail = null;

@@ -202,3 +202,41 @@ table.data th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
   .topbar { padding: 8px 12px; }
   .user-chip { display: none; }
 }
+
+/* ============================================================ 电子讲义（速成课） */
+.handout-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.handout-toc { position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; padding: 14px 12px; margin-bottom: 0; }
+.handout-toc h3 { font-size: 14px; color: var(--muted); margin: 2px 6px 10px; }
+.htoc { display: flex; flex-direction: column; gap: 2px; }
+.htoc-item { display: flex; gap: 8px; text-align: left; border: none; background: transparent; border-left: 3px solid transparent; padding: 8px; border-radius: 8px; cursor: pointer; font-family: inherit; color: #2b3550; width: 100%; }
+.htoc-item:hover { background: #f4f6fd; }
+.htoc-item.active { background: var(--primary-soft); border-left-color: var(--primary); }
+.htoc-no { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); padding-top: 2px; min-width: 18px; }
+.htoc-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.htoc-title { font-size: 13px; line-height: 1.45; }
+.htoc-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.htoc-time { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); }
+.handout-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.handout-section { background: #fff; border: 1px solid #eef1f8; border-radius: 14px; padding: 18px 24px 22px; scroll-margin-top: 70px; box-shadow: 0 2px 12px rgba(30, 45, 90, .04); }
+.hsec-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.hsec-no { font-family: Consolas, monospace; font-size: 12px; color: #fff; background: var(--primary); border-radius: 6px; padding: 1px 7px; }
+.hsec-time { font-family: Consolas, monospace; font-size: 12px; color: var(--muted); }
+.handout-section h3 { font-size: 17px; margin: 4px 0 12px; }
+.sec-tag { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; white-space: nowrap; }
+.sec-tag.amber { background: var(--amber-soft); color: var(--amber); }
+.sec-tag.blue { background: #e8f0ff; color: #1d4ed8; }
+.sec-tag.purple { background: #f1ecff; color: #6d28d9; }
+.sec-tag.red { background: var(--red-soft); color: var(--red); }
+.sec-tag.green { background: var(--green-soft); color: #15803d; }
+.sec-tag.gray { background: #eef1f6; color: #64748b; }
+.handout-section .md { font-size: 15px; line-height: 1.95; }
+.handout-section .md p { margin: 10px 0; }
+.handout-section .md strong { background: linear-gradient(transparent 62%, #fff2b8 62%); padding: 0 2px; }
+.handout-section .md mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+@media (max-width: 920px) {
+  .handout-layout { grid-template-columns: 1fr; }
+  .handout-toc { position: static; max-height: none; }
+  .htoc { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .htoc-item { flex: 0 0 auto; max-width: 230px; border-left: none; border-bottom: 3px solid transparent; }
+  .htoc-item.active { border-bottom-color: var(--primary); }
+}

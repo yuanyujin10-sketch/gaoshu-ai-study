@@ -643,41 +643,52 @@ def point_detail(section_id: str, max_knowledge: int = 6000) -> dict | None:
 
 
 def lecture_detail(lecture_id: str) -> dict | None:
+    """返回某一讲，并**按时间段拆分**成讲义小节（每节带自己的内容），供前端讲义化排版。"""
     kb = load_kb()
     lec = next((l for l in kb["lectures"] if l["id"] == lecture_id), None)
     if not lec:
         return None
     lec_lines = _read_lines(LECTURE_FILE)
-    # 用行区间从原始文件取内容
     start = None
-    end = None
     for i, line in enumerate(lec_lines, 1):
-        if line.startswith("## ") and LECTURE_RE.match(line) and line[3:].strip() == (
-            lec["id"] + " · " + lec["title"]
-        ):
+        m = LECTURE_RE.match(line)
+        if m and m.group(1) == lecture_id:
             start = i
             break
     if start is None:
-        # 兜底：用标题匹配
-        for i, line in enumerate(lec_lines, 1):
-            m = LECTURE_RE.match(line)
-            if m and m.group(1) == lec["id"]:
-                start = i
-                break
-    if start is None:
         return None
-    for i in range(start, len(lec_lines) + 1):
-        if i > start and LECTURE_RE.match(lec_lines[i - 1]):
+    end = len(lec_lines)
+    for i in range(start + 1, len(lec_lines) + 1):
+        if LECTURE_RE.match(lec_lines[i - 1]):
             end = i - 1
             break
-    end = end or len(lec_lines)
+
+    topics: list[dict] = []
+    cur: dict | None = None
+    for ln in range(start, end + 1):
+        m = TOPIC_RE.match(lec_lines[ln - 1])
+        if m:
+            if cur is not None:
+                cur["line_end"] = ln - 1
+            cur = {"time": m.group(1).strip(), "title": m.group(2), "line_start": ln, "line_end": end}
+            topics.append(cur)
+    if cur is not None:
+        cur["line_end"] = end
+
+    sections = []
+    for t in topics:
+        # 跳过小节标题行本身（标题由前端单独渲染），只保留正文
+        body = clean_md("\n".join(lec_lines[t["line_start"] : t["line_end"]]))
+        sections.append({"time": t["time"], "title": t["title"], "content": body})
+
     content = clean_md("\n".join(lec_lines[start - 1 : end]))
     return {
         "id": lec["id"],
         "title": lec["title"],
         "chapter_ids": lec["chapter_ids"],
-        "sections": lec["sections"],
+        "sections": sections,
         "content": content,
+        "char_count": len(content),
     }
 
 
