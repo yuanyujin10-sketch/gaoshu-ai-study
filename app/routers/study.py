@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from .. import ai, extract, kb, llm
-from ..config import MAX_TEXT_CHARS, MAX_UPLOAD_MB
+from ..billing import is_active
+from ..config import MAX_TEXT_CHARS, MAX_UPLOAD_MB, REQUIRE_PLAN
 from ..db import connect
 from ..deps import current_user, entitled_user
 from ..utils import now_iso
@@ -26,6 +27,7 @@ class AskIn(BaseModel):
     selected_text: str = ""
     page_context: str = ""
     history: list[dict] = []
+    mode: str = "teacher"  # teacher=AI 老师（数学）；support=AI 客服（软件帮助）
 
 
 class SolveTextIn(BaseModel):
@@ -57,7 +59,7 @@ def point_detail(point_id: str, user: dict = Depends(current_user)):
 
 # ---------------------------------------------------------------- 内置 AI 问答
 @router.post("/ai/ask")
-def ask(payload: AskIn, user: dict = Depends(entitled_user)):
+def ask(payload: AskIn, user: dict = Depends(current_user)):
     q = payload.question.strip()
     if len(q) < 2:
         raise HTTPException(400, detail={"code": "bad_question", "message": "问题太短了"})
@@ -73,6 +75,17 @@ def ask(payload: AskIn, user: dict = Depends(entitled_user)):
         content = str(m.get("content") or "").strip()[:2000]
         if role in ("user", "assistant") and content:
             history.append({"role": role, "content": content})
+    if payload.mode == "support":
+        # AI 客服/帮助始终可用（付费墙下也一样），离线帮助不消耗任何额度
+        return ai.ask_support(_cfg(user), q, page_context=page_context, history=history)
+    if REQUIRE_PLAN and not is_active(user):
+        raise HTTPException(
+            403,
+            detail={
+                "code": "plan_required",
+                "message": "当前套餐未开通或已到期，请到「收费与邀请」开通（内测版免费）。",
+            },
+        )
     return ai.ask_builtin(
         _cfg(user), q, selected_text=selected, page_context=page_context, history=history
     )

@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from . import kb
 from .config import STATIC_DIR
 from .db import init_db
-from .routers import account, admin, auth, billing, study
+from .routers import account, admin, auth, billing, study, support
 
 
 @asynccontextmanager
@@ -28,6 +28,8 @@ app.include_router(study.router)
 app.include_router(billing.router)
 app.include_router(billing.feedback_router)
 app.include_router(admin.router)
+app.include_router(support.router)
+app.include_router(support.admin_router)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

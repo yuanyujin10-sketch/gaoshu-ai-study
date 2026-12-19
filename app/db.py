@@ -107,6 +107,19 @@ CREATE TABLE IF NOT EXISTS orders (
   paid_at TEXT,
   note TEXT
 );
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT '其他',
+  title TEXT NOT NULL DEFAULT '用户反馈',
+  severity TEXT NOT NULL DEFAULT '中',
+  raw_text TEXT NOT NULL,
+  organized_md TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  admin_note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 """
 
 

@@ -254,7 +254,7 @@ const state = {
   pendingPoint: null,
   currentLecture: null,
   lectureDetail: null,
-  ai: { messages: [], quote: '', context: '', sending: false },
+  ai: { messages: [], quote: '', context: '', sending: false, mode: 'teacher', saved: {} },
   account: null,
   providers: null,
 };
@@ -326,6 +326,8 @@ function logoutLocal() {
   state.ai.messages = [];
   state.ai.quote = '';
   state.ai.sending = false;
+  state.ai.mode = 'teacher';
+  state.ai.saved = {};
   localStorage.removeItem('gs_token');
   document.body.classList.remove('ai-open');
   const aiPanel = $('#ai-panel');
@@ -1144,8 +1146,49 @@ function solveResultHtml(r) {
     '</div>';
 }
 
-/* ============================================================ 全局 AI 老师面板（随处可调用 + 划选引用） */
-const AI_SUGGEST = ['这段话没看懂，帮我讲清楚', '这个考点的常考题型有哪些？', '给我出一道同类型例题并讲解', '这一步为什么可以这样做？'];
+/* ============================================================ 全局 AI 助手面板（AI 老师 + AI 客服，随处可调用 + 划选引用） */
+const AI_SUGGEST = {
+  teacher: ['这段话没看懂，帮我讲清楚', '这个考点的常考题型有哪些？', '给我出一道同类型例题并讲解', '这一步为什么可以这样做？'],
+  support: ['怎么配置 API Key？', '在哪里上传复习资料？', '怎么生成复习计划？', '拍照搜题用不了怎么办？'],
+};
+const AI_EMPTY = {
+  teacher: '我是你的高数 AI 老师。<br>选中讲义或考点里的任意一段文字，点「引用问 AI」，就能针对它提问；<br>也可以直接在下面输入问题。我会结合当前页面、教材、习题和速成课回答。',
+  support: '我是高数 AI 学习包的 AI 客服。<br>软件怎么用、功能在哪里、API Key 怎么配，都可以问我；<br>有不满或建议，点右上角「反馈 / 申诉」，我会整理成文档提交给开发者。',
+};
+
+function updateAIModeUI() {
+  const mode = state.ai.mode === 'support' ? 'support' : 'teacher';
+  $$('[data-aimode]').forEach((b) => b.classList.toggle('active', b.dataset.aimode === mode));
+  const sug = $('#ai-suggest');
+  if (sug) {
+    sug.innerHTML = AI_SUGGEST[mode].map((q) =>
+      '<button class="chip" type="button" data-ai-q="' + esc(q) + '">' + esc(q) + '</button>').join('');
+    $$('#ai-suggest .chip').forEach((c) => {
+      c.onclick = () => { $('#ai-input').value = c.dataset.aiQ; aiSend(); };
+    });
+  }
+  const fb = $('#ai-feedback-btn');
+  if (fb) fb.classList.toggle('hidden', mode !== 'support');
+  const inp = $('#ai-input');
+  if (inp) {
+    inp.placeholder = mode === 'support'
+      ? '问软件怎么用、某个功能在哪里…（Ctrl+Enter 发送）'
+      : '选中正文后点「引用问 AI」，或直接输入问题…（Ctrl+Enter 发送）';
+  }
+}
+
+function setAIMode(mode) {
+  if (mode !== 'support' && mode !== 'teacher') mode = 'teacher';
+  if (!state.ai.saved) state.ai.saved = {};
+  if (mode !== state.ai.mode) {
+    state.ai.saved[state.ai.mode] = state.ai.messages;
+    state.ai.messages = state.ai.saved[mode] || [];
+    state.ai.mode = mode;
+    state.ai.quote = '';
+  }
+  updateAIModeUI();
+  renderAIPanel();
+}
 
 function toggleAIPanel(open) {
   const panel = $('#ai-panel');
@@ -1182,8 +1225,7 @@ function renderAIPanel() {
           esc(m.content) + '</div>'
       : '<div class="bubble assistant"><div class="md">' + mdToHtml(m.content) + '</div>' + sourcesHtml(m.sources) + '</div>').join('')
     : '<div class="empty" style="margin:auto;text-align:center;padding:20px 6px;line-height:1.9">' +
-        '我是你的高数 AI 老师。<br>选中讲义或考点里的任意一段文字，点「引用问 AI」，就能针对它提问；<br>' +
-        '也可以直接在下面输入问题。我会结合当前页面、教材、习题和速成课回答。</div>';
+        (AI_EMPTY[state.ai.mode] || AI_EMPTY.teacher) + '</div>';
   chat.scrollTop = chat.scrollHeight;
   renderMath(chat);
   const qbox = $('#ai-quote');
@@ -1226,19 +1268,21 @@ function initAIPanel() {
   $('#ai-close').onclick = () => toggleAIPanel(false);
   $('#ai-new').onclick = () => {
     state.ai.messages = [];
+    if (state.ai.saved) state.ai.saved[state.ai.mode] = [];
     state.ai.quote = '';
     $('#ai-input').value = '';
     renderAIPanel();
+  };
+  $$('[data-aimode]').forEach((b) => { b.onclick = () => setAIMode(b.dataset.aimode); });
+  $('#ai-feedback-btn').onclick = () => {
+    const msgs = state.ai.messages.filter((m) => m.role === 'user' && String(m.content || '').indexOf('（思考中') === -1);
+    const prefill = msgs.length ? String(msgs[msgs.length - 1].content || '') : '';
+    openFeedbackComposer(prefill);
   };
   $('#ai-send').onclick = aiSend;
   $('#ai-input').onkeydown = (ev) => {
     if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); aiSend(); }
   };
-  $('#ai-suggest').innerHTML = AI_SUGGEST.map((q) =>
-    '<button class="chip" type="button" data-ai-q="' + esc(q) + '">' + esc(q) + '</button>').join('');
-  $$('#ai-suggest .chip').forEach((c) => {
-    c.onclick = () => { $('#ai-input').value = c.dataset.aiQ; aiSend(); };
-  });
   document.addEventListener('mouseup', () => setTimeout(handleTextSelection, 10));
   document.addEventListener('touchend', () => setTimeout(handleTextSelection, 300));
   document.addEventListener('scroll', () => {
@@ -1259,6 +1303,7 @@ function initAIPanel() {
     if (!tex) return;
     showAiSelectBtn(target.dataset.display === '1' ? '$$' + tex + '$$' : '$' + tex + '$', target.getBoundingClientRect());
   });
+  updateAIModeUI();
   renderAIPanel();
 }
 
@@ -1285,6 +1330,7 @@ async function aiSend() {
         selected_text: quote,
         page_context: state.ai.context || '',
         history,
+        mode: state.ai.mode || 'teacher',
       },
     });
     const last = state.ai.messages[state.ai.messages.length - 1];
@@ -1297,6 +1343,86 @@ async function aiSend() {
     state.ai.sending = false;
     renderAIPanel();
   }
+}
+
+/* 反馈 / 申诉弹窗：AI 客服把用户零碎的话整理成文档，提交给开发者（管理员） */
+function openFeedbackComposer(prefill) {
+  const root = $('#modal-root');
+  if (!root) return;
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide">' +
+      '<h3>反馈 / 申诉</h3>' +
+      '<p class="muted small">写清你遇到的问题或不满，AI 客服会帮你整理成一份结构化文档，提交给开发者（管理员）。</p>' +
+      '<label>你的问题 / 不满<textarea id="fb-raw" placeholder="例如：上传复习资料一直失败，提示文件里没有提取到文字；或者：收费方式我不太满意…">' + esc(prefill || '') + '</textarea></label>' +
+      '<div class="chips">' +
+        '<button class="btn primary" id="fb-organize" type="button">让 AI 客服整理</button>' +
+        '<button class="btn" id="fb-mine" type="button">我的提交记录</button>' +
+      '</div>' +
+      '<div id="fb-preview-wrap" class="hidden" style="margin-top:10px">' +
+        '<label>整理结果（可直接修改）<textarea id="fb-preview" style="min-height:190px"></textarea></label>' +
+        '<button class="btn primary" id="fb-submit" type="button">提交给开发者</button>' +
+      '</div>' +
+      '<div id="fb-msg"></div>' +
+      '<div id="fb-mine-list"></div>' +
+      '<div class="row"><button class="btn" id="fb-close" type="button">关闭</button></div>' +
+    '</div></div>';
+  let meta = { title: '', category: '', severity: '', ai_used: false };
+  const msg = (html) => { const el = $('#fb-msg'); if (el) el.innerHTML = html; };
+  $('#fb-close').onclick = () => { root.innerHTML = ''; };
+  $('#fb-organize').onclick = async () => {
+    const text = $('#fb-raw').value.trim();
+    if (text.length < 2) { msg('<div class="notice red" style="margin-top:8px">先写点内容再整理</div>'); return; }
+    const btn = $('#fb-organize');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>整理中…';
+    try {
+      const r = await api('/api/support/organize', { method: 'POST', body: { text } });
+      meta = { title: r.title || '', category: r.category || '', severity: r.severity || '', ai_used: !!r.ai_used };
+      $('#fb-preview').value = r.markdown || '';
+      $('#fb-preview-wrap').classList.remove('hidden');
+      msg(r.ai_used ? '' : '<div class="notice" style="margin-top:8px">' + esc(r.error || '未调用 AI，已按模板整理') + '</div>');
+    } catch (e) {
+      msg('<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '让 AI 客服整理';
+    }
+  };
+  $('#fb-submit').onclick = async () => {
+    const raw = $('#fb-raw').value.trim();
+    const md = $('#fb-preview').value.trim();
+    if (!md) return;
+    const btn = $('#fb-submit');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/support/tickets', {
+        method: 'POST',
+        body: { raw_text: raw, title: meta.title, category: meta.category, severity: meta.severity, markdown: md, ai_used: meta.ai_used },
+      });
+      msg('<div class="notice green" style="margin-top:8px">已提交给开发者：#' + r.ticket.id + '「' + esc(r.ticket.title) + '」。开发者会在「管理后台 → 反馈 / 申诉」看到这份文档。</div>');
+      $('#fb-preview-wrap').classList.add('hidden');
+      toast('已提交给开发者', 'success');
+    } catch (e) {
+      msg('<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>');
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  $('#fb-mine').onclick = async () => {
+    const box = $('#fb-mine-list');
+    try {
+      const r = await api('/api/support/tickets');
+      const items = r.items || [];
+      box.innerHTML = items.length
+        ? '<div class="muted small" style="margin-top:10px">我的提交记录</div>' + items.map((t) =>
+            '<div class="kv"><span>#' + t.id + ' ' + esc(t.title) + '</span>' +
+            '<span class="tag ' + (t.status === 'resolved' ? 'green' : t.status === 'rejected' ? 'gray' : 'amber') + '">' +
+            esc(t.status_label || t.status) + '</span></div>').join('')
+        : '<div class="muted small" style="margin-top:10px">还没有提交记录</div>';
+    } catch (e) {
+      box.innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>';
+    }
+  };
 }
 
 /* ============================================================ 我的 API Key */
@@ -1572,9 +1698,10 @@ async function viewBilling() {
 
 /* ============================================================ 管理后台 */
 async function viewAdmin() {
-  const [ov, orders, fb, codes] = await Promise.all([
+  const [ov, orders, fb, codes, sup] = await Promise.all([
     api('/api/admin/overview'), api('/api/admin/orders?status=pending'),
     api('/api/admin/feedback?status=pending'), api('/api/admin/codes'),
+    api('/api/admin/support/tickets'),
   ]);
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>管理后台</h2><div class="sub">确认收款、审核建议、发放兑换码与授权</div></div></div>' +
@@ -1599,6 +1726,28 @@ async function viewAdmin() {
           '</span><span class="chips"><button class="btn small btn-success" data-fb-ok="' + f.id + '">采纳</button>' +
           '<button class="btn small danger" data-fb-no="' + f.id + '">拒绝</button></span></div>').join('')
         : '<div class="empty">没有待审建议</div>') +
+    '</div>' +
+    '<div class="card"><h3>反馈 / 申诉工单（AI 客服整理）</h3>' +
+      '<p class="muted small">AI 客服把用户零碎的话整理成文档提交到这里；每份文档也保存在服务器 data/support/ 目录。</p>' +
+      (sup.items.length
+        ? '<div class="chips" style="margin-bottom:8px"><button class="btn small" id="btn-export-tickets" type="button">导出全部为 Markdown</button></div>' +
+          sup.items.map((t) => '<div class="card" style="padding:12px 14px;margin-bottom:10px">' +
+            '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
+              '<strong>#' + t.id + ' ' + esc(t.title) + '</strong>' +
+              '<span class="chips">' +
+                '<span class="tag ' + (t.status === 'resolved' ? 'green' : t.status === 'rejected' ? 'gray' : 'amber') + '">' + esc(t.status_label || t.status) + '</span>' +
+                '<button class="btn small" data-ticket-status="processing" data-ticket-id="' + t.id + '">处理中</button>' +
+                '<button class="btn small btn-success" data-ticket-status="resolved" data-ticket-id="' + t.id + '">已解决</button>' +
+                '<button class="btn small danger" data-ticket-status="rejected" data-ticket-id="' + t.id + '">拒绝</button>' +
+              '</span>' +
+            '</div>' +
+            '<div class="muted small">' + esc(t.username || '') + ' · ' + esc(t.category) + ' · 严重程度 ' + esc(t.severity) + ' · ' + esc(String(t.created_at || '').slice(0, 16).replace('T', ' ')) + '</div>' +
+            '<details style="margin-top:6px"><summary class="small">查看整理后的文档</summary>' +
+              '<div class="md">' + mdToHtml(t.organized_md || '') + '</div>' +
+              '<div class="muted small" style="margin-top:6px">用户原话：' + esc(t.raw_text || '') + '</div>' +
+            '</details>' +
+          '</div>').join('')
+        : '<div class="empty">暂无反馈 / 申诉</div>') +
     '</div>' +
     '<div class="grid cols-2">' +
       '<div class="card"><h3>生成兑换码</h3>' +
@@ -1641,6 +1790,36 @@ async function viewAdmin() {
   };
   $$('#main [data-fb-ok]').forEach((b) => { b.onclick = () => decide(b.dataset.fbOk, true); });
   $$('#main [data-fb-no]').forEach((b) => { b.onclick = () => decide(b.dataset.fbNo, false); });
+  $$('#main [data-ticket-status]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        const r = await api('/api/admin/support/tickets/' + b.dataset.ticketId + '/status', {
+          method: 'POST',
+          body: { status: b.dataset.ticketStatus },
+        });
+        toast(r.message || '已更新', 'success');
+        viewAdmin();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+  });
+  const exportTickets = $('#btn-export-tickets');
+  if (exportTickets) {
+    exportTickets.onclick = () => {
+      const md = sup.items.map((t) =>
+        '---\n\n# ' + t.id + ' · ' + t.title + '\n\n' +
+        '- 提交人：' + (t.username || '') + '\n- 分类：' + t.category + '\n- 严重程度：' + t.severity + '\n' +
+        '- 状态：' + (t.status_label || t.status) + '\n- 时间：' + (t.created_at || '') + '\n\n' +
+        (t.organized_md || '') + '\n\n## 用户原话\n\n' + (t.raw_text || '') + '\n').join('\n');
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = '反馈申诉_' + new Date().toISOString().slice(0, 10) + '.md';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+  }
   $('#btn-code-create').onclick = async () => {
     try {
       const r = await api('/api/admin/codes', { method: 'POST', body: { kind: $('#code-kind').value, value: Number($('#code-value').value), max_uses: Number($('#code-uses').value), note: $('#code-note').value, expires_days: 90 } });

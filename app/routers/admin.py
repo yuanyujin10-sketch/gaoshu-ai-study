@@ -44,6 +44,9 @@ def overview():
         counts["pending_feedback"] = conn.execute(
             "SELECT COUNT(*) AS c FROM feedback WHERE status = 'pending'"
         ).fetchone()["c"]
+        counts["pending_support"] = conn.execute(
+            "SELECT COUNT(*) AS c FROM support_tickets WHERE status = 'pending'"
+        ).fetchone()["c"]
     return counts
 
 

@@ -10,8 +10,10 @@ import re
 from pathlib import Path
 
 from . import kb, llm
+from .help import HELP_GUIDE, offline_support_answer
 
 SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "内置AI.md"
+SUPPORT_SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "客服.md"
 _FALLBACK_SKILL = (
     "你是「高数 AI 学习包」的内置 AI，专门辅导《高等数学（同济第七版·上册）》的期末考试。"
     "回答时先定位考点（第X章·第X节），再讲知识点、做题思路，公式用 LaTeX，"
@@ -105,6 +107,137 @@ def ask_builtin(
         return {"answer": answer, "sources": sources, "ai_used": True}
     except llm.LLMError as e:
         return {"answer": _fallback_answer(hits, e.message), "sources": sources, "ai_used": False}
+
+
+# ---------------------------------------------------------------- AI 客服（帮助 + 反馈整理）
+SUPPORT_CATEGORIES = ["使用咨询", "故障报错", "功能建议", "收费与退款", "账号与 API Key", "内容问题", "其他"]
+
+
+def support_skill_text() -> str:
+    try:
+        base = SUPPORT_SKILL_PATH.read_text(encoding="utf-8")
+    except OSError:
+        base = "你是「高数 AI 学习包」的 AI 客服，只依据帮助文档回答软件功能与操作问题。"
+    return base + "\n\n" + HELP_GUIDE
+
+
+def ask_support(
+    cfg: dict | None,
+    question: str,
+    page_context: str = "",
+    history: list[dict] | None = None,
+) -> dict:
+    question = (question or "").strip()[:4000]
+    page_context = (page_context or "").strip()[:300]
+    if not cfg:
+        return {
+            "answer": offline_support_answer(question, page_context),
+            "sources": [],
+            "ai_used": False,
+        }
+    messages: list[dict] = [{"role": "system", "content": support_skill_text()}]
+    for m in (history or [])[-8:]:
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
+            messages.append({"role": m["role"], "content": str(m["content"])[:2000]})
+    parts = []
+    if page_context:
+        parts.append(f"【用户当前所在页面】{page_context}")
+    parts.append(f"【用户的问题】{question}")
+    parts.append(
+        "请只依据帮助文档与当前页面回答，先给结论，再分步骤说清在界面哪里、点什么；"
+        "不要编造帮助文档里没有的功能；不要输出空话。"
+    )
+    messages.append({"role": "user", "content": "\n\n".join(parts)})
+    try:
+        answer = llm.call_chat(cfg, messages, temperature=0.2, timeout=90.0)
+        return {"answer": answer, "sources": [], "ai_used": True}
+    except llm.LLMError as e:
+        return {
+            "answer": f"（AI 客服本次调用失败：{e.message}）\n\n{offline_support_answer(question, page_context)}",
+            "sources": [],
+            "ai_used": False,
+        }
+
+
+def ticket_template(
+    raw_text: str, title: str = "用户反馈", category: str = "其他", severity: str = "中"
+) -> str:
+    return (
+        f"# {title}\n\n"
+        f"- 分类：{category}\n- 严重程度：{severity}\n- 提交时间：（提交时自动补全）\n\n"
+        "## 问题描述\n" + (raw_text or "").strip()[:4000] + "\n\n"
+        "## 影响\n（待补充）\n\n"
+        "## 期望处理结果\n（待补充）\n\n"
+        "> 以上为按模板整理的原始描述；配置 API Key 后 AI 客服会自动整理成更完整的反馈文档。"
+    )
+
+
+def organize_support(cfg: dict | None, raw_text: str) -> dict:
+    """把用户零碎的反馈/不满整理成结构化申诉文档。"""
+    raw = (raw_text or "").strip()[:4000]
+    offline = {
+        "ai_used": False,
+        "title": "用户反馈",
+        "category": "其他",
+        "severity": "中",
+        "markdown": ticket_template(raw),
+        "error": None,
+    }
+    if not raw:
+        offline["error"] = "内容为空"
+        return offline
+    if not cfg:
+        offline["error"] = "尚未配置 API Key，已按模板整理，可手动修改后再提交"
+        return offline
+    prompt = (
+        "请把用户的反馈/不满整理成一份给开发者看的「反馈 / 申诉」文档。要求：忠实保留用户说的事实，"
+        "不要编造细节；用户没说的信息（如期望结果）写「未说明」，不要替用户承诺；不要写入 API Key、密码等敏感内容。\n\n"
+        "只输出一个 JSON 对象：\n"
+        '{"title":"一句话标题（≤30字）",'
+        '"category":"使用咨询|故障报错|功能建议|收费与退款|账号与 API Key|内容问题|其他",'
+        '"severity":"低|中|高","markdown":"完整的 Markdown 文档"}\n'
+        "markdown 结构：\n"
+        "# 标题\n\n- 分类：…\n- 严重程度：…\n\n"
+        "## 问题描述\n（整理后的描述，保留用户原意）\n\n"
+        "## 影响\n（对学习/使用的影响）\n\n"
+        "## 期望处理结果\n（用户期望，没提就写未说明）\n\n"
+        "## 用户原话\n（引用用户原话）\n\n"
+        "全部用简体中文。\n\n"
+        f"【用户的原话】\n{raw}"
+    )
+    messages = [
+        {"role": "system", "content": "你是严谨的产品客服文档整理助手，只整理事实，不编造。"},
+        {"role": "user", "content": prompt},
+    ]
+    try:
+        answer = llm.call_chat(cfg, messages, temperature=0.2, timeout=90.0)
+    except llm.LLMError as e:
+        offline["error"] = f"AI 整理失败：{e.message}；已按模板整理"
+        return offline
+    obj = llm.parse_json_block(answer)
+    if not obj:
+        offline["markdown"] = answer[:8000]
+        offline["ai_used"] = True
+        offline["error"] = "AI 返回格式异常，已直接使用其文本"
+        return offline
+    title = str(obj.get("title") or "用户反馈").strip()[:60] or "用户反馈"
+    category = str(obj.get("category") or "其他").strip()
+    if category not in SUPPORT_CATEGORIES:
+        category = "其他"
+    severity = str(obj.get("severity") or "中").strip()
+    if severity not in ("低", "中", "高"):
+        severity = "中"
+    md = str(obj.get("markdown") or "").strip()
+    if not md:
+        md = ticket_template(raw, title, category, severity)
+    return {
+        "ai_used": True,
+        "title": title,
+        "category": category,
+        "severity": severity,
+        "markdown": md[:8000],
+        "error": None,
+    }
 
 
 # ---------------------------------------------------------------- 资料分析
