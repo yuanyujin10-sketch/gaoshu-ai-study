@@ -603,6 +603,7 @@ function bindAuth() {
 
 /* ============================================================ 导航与视图调度 */
 const NAV = [
+  { id: 'dashboard', label: '应考首页', icon: '🏠' },
   { id: 'plan', label: '考情与复习计划', icon: '🗓️' },
   { id: 'lectures', label: '速成课', icon: '🎬' },
   { id: 'quiz', label: '抽题模式', icon: '🎲' },
@@ -611,7 +612,6 @@ const NAV = [
   { id: 'points', label: '课本', icon: '📚' },
 ];
 const SETTINGS_NAV = [
-  { id: 'dashboard', label: '应考首页', icon: '🏠' },
   { id: 'key', label: '我的 API Key', icon: '🔑' },
   { id: 'account', label: '账号与设备', icon: '👤' },
   { id: 'billing', label: '收费与邀请', icon: '💳' },
@@ -685,50 +685,112 @@ function bindGotoPoint(root) {
   });
 }
 
-/* ============================================================ 首页 */
+/* ============================================================ 首页：使用前自检 */
+const PREFLIGHT_STATUS = {
+  ok: { icon: '✅', label: '通过' },
+  warn: { icon: '⚠️', label: '建议检查' },
+  fail: { icon: '❌', label: '未通过' },
+  skip: { icon: '⏳', label: '未检测' },
+};
+
 async function viewDashboard() {
-  const t = await ensureTaxonomy();
-  const s = t.stats;
   const u = state.user;
-  const planLine = u.plan_expires_at
-    ? '<span class="tag green">套餐有效期至 ' + esc(String(u.plan_expires_at).slice(0, 10)) + '</span>'
-    : '<span class="tag amber">未开通套餐 · 内测版可免费开通</span>';
   $('#main').innerHTML =
-    '<div class="card hero">' +
-      '<h2>你好，' + esc(u.username) + ' 👋</h2>' +
-      '<p>当前是「应考模式」：考情与复习计划、模拟卷生成、课本、题库和速成课一步到位。先选一个入口开始。</p>' +
-      '<div class="chips">' +
-        '<button class="btn small" data-go="plan">考情与复习计划</button>' +
-        '<button class="btn small" data-go="mock">生成模拟卷</button>' +
-        '<button class="btn small" data-go="points">打开课本</button>' +
-        '<button class="btn small" data-go="lectures">看速成课</button>' +
+    '<div class="page-head"><div><h2>应考首页</h2>' +
+      '<div class="sub">你好，' + esc(u.username) + '。开始使用前，一次检查账号、AI 服务、学习资料和本机组件是否就绪。</div></div></div>' +
+    '<div class="card preflight-top">' +
+      '<div class="preflight-top-main">' +
+        '<div><h3>使用前自检</h3><div class="muted small" id="preflight-summary">正在检查…</div></div>' +
+        '<div class="chips">' +
+          '<button class="btn primary" id="btn-preflight-deep" type="button">一键检测全部（含 AI 实测）</button>' +
+          '<button class="btn small" id="btn-preflight-quick" type="button">仅重新检查配置</button>' +
+        '</div>' +
       '</div>' +
+      '<div class="muted small preflight-note">快速检查只看配置和本地文件，不消耗额度；「一键检测全部」会真实调用一次文本模型、视觉模型和本地 OCR（消耗很少额度，通常几秒钟）。</div>' +
     '</div>' +
-    '<div class="grid cols-2">' +
-      '<div class="mode-card"><div class="mode-title">📈 应考模式 <span class="tag primary">当前开发</span></div>' +
-        '<p class="muted small">按考点分类复习；上传模拟题/复习PPT/真题让 AI 找突击点；配合速成课、模拟卷和右侧 AI 老师。</p>' +
-        '<button class="btn small primary" data-go="points">进入应考模式</button></div>' +
-      '<div class="mode-card disabled"><div class="mode-title">📖 学习模式 <span class="tag gray">暂未开放</span></div>' +
-        '<p class="muted small">按章节系统学习，具体内容后续版本开放。</p>' +
-        '<button class="btn small" disabled>敬请期待</button></div>' +
-    '</div>' +
-    '<div class="grid cols-4">' +
-      '<div class="stat-card"><div class="num">' + s.chapters + '</div><div class="label">章（教材目录）</div></div>' +
-      '<div class="stat-card"><div class="num">' + s.sections + '</div><div class="label">节 · 考点</div></div>' +
-      '<div class="stat-card"><div class="num">' + s.lectures + '</div><div class="label">速成课讲数</div></div>' +
-      '<div class="stat-card"><div class="num">' + s.lecture_topics + '</div><div class="label">速成课要点</div></div>' +
-    '</div>' +
-    '<div class="card">' +
-      '<h3>我的状态</h3>' +
-      '<div class="kv"><span>账号</span><span>' + esc(u.username) + (u.is_admin ? '（管理员）' : '') + '</span></div>' +
-      '<div class="kv"><span>套餐</span><span>' + planLine + '</span></div>' +
-      '<div class="kv"><span>下次下单减免</span><span>' + (u.discount_percent || 0) + '%</span></div>' +
-      '<div class="chips" style="margin-top:10px">' +
-        '<button class="btn small" data-go="key">配置 / 查看 API Key</button>' +
-        '<button class="btn small" data-go="billing">查看套餐与邀请</button>' +
-      '</div>' +
-    '</div>';
+    '<div id="preflight-items"><div class="empty"><span class="spinner"></span>检查中…</div></div>' +
+    '<div class="card"><h3>检查通过后，从这里开始</h3><div class="chips">' +
+      '<button class="btn small" data-go="plan">考情与复习计划</button>' +
+      '<button class="btn small" data-go="mock">生成模拟卷</button>' +
+      '<button class="btn small" data-go="points">打开课本</button>' +
+      '<button class="btn small" data-go="bank">题库</button>' +
+      '<button class="btn small" data-go="lectures">速成课</button>' +
+    '</div></div>';
+
+  let running = false;
+  const deepBtn = $('#btn-preflight-deep');
+  const quickBtn = $('#btn-preflight-quick');
+
+  const renderPreflight = (data) => {
+    const s = data.summary || {};
+    const fail = s.fail || 0;
+    const warn = s.warn || 0;
+    const skip = s.skip || 0;
+    const ok = s.ok || 0;
+    let summary = '';
+    if (fail) summary = '有 ' + fail + ' 项未通过，把下面的问题处理完就能正常使用';
+    else if (warn) summary = '基本就绪，有 ' + warn + ' 项建议检查';
+    else if (skip) summary = '配置检查通过，还有 ' + skip + ' 项实测没跑，点「一键检测全部」';
+    else summary = '全部就绪（' + ok + ' 项通过）';
+    if (data.checked_at) summary += ' · 检测时间 ' + String(data.checked_at).slice(0, 19).replace('T', ' ');
+    const sumEl = $('#preflight-summary');
+    if (sumEl) sumEl.textContent = summary;
+
+    const order = [];
+    const groups = {};
+    (data.items || []).forEach((it) => {
+      if (!groups[it.group]) { groups[it.group] = []; order.push(it.group); }
+      groups[it.group].push(it);
+    });
+    const itemsEl = $('#preflight-items');
+    if (!itemsEl) return;
+    itemsEl.innerHTML = order.map((group) =>
+      '<div class="card pf-group"><h3>' + esc(group) + '</h3>' +
+        groups[group].map((it) => {
+          const meta = PREFLIGHT_STATUS[it.status] || { icon: '•', label: it.status };
+          return '<div class="pf-item ' + esc(it.status) + '">' +
+            '<div class="pf-icon">' + meta.icon + '</div>' +
+            '<div class="pf-main"><div class="pf-label">' + esc(it.label) +
+              ' <span class="pf-badge">' + esc(meta.label) + '</span></div>' +
+              '<div class="pf-detail">' + esc(it.detail || '') + '</div></div>' +
+            (it.action ? '<button class="btn small" type="button" data-preflight-view="' + esc(it.action.view) + '">' +
+              esc(it.action.label || '去处理') + '</button>' : '') +
+          '</div>';
+        }).join('') +
+      '</div>').join('');
+    $$('#preflight-items [data-preflight-view]').forEach((b) => {
+      b.onclick = () => showView(b.dataset.preflightView);
+    });
+  };
+
+  const runPreflight = async (deep) => {
+    if (running) return;
+    running = true;
+    deepBtn.disabled = true;
+    quickBtn.disabled = true;
+    const oldText = deepBtn.textContent;
+    if (deep) deepBtn.innerHTML = '<span class="spinner"></span>正在实测 AI / 视觉 / OCR…';
+    const sumEl = $('#preflight-summary');
+    if (sumEl) sumEl.textContent = deep ? '正在实际调用文本模型、视觉模型和本地 OCR…' : '正在检查配置和本地文件…';
+    try {
+      const data = await api('/api/preflight', { method: 'POST', body: { deep } });
+      renderPreflight(data);
+    } catch (e) {
+      const itemsEl = $('#preflight-items');
+      if (itemsEl) itemsEl.innerHTML = '<div class="card"><div class="notice red">检测失败：' + esc(e.message || e) + '</div></div>';
+      if (sumEl) sumEl.textContent = '检测失败';
+    } finally {
+      running = false;
+      deepBtn.disabled = false;
+      quickBtn.disabled = false;
+      deepBtn.textContent = oldText;
+    }
+  };
+
+  deepBtn.onclick = () => runPreflight(true);
+  quickBtn.onclick = () => runPreflight(false);
   $$('#main [data-go]').forEach((b) => { b.onclick = () => showView(b.dataset.go); });
+  runPreflight(false);
 }
 
 /* ============================================================ 课本：原书 PDF 逐页阅读 */

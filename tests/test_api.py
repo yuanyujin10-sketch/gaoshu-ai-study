@@ -175,6 +175,18 @@ def test_material_upload_offline(client):
     assert r.status_code == 400
 
 
+def test_preflight_checks(client):
+    token, _, _ = _register(client, "preflightuser")
+    r = client.post("/api/preflight", headers=_auth(token), json={"deep": False})
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["items"]
+    ids = {it["id"] for it in data["items"]}
+    assert {"account", "api_key", "bank", "kb", "ocr", "pdf_generation"} <= ids
+    assert next(it for it in data["items"] if it["id"] == "account")["status"] == "ok"
+    assert next(it for it in data["items"] if it["id"] == "api_key")["status"] == "fail"
+
+
 def test_billing_referral_feedback_codes(client):
     # 测试环境里直接注册一个账号并设为管理员（生产环境第一个注册的账号是管理员）
     from app.db import connect
