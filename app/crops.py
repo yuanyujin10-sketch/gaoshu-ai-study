@@ -419,6 +419,83 @@ def delete_crop(card_id: str) -> None:
 QUESTION_SPLIT_RE = re.compile(r"^(解|证)(?!明)")
 _question_lock = threading.Lock()
 
+# “解 / 证”作答标签的模板。先做便宜的模板匹配；匹配不到再退回整图 OCR。
+# 样例来自不同字号/版面的题卡；抽题时不能每张都等 OCR。
+SOLUTION_TEMPLATE_FILES = {
+    "jie_a": "solution_jie_a.png",
+    "jie_b": "solution_jie_b.png",
+    "jie_c": "solution_jie_c.png",
+    "zheng_a": "solution_zheng_a.png",
+}
+SOLUTION_TEMPLATE_SCALES = (0.85, 0.95, 1.05, 1.15)
+SOLUTION_TEMPLATE_THRESHOLD = 0.86
+_solution_templates: list[tuple[str, np.ndarray]] | None = None
+_solution_templates_lock = threading.Lock()
+
+
+def _get_solution_templates() -> list[tuple[str, np.ndarray]]:
+    global _solution_templates
+    if _solution_templates is None:
+        with _solution_templates_lock:
+            if _solution_templates is None:
+                from PIL import Image
+
+                items: list[tuple[str, np.ndarray]] = []
+                for name, filename in SOLUTION_TEMPLATE_FILES.items():
+                    path = ASSETS_DIR / filename
+                    try:
+                        gray = np.array(Image.open(path).convert("L"))
+                    except OSError as e:
+                        raise RuntimeError(f"缺少作答标签模板：{path}（{e}）") from e
+                    items.append((name, gray))
+                _solution_templates = items
+    return _solution_templates
+
+
+def _fast_solution_marker(img: np.ndarray) -> tuple[float, int, int, str] | None:
+    """用模板在题卡截图左侧找“解 / 证”标签，返回 (score, y, x, 模板名)。"""
+    import cv2
+
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY) if img.ndim == 3 else img
+    h, w = gray.shape[:2]
+    min_y = max(18, int(h * 0.025))
+    max_x = max(1, int(w * 0.28))
+    best: tuple[float, int, int, str] | None = None
+    for name, tmpl in _get_solution_templates():
+        for scale in SOLUTION_TEMPLATE_SCALES:
+            t = cv2.resize(tmpl, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+            if t.shape[0] >= h or t.shape[1] >= w:
+                continue
+            res = cv2.matchTemplate(gray, t, cv2.TM_CCOEFF_NORMED)
+            res[:, max_x:] = -1
+            if min_y > 0:
+                res[:min_y, :] = -1
+            _, score, _, loc = cv2.minMaxLoc(res)
+            if best is None or score > best[0]:
+                best = (float(score), int(loc[1]), int(loc[0]), name)
+    if best is not None and best[0] >= SOLUTION_TEMPLATE_THRESHOLD:
+        return best
+    return None
+
+
+def _save_question_image(card_id: str, img: np.ndarray, top: int, method: str) -> bool:
+    try:
+        from PIL import Image as PILImage
+
+        PILImage.fromarray(img[:top, :, :]).save(
+            CROP_DIR / f"{card_id}_q.png", format="PNG", optimize=True
+        )
+        (CROP_DIR / f"{card_id}_q.json").write_text(
+            json.dumps(
+                {"ok": True, "split_y": top, "height": top, "method": method},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
 
 def question_image_path(card_id: str) -> Path:
     return CROP_DIR / f"{card_id}_q.png"
@@ -427,8 +504,8 @@ def question_image_path(card_id: str) -> Path:
 def question_image(card_id: str) -> bool:
     """从单题截图中分离出“题目”部分（解析起始行之前），供抽题模式遮挡答案。
 
-    解析起始行（原书里的“解”/“证”）用 OCR 找，缓存 `{id}_q.png`；找不到则缓存失败标记，
-    抽题页会回退显示完整题卡。OCR 识别不到“解”时（标签常被低置信度过滤），降低置信度重试。
+    先用“解 / 证”字形模板做毫秒级匹配，置信度不够才退回整图 OCR；结果缓存为
+    `{id}_q.png`，找不到则缓存失败标记，抽题页会回退显示完整题卡。
     """
     crop_path = crop_url_path(card_id)
     if not crop_path.exists():
@@ -446,6 +523,12 @@ def question_image(card_id: str) -> bool:
     except Exception:  # noqa: BLE001
         return False
     h, w = img.shape[:2]
+    # 绝大多数题卡用模板就能定位“解/证”，不用等整图 OCR。
+    fast = _fast_solution_marker(img)
+    if fast is not None:
+        top = max(1, int(fast[1]) - 8)
+        if top >= 20 and _save_question_image(card_id, img, top, f"template:{fast[3]}"):
+            return True
     result = None
     try:
         with _question_lock:
@@ -478,19 +561,7 @@ def question_image(card_id: str) -> bool:
     top = max(1, int(y0) - 8)
     if top < 20:
         return False
-    try:
-        from PIL import Image as PILImage
-
-        PILImage.open(crop_path).convert("RGB").crop((0, 0, w, top)).save(
-            qpath, format="PNG", optimize=True
-        )
-        qjson.write_text(
-            json.dumps({"ok": True, "split_y": top, "height": top}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-    except Exception:  # noqa: BLE001
-        return False
-    return True
+    return _save_question_image(card_id, img, top, "ocr")
 
 
 def has_crop(card_id: str) -> bool:
