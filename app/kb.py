@@ -25,6 +25,7 @@ EX_TITLE_RE = re.compile(
     r"^###\s+([＊*]?)(习题|总习题)\s*([0-9]+[-–][0-9]+|[一二三四五六七八九十]+)\s*(.*?)\s*$"
 )
 LECTURE_RE = re.compile(r"^##\s+(g\d+)\s*[·•]\s*(.+?)\s*$")
+LECTURE_BOUNDARY_RE = re.compile(r"^#{1,2}(?:\s|$)")
 TOPIC_RE = re.compile(
     r"^###\s+(?:(\d{1,2}:\d{2}\s*[–\-—~]\s*\d{1,2}:\d{2})[\s　]*)?(.+?)\s*$"
 )
@@ -182,6 +183,11 @@ def _map_lecture_chapters(title: str) -> list[str]:
     return ids
 
 
+def _non_teaching_title(title: str) -> bool:
+    # 只匹配整讲标题，不按编号、标题中的关键词或讲内小节过滤。
+    return "".join(title.split()).strip("。.!！?？:：") in {"课程通知", "结课"}
+
+
 def _parse_lectures(lines: list[str]) -> list[dict]:
     lectures: list[dict] = []
     cur: dict | None = None
@@ -195,9 +201,13 @@ def _parse_lectures(lines: list[str]) -> list[dict]:
             cur_topic = None
 
     for i, line in enumerate(lines, 1):
-        m = LECTURE_RE.match(line)
-        if m:
+        if LECTURE_BOUNDARY_RE.match(line):
+            # 跳过的讲次和附录也必须截断上一讲及其最后一个知识点。
             close_topic(i - 1)
+            cur = None
+            m = LECTURE_RE.match(line)
+            if not m or _non_teaching_title(m.group(2)):
+                continue
             cur = {
                 "id": m.group(1),
                 "title": m.group(2),
@@ -208,10 +218,6 @@ def _parse_lectures(lines: list[str]) -> list[dict]:
             lectures.append(cur)
             continue
         if cur is None:
-            continue
-        if line.startswith("## "):
-            close_topic(i - 1)
-            cur = None
             continue
         m = TOPIC_RE.match(line)
         if m:
@@ -226,20 +232,21 @@ def _parse_lectures(lines: list[str]) -> list[dict]:
     close_topic(len(lines))
     for lec in lectures:
         lec["chapter_ids"] = _map_lecture_chapters(lec["title"])
-        lec["line_end"] = _lecture_end(lines, lec)
+        lec["line_end"] = _lecture_end(lines, lec["line_start"])
     return lectures
 
 
-def _lecture_end(lines: list[str], lec: dict) -> int:
+def _lecture_end(lines: list[str], start: int) -> int:
     """上一讲结束行 = 下一个一级/二级标题（下一讲或附录）行 - 1。"""
-    for i in range(lec["line_start"], len(lines)):
-        if lines[i].startswith("# ") or lines[i].startswith("## "):
+    for i in range(start, len(lines)):
+        if LECTURE_BOUNDARY_RE.match(lines[i]):
             return i  # i 是从 0 开始的下标，等于上一行号
     return len(lines)
 
 
 # ---------------------------------------------------------------- 构建
 def build_kb() -> dict:
+    global _kb, _chunks, _index
     tb_lines = _read_lines(TEXTBOOK_FILE)
     ex_lines = _read_lines(EXERCISE_FILE)
     lec_lines = _read_lines(LECTURE_FILE)
@@ -315,6 +322,7 @@ def build_kb() -> dict:
     config.CHUNKS_PATH.write_text(
         json.dumps(chunks, ensure_ascii=False), encoding="utf-8"
     )
+    _kb, _chunks, _index = kb, chunks, None
     return kb
 
 
@@ -509,48 +517,39 @@ _kb: dict | None = None
 _chunks: list[dict] | None = None
 _index: _BM25 | None = None
 
-# 速成课清单里不展示的「课程通知」「结课」；保留原始 md，读取时过滤
-HIDDEN_LECTURE_IDS = {"g03", "g12"}
-HIDDEN_LECTURE_TITLES = {"课程通知", "结课"}
-
-
-def _filter_hidden_lectures(kb: dict) -> dict:
-    lectures = kb.get("lectures") or []
-    hidden = [l for l in lectures if l.get("id") in HIDDEN_LECTURE_IDS or l.get("title") in HIDDEN_LECTURE_TITLES]
-    if not hidden:
-        return kb
-    hidden_ids = {l.get("id") for l in hidden}
-    kb["lectures"] = [l for l in lectures if l.get("id") not in hidden_ids]
-    removed_topics = sum(len(l.get("sections") or []) for l in hidden)
-    stats = kb.setdefault("stats", {})
-    stats["lectures"] = len(kb["lectures"])
-    stats["lecture_topics"] = max(0, int(stats.get("lecture_topics") or 0) - removed_topics)
-    for ch, topics in (kb.get("lecture_topics_by_chapter") or {}).items():
-        kb["lecture_topics_by_chapter"][ch] = [
-            t for t in topics if t.get("lecture_id") not in hidden_ids
-        ]
-    return kb
-
 
 def ensure_kb() -> None:
-    if not config.KB_PATH.exists() or not config.CHUNKS_PATH.exists():
-        build_kb()
+    global _kb, _chunks
+    if _kb is not None and _chunks is not None:
+        return
+    # 旧版讲义原文没有改动，不能仅靠时间戳判断；两份缓存也可能只更新了一份。
+    source = config.MD_DIR / LECTURE_FILE
+    if config.KB_PATH.exists() and config.CHUNKS_PATH.exists() and (
+        not source.exists() or source.stat().st_mtime_ns <= min(
+            config.KB_PATH.stat().st_mtime_ns, config.CHUNKS_PATH.stat().st_mtime_ns
+        )
+    ):
+        data = json.loads(config.KB_PATH.read_text(encoding="utf-8"))
+        chunks = json.loads(config.CHUNKS_PATH.read_text(encoding="utf-8"))
+        titles = {lec["id"]: lec["title"] for lec in data["lectures"]}
+        if not any(_non_teaching_title(lec["title"]) for lec in data["lectures"]) and all(
+            c.get("lecture_id") in titles and c["heading"].startswith(titles[c["lecture_id"]] + " / ")
+            for c in chunks if c.get("source") == "速成课"
+        ):
+            _kb, _chunks = data, chunks
+            return
+    build_kb()
 
 
 def load_kb() -> dict:
-    global _kb
     if _kb is None:
         ensure_kb()
-        _kb = _filter_hidden_lectures(json.loads(config.KB_PATH.read_text(encoding="utf-8")))
     return _kb
 
 
 def load_chunks() -> list[dict]:
-    global _chunks
     if _chunks is None:
         ensure_kb()
-        raw = json.loads(config.CHUNKS_PATH.read_text(encoding="utf-8"))
-        _chunks = [c for c in raw if c.get("lecture_id") not in HIDDEN_LECTURE_IDS]
     return _chunks
 
 
@@ -713,17 +712,12 @@ def lecture_detail(lecture_id: str) -> dict | None:
     start = None
     for i, line in enumerate(lec_lines, 1):
         m = LECTURE_RE.match(line)
-        if m and m.group(1) == lecture_id:
+        if m and m.group(1) == lecture_id and m.group(2) == lec["title"]:
             start = i
             break
     if start is None:
         return None
-    end = len(lec_lines)
-    for i in range(start + 1, len(lec_lines) + 1):
-        line = lec_lines[i - 1]
-        if line.startswith("# ") or line.startswith("## "):
-            end = i - 1
-            break
+    end = _lecture_end(lec_lines, start)
 
     topics: list[dict] = []
     cur: dict | None = None

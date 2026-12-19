@@ -17,6 +17,7 @@ def _register(client, username):
     )
     assert r.status_code == 200, r.text
     data = r.json()
+    assert data["user"]["is_admin"] is False
     return data["token"], data["user"]
 
 

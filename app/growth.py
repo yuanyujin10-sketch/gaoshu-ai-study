@@ -48,6 +48,8 @@ def share_count(conn, user_id: int) -> int:
 
 
 def eligible(conn, user_id: int) -> bool:
+    if not conn.execute("SELECT 1 FROM users WHERE id = ? AND is_admin = 0", (user_id,)).fetchone():
+        return False
     g = settings()
     need_fb = max(1, int(g.get("feedback_required", 3) or 3))
     need_share = max(1, int(g.get("share_required", 3) or 3))
@@ -55,15 +57,12 @@ def eligible(conn, user_id: int) -> bool:
 
 
 def grant_forever(conn, user_id: int) -> bool:
-    row = conn.execute("SELECT plan, is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not row:
-        return False
-    if row["is_admin"] or row["plan"] == "forever":
-        return False
-    conn.execute(
-        "UPDATE users SET plan = 'forever', plan_expires_at = NULL WHERE id = ?", (user_id,)
+    cur = conn.execute(
+        "UPDATE users SET plan = 'forever', plan_expires_at = NULL "
+        "WHERE id = ? AND is_admin = 0 AND plan <> 'forever'",
+        (user_id,),
     )
-    return True
+    return bool(cur.rowcount)
 
 
 def maybe_grant(conn, user_id: int) -> bool:
@@ -75,8 +74,9 @@ def maybe_grant(conn, user_id: int) -> bool:
 def record_share_visit(conn, user_id: int, visitor_token: str) -> bool:
     """记录一次独立访客；同一个访客重复打开不重复计数。返回是否新增。"""
     cur = conn.execute(
-        "INSERT OR IGNORE INTO share_visits (user_id, visitor_token, created_at) VALUES (?, ?, ?)",
-        (user_id, visitor_token, now_iso()),
+        "INSERT OR IGNORE INTO share_visits (user_id, visitor_token, created_at) "
+        "SELECT id, ?, ? FROM users WHERE id = ? AND is_admin = 0",
+        (visitor_token, now_iso(), user_id),
     )
     if cur.rowcount:
         maybe_grant(conn, user_id)
@@ -86,35 +86,39 @@ def record_share_visit(conn, user_id: int, visitor_token: str) -> bool:
 
 def convert_to_normal(conn, user_id: int) -> bool:
     """测试服 → 普通用户：从现在开始 3 天试用；已达标则直接永久免费。"""
-    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not row or row["is_admin"] or row["plan"] != "test":
-        return False
-    conn.execute(
-        "UPDATE users SET plan = 'trial', plan_expires_at = ? WHERE id = ?",
+    cur = conn.execute(
+        "UPDATE users SET plan = 'trial', plan_expires_at = ? "
+        "WHERE id = ? AND is_admin = 0 AND plan = 'test'",
         (add_days_iso(trial_days()), user_id),
     )
+    if not cur.rowcount:
+        return False
     maybe_grant(conn, user_id)
     return True
 
 
 def status(user_id: int) -> dict:
     with connect() as conn:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        row = conn.execute(
+            "SELECT plan, plan_expires_at, is_admin, referral_code FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
         if not row:
             return {}
         fb = feedback_count(conn, user_id)
         shares = share_count(conn, user_id)
     g = settings()
     plan = row["plan"]
-    code = row["referral_code"]
+    admin = bool(row["is_admin"])
+    code = None if admin else row["referral_code"]
     public_base = (g.get("public_base_url") or "").strip().rstrip("/")
     return {
         "plan": plan,
         "plan_expires_at": row["plan_expires_at"],
         "is_active": is_active_row(row),
-        "is_admin": bool(row["is_admin"]),
-        "is_test": plan == "test",
-        "is_forever": plan == "forever",
+        "is_admin": admin,
+        "is_test": not admin and plan == "test",
+        "is_forever": not admin and plan == "forever",
         "trial_days": trial_days(),
         "feedback_required": int(g.get("feedback_required", 3) or 3),
         "share_required": int(g.get("share_required", 3) or 3),
@@ -122,6 +126,6 @@ def status(user_id: int) -> dict:
         "share_visits": shares,
         "share_url_configured": bool((g.get("share_url") or "").strip()),
         "share_code": code,
-        "share_link": (public_base + "/s/" + code) if public_base else ("/s/" + code),
+        "share_link": (public_base + "/s/" + code) if code else None,
         "public_base_url": public_base,
     }

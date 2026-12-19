@@ -5,22 +5,17 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import ai, llm
+from ..business_records import TICKETS, admin_records
 from ..config import DATA_DIR
 from ..db import connect
 from ..deps import admin_user, current_user
+from ..ticket_privacy import STATUS_LABELS, write_ticket_file
 from ..utils import now_iso
 
 router = APIRouter(prefix="/api/support", tags=["support"])
 admin_router = APIRouter(
     prefix="/api/admin/support", tags=["admin"], dependencies=[Depends(admin_user)]
 )
-
-STATUS_LABELS = {
-    "pending": "待处理",
-    "processing": "处理中",
-    "resolved": "已解决",
-    "rejected": "已拒绝",
-}
 
 
 class OrganizeIn(BaseModel):
@@ -47,23 +42,6 @@ def _ticket_dict(row, with_md: bool = True) -> dict:
     if not with_md:
         d = {k: v for k, v in d.items() if k not in ("organized_md", "raw_text")}
     return d
-
-
-def _write_ticket_file(ticket_id, username, user_id, raw, title, category, severity, md, ts):
-    folder = DATA_DIR / "support"
-    folder.mkdir(parents=True, exist_ok=True)
-    content = (
-        f"# 反馈 / 申诉 #{ticket_id} · {title}\n\n"
-        f"- 提交人：{username}（user_id={user_id}）\n"
-        f"- 分类：{category}\n"
-        f"- 严重程度：{severity}\n"
-        f"- 提交时间：{ts}\n"
-        f"- 状态：待处理\n\n"
-        f"## 整理后的内容\n\n{md}\n\n---\n\n## 用户原话\n\n{raw}\n"
-    )
-    path = folder / f"ticket_{ticket_id}.md"
-    path.write_text(content, encoding="utf-8")
-    return path
 
 
 @router.post("/organize")
@@ -106,12 +84,10 @@ def create_ticket(payload: TicketIn, user: dict = Depends(current_user)):
             (user["id"], category, title, severity, raw, md, ts, ts),
         )
         ticket_id = cur.lastrowid
+        row = conn.execute(TICKETS + " WHERE r.id = ?", (ticket_id,)).fetchone()
         conn.commit()
-        row = conn.execute("SELECT * FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
     try:
-        _write_ticket_file(
-            ticket_id, user.get("username", ""), user["id"], raw, title, category, severity, md, ts
-        )
+        write_ticket_file(DATA_DIR / "support", row)
     except OSError:
         pass
     return {"ticket": _ticket_dict(row), "ai_used": ai_used}
@@ -121,7 +97,7 @@ def create_ticket(payload: TicketIn, user: dict = Depends(current_user)):
 def my_tickets(user: dict = Depends(current_user)):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM support_tickets WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+            TICKETS + " WHERE r.user_id = ? ORDER BY r.id DESC LIMIT 50",
             (user["id"],),
         ).fetchall()
     return {"items": [_ticket_dict(r, with_md=False) for r in rows]}
@@ -131,7 +107,7 @@ def my_tickets(user: dict = Depends(current_user)):
 def my_ticket(ticket_id: int, user: dict = Depends(current_user)):
     with connect() as conn:
         row = conn.execute(
-            "SELECT * FROM support_tickets WHERE id = ? AND user_id = ?",
+            TICKETS + " WHERE r.id = ? AND r.user_id = ?",
             (ticket_id, user["id"]),
         ).fetchone()
     if not row:
@@ -142,17 +118,7 @@ def my_ticket(ticket_id: int, user: dict = Depends(current_user)):
 @admin_router.get("/tickets")
 def admin_tickets(status: str = "all"):
     with connect() as conn:
-        if status in STATUS_LABELS:
-            rows = conn.execute(
-                "SELECT t.*, u.username FROM support_tickets t JOIN users u ON u.id = t.user_id "
-                "WHERE t.status = ? ORDER BY t.id DESC LIMIT 200",
-                (status,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT t.*, u.username FROM support_tickets t JOIN users u ON u.id = t.user_id "
-                "ORDER BY t.id DESC LIMIT 200"
-            ).fetchall()
+        rows = admin_records(conn, TICKETS, status if status in STATUS_LABELS else None)
     return {"items": [_ticket_dict(r) for r in rows]}
 
 
@@ -161,18 +127,13 @@ def update_ticket_status(ticket_id: int, payload: StatusIn):
     if payload.status not in STATUS_LABELS:
         raise HTTPException(400, detail={"code": "bad_status", "message": "状态无效"})
     with connect() as conn:
-        row = conn.execute("SELECT id FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, detail={"code": "no_ticket", "message": "记录不存在"})
-        conn.execute(
+        cur = conn.execute(
             "UPDATE support_tickets SET status = ?, admin_note = COALESCE(?, admin_note), "
             "updated_at = ? WHERE id = ?",
             (payload.status, (payload.note or None), now_iso(), ticket_id),
         )
+        if not cur.rowcount:
+            raise HTTPException(404, detail={"code": "no_ticket", "message": "记录不存在"})
+        row = conn.execute(TICKETS + " WHERE r.id = ?", (ticket_id,)).fetchone()
         conn.commit()
-        row = conn.execute(
-            "SELECT t.*, u.username FROM support_tickets t JOIN users u ON u.id = t.user_id "
-            "WHERE t.id = ?",
-            (ticket_id,),
-        ).fetchone()
     return {"ticket": _ticket_dict(row), "message": "已更新为 " + STATUS_LABELS[payload.status]}

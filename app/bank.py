@@ -289,10 +289,36 @@ def build_bank() -> dict:
             coord_seen[base] += 1
             c["coord"] = f"{base}（{coord_seen[base]}）"
 
+    topic_sections, topics_by_section = _map_lecture_topics(tb_lines)
+    bank = {
+        "cards": cards,
+        "topic_sections": topic_sections,
+        "topics_by_section": topics_by_section,
+        "stats": {
+            "total_cards": len(cards),
+            "textbook_examples": sum(1 for c in cards if c["type"] == "textbook_example"),
+            "exercises": sum(1 for c in cards if c["type"] == "exercise"),
+            "cards_with_separate_solution": sum(1 for c in cards if c["solution"]),
+            "cards_incomplete_text": sum(1 for c in cards if c.get("incomplete")),
+            "cards_text_ok": sum(1 for c in cards if c.get("text_ok")),
+            "cards_with_page": sum(1 for c in cards if c.get("pdf_page")),
+            "cards_with_book_page": sum(1 for c in cards if c.get("book_page")),
+            "cards_with_coord": sum(1 for c in cards if c.get("coord")),
+            "unique_coords": len({c.get("coord") for c in cards if c.get("coord")}),
+        },
+    }
+    _update_topic_stats(bank)
+    BANK_PATH.write_text(json.dumps(bank, ensure_ascii=False), encoding="utf-8")
+    reset_cache()
+    return bank
+
+
+def _map_lecture_topics(tb_lines: list[str]) -> tuple[dict, dict]:
     # ---------------- 速成课知识点 -> 教材小节 映射（BM25）
+    kb_data = kb.load_kb()
     section_docs = []
     section_ids = []
-    for ch in chapters:
+    for ch in kb_data["chapters"]:
         for sec in ch["sections"]:
             body = kb.clean_md("\n".join(tb_lines[sec["line_start"] - 1 : sec["line_end"]]))
             text = f"{ch['title']} {sec['title']}\n{body[:1600]}"
@@ -300,7 +326,6 @@ def build_bank() -> dict:
             section_ids.append(sec["id"])
     sec_index = kb._BM25(section_docs)
 
-    kb_data = kb.load_kb()
     topic_sections: dict[str, list[str]] = {}
     topics_by_section: dict[str, list[dict]] = defaultdict(list)
     for lec in kb_data["lectures"]:
@@ -332,28 +357,13 @@ def build_bank() -> dict:
                         "title": topic["title"],
                     }
                 )
+    return topic_sections, dict(topics_by_section)
 
-    bank = {
-        "cards": cards,
-        "topic_sections": topic_sections,
-        "topics_by_section": {k: v for k, v in topics_by_section.items()},
-        "stats": {
-            "total_cards": len(cards),
-            "textbook_examples": sum(1 for c in cards if c["type"] == "textbook_example"),
-            "exercises": sum(1 for c in cards if c["type"] == "exercise"),
-            "cards_with_separate_solution": sum(1 for c in cards if c["solution"]),
-            "cards_incomplete_text": sum(1 for c in cards if c.get("incomplete")),
-            "cards_text_ok": sum(1 for c in cards if c.get("text_ok")),
-            "cards_with_page": sum(1 for c in cards if c.get("pdf_page")),
-            "cards_with_book_page": sum(1 for c in cards if c.get("book_page")),
-            "cards_with_coord": sum(1 for c in cards if c.get("coord")),
-            "unique_coords": len({c.get("coord") for c in cards if c.get("coord")}),
-            "topics_mapped": sum(1 for v in topic_sections.values() if v),
-            "topics_total": len(topic_sections),
-        },
-    }
-    BANK_PATH.write_text(json.dumps(bank, ensure_ascii=False), encoding="utf-8")
-    return bank
+
+def _update_topic_stats(data: dict) -> None:
+    topics = data["topic_sections"]
+    data["stats"]["topics_total"] = len(topics)
+    data["stats"]["topics_mapped"] = sum(1 for v in topics.values() if v)
 
 
 _bank: dict | None = None
@@ -371,7 +381,7 @@ def _bank_file_fresh() -> bool:
         return False
     try:
         bank_m = BANK_PATH.stat().st_mtime
-        for name in (kb.TEXTBOOK_FILE, kb.EXERCISE_FILE, kb.LECTURE_FILE):
+        for name in (kb.TEXTBOOK_FILE, kb.EXERCISE_FILE):
             if (config.MD_DIR / name).stat().st_mtime > bank_m:
                 return False
     except OSError:
@@ -380,16 +390,39 @@ def _bank_file_fresh() -> bool:
 
 
 def ensure_bank() -> None:
-    if _bank is None and not _bank_file_fresh():
-        build_bank()
+    load_bank()
+
+
+def _load_cached_bank() -> dict:
+    # 旧缓存可能仍含非教学段。只在内存修剪映射，保留原讲内序号和人工校正的题卡。
+    data = json.loads(BANK_PATH.read_text(encoding="utf-8"))
+    lectures = {lec["id"]: lec for lec in kb.load_kb()["lectures"]}
+    valid = {f"{lid}|{i}" for lid, lec in lectures.items() for i in range(lec["section_count"])}
+    topics = data["topic_sections"]
+    for key in topics.keys() - valid:
+        del topics[key]
+    by_section = data["topics_by_section"]
+    for sid, refs in list(by_section.items()):
+        refs[:] = [r for r in refs if f"{r['lecture_id']}|{r['topic_index']}" in valid]
+        if not refs:
+            del by_section[sid]
+
+    # 讲义改版或旧编号被新课复用时，只重算知识点映射，不覆盖题库文件。
+    source = config.MD_DIR / kb.LECTURE_FILE
+    if source.stat().st_mtime_ns > BANK_PATH.stat().st_mtime_ns or topics.keys() != valid or any(
+        r["lecture_title"] != lectures[r["lecture_id"]]["title"]
+        for refs in by_section.values() for r in refs
+    ):
+        tb_lines = kb._read_lines(kb.TEXTBOOK_FILE)
+        data["topic_sections"], data["topics_by_section"] = _map_lecture_topics(tb_lines)
+    _update_topic_stats(data)
+    return data
 
 
 def load_bank() -> dict:
     global _bank
     if _bank is None:
-        if not _bank_file_fresh():
-            build_bank()
-        _bank = json.loads(BANK_PATH.read_text(encoding="utf-8"))
+        _bank = _load_cached_bank() if _bank_file_fresh() else build_bank()
     return _bank
 
 

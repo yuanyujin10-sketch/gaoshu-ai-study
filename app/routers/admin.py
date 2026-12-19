@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import billing, growth
+from ..business_records import FEEDBACK, ORDERS, admin_records
 from ..config import load_pricing, save_pricing
 from ..db import connect
 from ..deps import admin_user, public_user
@@ -12,6 +13,25 @@ from ..security import new_redeem_code
 from ..utils import add_days_iso, now_iso
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_user)])
+
+_USERS = (
+    "SELECT id, username, email, is_admin, plan, plan_expires_at, discount_percent, "
+    "referral_code, created_at FROM users WHERE is_admin = 0"
+)
+_CODES = (
+    "SELECT id, code, kind, value, note, max_uses, used_count, expires_at, created_at "
+    "FROM redeem_codes"
+)
+
+
+def _ordinary_user(conn, user_id: int):
+    # SQLite 整数主键范围以外的 ID 也视为不存在，不让驱动抛出溢出异常。
+    row = None
+    if 0 < user_id < 2**63:
+        row = conn.execute(_USERS + " AND id = ?", (user_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, detail={"code": "no_user", "message": "用户不存在"})
+    return row
 
 
 class DecisionIn(BaseModel):
@@ -44,8 +64,10 @@ class GrowthIn(BaseModel):
 @router.get("/overview")
 def overview():
     with connect() as conn:
-        counts = {}
-        for table in ("users", "orders", "materials", "feedback", "redeem_codes"):
+        counts = {
+            "users": conn.execute("SELECT COUNT(*) AS c FROM users WHERE is_admin = 0").fetchone()["c"]
+        }
+        for table in ("orders", "materials", "feedback", "redeem_codes"):
             counts[table] = conn.execute(f"SELECT COUNT(*) AS c FROM {table}").fetchone()["c"]
         counts["pending_orders"] = conn.execute(
             "SELECT COUNT(*) AS c FROM orders WHERE status = 'pending'"
@@ -62,17 +84,7 @@ def overview():
 @router.get("/orders")
 def orders(status: str = "all"):
     with connect() as conn:
-        if status in ("pending", "paid"):
-            rows = conn.execute(
-                "SELECT o.*, u.username FROM orders o JOIN users u ON u.id = o.user_id "
-                "WHERE o.status = ? ORDER BY o.id DESC LIMIT 200",
-                (status,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT o.*, u.username FROM orders o JOIN users u ON u.id = o.user_id "
-                "ORDER BY o.id DESC LIMIT 200"
-            ).fetchall()
+        rows = admin_records(conn, ORDERS, status if status in ("pending", "paid") else None)
     return {"orders": [dict(r) for r in rows]}
 
 
@@ -84,48 +96,46 @@ def mark_paid(order_id: int, admin: dict = Depends(admin_user)):
         except ValueError:
             raise HTTPException(404, detail={"code": "no_order", "message": "订单不存在"})
         conn.commit()
-    return {"order": order, "message": "已确认支付并开通"}
+    message = "已确认支付并开通" if order["user_id"] is not None else "已确认支付"
+    return {"order": order, "message": message}
 
 
 @router.get("/feedback")
 def feedback_list(status: str = "all"):
     with connect() as conn:
-        if status in ("pending", "accepted", "rejected"):
-            rows = conn.execute(
-                "SELECT f.*, u.username FROM feedback f JOIN users u ON u.id = f.user_id "
-                "WHERE f.status = ? ORDER BY f.id DESC LIMIT 200",
-                (status,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT f.*, u.username FROM feedback f JOIN users u ON u.id = f.user_id "
-                "ORDER BY f.id DESC LIMIT 200"
-            ).fetchall()
+        selected = status if status in ("pending", "accepted", "rejected") else None
+        rows = admin_records(conn, FEEDBACK, selected)
     return {"items": [dict(r) for r in rows]}
 
 
 @router.post("/feedback/{feedback_id}/decision")
 def decide_feedback(feedback_id: int, payload: DecisionIn):
     with connect() as conn:
-        row = conn.execute("SELECT * FROM feedback WHERE id = ?", (feedback_id,)).fetchone()
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(FEEDBACK + " WHERE r.id = ?", (feedback_id,)).fetchone()
         if not row:
             raise HTTPException(404, detail={"code": "no_feedback", "message": "反馈不存在"})
         if row["status"] != "pending":
             raise HTTPException(400, detail={"code": "already_decided", "message": "这条反馈已经处理过了"})
         if payload.accept:
-            default_pct = int(load_pricing()["discount"].get("suggestion_reward_percent", 0))
-            pct = billing.clamp_discount(
-                payload.reward_percent if payload.reward_percent is not None else default_pct
-            )
-            new_discount = billing.grant_discount(conn, row["user_id"], pct)
+            user_id = row["user_id"]
+            pct = 0
+            message = "已采纳"
+            if user_id is not None:
+                default_pct = int(load_pricing()["discount"].get("suggestion_reward_percent", 0))
+                pct = billing.clamp_discount(
+                    payload.reward_percent if payload.reward_percent is not None else default_pct
+                )
+                new_discount = billing.grant_discount(conn, user_id, pct)
+                message += f"，并给用户增加 {pct}% 降价（累计 {new_discount}%）"
             conn.execute(
                 "UPDATE feedback SET status = 'accepted', reward_percent = ?, decided_at = ? WHERE id = ?",
                 (pct, now_iso(), feedback_id),
             )
-            unlocked = growth.maybe_grant(conn, row["user_id"])
+            if user_id is not None and growth.maybe_grant(conn, user_id):
+                message += "；已达永久免费条件，已解锁"
             conn.commit()
-            extra = "；已达永久免费条件，已解锁" if unlocked else ""
-            return {"ok": True, "message": f"已采纳，并给用户增加 {pct}% 降价（累计 {new_discount}%）{extra}"}
+            return {"ok": True, "message": message}
         conn.execute(
             "UPDATE feedback SET status = 'rejected', decided_at = ? WHERE id = ?",
             (now_iso(), feedback_id),
@@ -137,7 +147,7 @@ def decide_feedback(feedback_id: int, payload: DecisionIn):
 @router.get("/codes")
 def codes():
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM redeem_codes ORDER BY id DESC LIMIT 200").fetchall()
+        rows = conn.execute(_CODES + " ORDER BY id DESC LIMIT 200").fetchall()
     return {"codes": [dict(r) for r in rows]}
 
 
@@ -160,35 +170,31 @@ def create_code(payload: CodeIn):
             (code, payload.kind, payload.value, payload.note, payload.max_uses, expires, now_iso()),
         )
         conn.commit()
-        row = conn.execute("SELECT * FROM redeem_codes WHERE code = ?", (code,)).fetchone()
+        row = conn.execute(_CODES + " WHERE code = ?", (code,)).fetchone()
     return {"code": dict(row)}
 
 
 @router.post("/users/{user_id}/grant")
 def grant(user_id: int, payload: GrantIn):
     with connect() as conn:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, detail={"code": "no_user", "message": "用户不存在"})
+        conn.execute("BEGIN IMMEDIATE")
+        _ordinary_user(conn, user_id)
         if payload.days:
             billing.activate_days(conn, user_id, payload.days)
         if payload.discount_percent:
             billing.grant_discount(conn, user_id, payload.discount_percent)
+        row = _ordinary_user(conn, user_id)
         conn.commit()
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return {"user": public_user(row), "message": "已发放"}
 
 
 @router.get("/users")
 def users(q: str = ""):
     with connect() as conn:
-        if q:
-            rows = conn.execute(
-                "SELECT * FROM users WHERE username LIKE ? ORDER BY id DESC LIMIT 100",
-                (f"%{q}%",),
-            ).fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM users ORDER BY id DESC LIMIT 100").fetchall()
+        where = " AND username LIKE ?" if q else ""
+        rows = conn.execute(
+            _USERS + where + " ORDER BY id DESC LIMIT 100", (f"%{q}%",) if q else ()
+        ).fetchall()
     return {"users": [public_user(r) for r in rows]}
 
 
@@ -196,11 +202,12 @@ def users(q: str = ""):
 def get_growth():
     data = load_pricing()
     with connect() as conn:
-        counts = {
-            "test_users": conn.execute("SELECT COUNT(*) AS c FROM users WHERE plan = 'test' AND is_admin = 0").fetchone()["c"],
-            "trial_users": conn.execute("SELECT COUNT(*) AS c FROM users WHERE plan = 'trial'").fetchone()["c"],
-            "forever_users": conn.execute("SELECT COUNT(*) AS c FROM users WHERE plan = 'forever'").fetchone()["c"],
-        }
+        rows = conn.execute(
+            "SELECT plan, COUNT(*) AS c FROM users WHERE is_admin = 0 "
+            "AND plan IN ('test', 'trial', 'forever') GROUP BY plan"
+        ).fetchall()
+        counts = {"test_users": 0, "trial_users": 0, "forever_users": 0}
+        counts.update({r["plan"] + "_users": r["c"] for r in rows})
     return {"growth": data.get("growth") or {}, "counts": counts}
 
 
@@ -232,26 +239,24 @@ def set_growth(payload: GrowthIn):
 @router.post("/users/{user_id}/to-normal")
 def to_normal(user_id: int):
     with connect() as conn:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, detail={"code": "no_user", "message": "用户不存在"})
-        if row["is_admin"]:
-            raise HTTPException(400, detail={"code": "admin_user", "message": "管理员账号不需要转换"})
+        conn.execute("BEGIN IMMEDIATE")
+        _ordinary_user(conn, user_id)
         changed = growth.convert_to_normal(conn, user_id)
+        row = _ordinary_user(conn, user_id)
         conn.commit()
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     if not changed:
         raise HTTPException(400, detail={"code": "not_test", "message": "只有测试服账号可以转成普通用户"})
-    return {"user": public_user(row), "message": "已转为普通用户并开始 3 天试用"}
+    return {"user": public_user(row), "message": "已转为普通用户"}
 
 
 @router.post("/test-users/convert")
 def convert_test_users():
     with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         rows = conn.execute("SELECT id FROM users WHERE plan = 'test' AND is_admin = 0").fetchall()
         changed = 0
         for row in rows:
             if growth.convert_to_normal(conn, row["id"]):
                 changed += 1
         conn.commit()
-    return {"converted": changed, "message": f"已把 {changed} 个测试服账号转为普通用户并开始试用"}
+    return {"converted": changed, "message": f"已把 {changed} 个测试服账号转为普通用户"}

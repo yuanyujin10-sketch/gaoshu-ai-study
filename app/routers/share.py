@@ -21,7 +21,7 @@ def share_redirect(code: str, request: Request):
     share_url = ((load_pricing().get("growth") or {}).get("share_url") or "").strip()
     with connect() as conn:
         row = conn.execute(
-            "SELECT id, is_admin, plan FROM users WHERE referral_code = ?", (code,)
+            "SELECT id FROM users WHERE referral_code = ? AND is_admin = 0", (code,)
         ).fetchone()
     if not row:
         raise HTTPException(404, detail={"code": "no_share", "message": "分享链接不存在"})
@@ -36,10 +36,9 @@ def share_redirect(code: str, request: Request):
     is_new_cookie = not visitor
     if not visitor:
         visitor = secrets.token_urlsafe(16)
-    if not row["is_admin"]:
-        with connect() as conn:
-            growth.record_share_visit(conn, row["id"], visitor)
-            conn.commit()
+    with connect() as conn:
+        growth.record_share_visit(conn, row["id"], visitor)
+        conn.commit()
     response = RedirectResponse(share_url, status_code=302)
     if is_new_cookie:
         response.set_cookie(

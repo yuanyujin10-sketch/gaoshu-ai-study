@@ -1,7 +1,16 @@
 """SQLite 访问与建表。"""
 import sqlite3
+from contextlib import closing
 
 from .config import DB_PATH
+
+# 旧版从未使用 user_version。只有完成本地审核或确认为无历史管理员的库才可标记。
+ADMIN_VERSION = 1
+ADMIN_TRACES = "is_admin IS NOT 0 OR plan = 'admin'"
+REVIEW_REQUIRED = (
+    "检测到未审核的旧管理员或管理员套餐，已停止启动。请停服并在服务器本机运行 "
+    "python -B -m app.manage admin-migrate 预览后确认迁移。"
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -169,17 +178,44 @@ CREATE TABLE IF NOT EXISTS share_visits (
 """
 
 
-def connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, timeout=15)
+def open_database(mode: str) -> sqlite3.Connection:
+    """初始化、业务和事务内备份用原始连接；停服预览用 readonly_db.open_readonly。"""
+    conn = sqlite3.connect(f"{DB_PATH.resolve().as_uri()}?mode={mode}", uri=True, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def connect() -> sqlite3.Connection:
+    conn = open_database("rwc")
     conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
+def admin_version(conn: sqlite3.Connection) -> int:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version not in (0, ADMIN_VERSION):
+        raise RuntimeError("数据库版本不兼容，已拒绝操作")
+    return version
+
+
+def mark_admin_reviewed(conn: sqlite3.Connection) -> None:
+    conn.execute(f"PRAGMA user_version = {ADMIN_VERSION}")
+
+
+def session_role_allowed(conn: sqlite3.Connection, is_admin: int) -> bool:
+    """即使应用启动生命周期被跳过，也不能签发或使用未审核的管理员会话。"""
+    return is_admin == 0 or (is_admin == 1 and admin_version(conn) == ADMIN_VERSION)
+
+
 def init_db() -> None:
-    with connect() as conn:
-        conn.executescript(SCHEMA)
+    with closing(open_database("rwc")) as conn, conn:
+        # executescript 会先提交已有事务；把 BEGIN 放进脚本，建表与审核标记一起提交或回滚。
+        conn.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+        if admin_version(conn) == 0:
+            if conn.execute(f"SELECT 1 FROM users WHERE {ADMIN_TRACES} LIMIT 1").fetchone():
+                raise RuntimeError(REVIEW_REQUIRED)
+            mark_admin_reviewed(conn)
         # 轻量迁移：老库补上计划报告的考点/资料引用
         cols = {row[1] for row in conn.execute("PRAGMA table_info(study_plans)")}
         if "section_ids" not in cols:
