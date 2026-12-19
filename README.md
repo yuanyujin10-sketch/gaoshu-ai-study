@@ -41,7 +41,8 @@
 - `tests/` — pytest 测试（`python -m pytest tests -q`）
 - `data/` — 运行数据（数据库、知识库缓存、加密密钥等），已 `.gitignore`
 - `docs/实现说明.md` — 实现、部署、配置与限制说明
-- `docs/产品规划.md` — 规划原文 + 实现状态
+- `docs/产品规划.md` — 规划主文档（唯一真源，含实现状态与想法池）
+- `docs/产品秘书提示词.md` — 新对话里充当「产品秘书」的提示词（整理零碎点子并维护规划）
 - `教材/` — 原始 PDF
 - `start.cmd` / `update.cmd` / `一键配置API.cmd`
 - `requirements.txt` / `.env.example`
