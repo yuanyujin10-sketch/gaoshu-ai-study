@@ -184,7 +184,7 @@ def build_bank() -> dict:
                 # 去掉 **例 N** 前缀，避免题干重复显示题号
                 block[0] = EXAMPLE_RE.sub(lambda mm: mm.group(2), block[0], count=1)
                 stem, sol, combined = _split_solution(block)
-                incomplete = _scan_failed(raw_block)
+                incomplete = _scan_failed(raw_block) or not (stem or sol).strip()
                 tb_seq += 1
                 cards.append(
                     {
@@ -240,7 +240,7 @@ def build_bank() -> dict:
                 continue
             ex_seq += 1
             set_label = s["label"]
-            incomplete = _scan_failed(raw_block)
+            incomplete = _scan_failed(raw_block) or not (stem or sol).strip()
             cards.append(
                 {
                     "id": f"ex-{ex_seq:04d}",
@@ -474,6 +474,31 @@ def card_detail(card_id: str) -> dict | None:
         if c["id"] == card_id:
             return c
     return None
+
+
+def pool(chapter_id: str = "", section_id: str = "", source: str = "") -> list[dict]:
+    """抽题模式的候选池（只带题卡元信息，抽到后再取整张题卡）。"""
+    fields = (
+        "id",
+        "type",
+        "source",
+        "number",
+        "coord",
+        "coord_long",
+        "chapter_id",
+        "section_id",
+        "chapter_title",
+        "section_title",
+        "book_page",
+        "pdf_page",
+        "incomplete",
+        "text_ok",
+    )
+    return [
+        {k: c.get(k) for k in fields}
+        for c in load_bank()["cards"]
+        if _matches(c, chapter_id, section_id, source)
+    ]
 
 
 def topic_related(lecture_id: str, topic_index: int, limit: int = 12) -> dict:

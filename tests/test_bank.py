@@ -31,7 +31,7 @@ def test_bank_stats_cards_search_topic(client):
     s = r.json()
     assert s["total_cards"] == 624
     assert s["textbook_examples"] == 308 and s["exercises"] == 316
-    assert s["cards_incomplete_text"] == 556 and s["cards_text_ok"] == 68
+    assert s["cards_incomplete_text"] == 578 and s["cards_text_ok"] == 46
     assert s["cards_with_page"] == 624 and s["cards_with_coord"] == 624
     assert s["unique_coords"] == 624
     assert s["topics_mapped"] >= 130
@@ -64,6 +64,37 @@ def test_bank_stats_cards_search_topic(client):
     assert d["cards"] and d["total"] > 0
 
     assert client.get("/api/bank/stats").status_code == 401
+
+
+def test_quiz_pool_and_question_split(client):
+    token, _ = _register(client, "quizuser1")
+    r = client.get("/api/bank/pool", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == 624
+    r = client.get(
+        "/api/bank/pool", headers=_auth(token), params={"chapter_id": "ch1", "source": "教材例题"}
+    )
+    assert r.status_code == 200 and r.json()["total"] > 0
+    # 干净文字题卡：文本模式
+    r = client.get("/api/bank/quiz/tb-0001", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    assert r.json()["mode"] == "text"
+    # 截图题卡：能拆分就拆分，拆分不了回退完整题卡
+    r = client.get("/api/bank/quiz/ex-0206", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["mode"] in ("image_split", "image_full")
+    if data["mode"] == "image_split":
+        r = client.get(
+            "/api/bank/quiz-image", headers=_auth(token), params={"card_id": "ex-0206", "part": "question"}
+        )
+        assert r.status_code == 200, r.text
+        assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    r = client.get(
+        "/api/bank/quiz-image", headers=_auth(token), params={"card_id": "ex-0206", "part": "answer"}
+    )
+    assert r.status_code == 200, r.text
+    assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
 
 
 def test_bank_single_question_crop(client):

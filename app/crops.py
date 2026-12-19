@@ -360,6 +360,12 @@ def build_card_crop(finder: MarkerFinder, card: dict) -> dict:
     try:
         from PIL import Image
 
+        # 题卡图重建后，旧的“题目拆分”缓存失效
+        for suffix in ("_q.png", "_q.json"):
+            try:
+                (CROP_DIR / f"{card['id']}{suffix}").unlink()
+            except OSError:
+                pass
         Image.fromarray(canvas).save(out_path, format="PNG", optimize=True)
         meta = {
             "card_id": card["id"],
@@ -402,12 +408,89 @@ def crop_meta(card_id: str) -> dict:
 
 
 def delete_crop(card_id: str) -> None:
-    for suffix in (".png", ".json"):
+    for suffix in (".png", ".json", "_q.png", "_q.json"):
         p = CROP_DIR / f"{card_id}{suffix}"
         try:
             p.unlink()
         except OSError:
             pass
+
+
+QUESTION_SPLIT_RE = re.compile(r"^(解|证)(?!明)")
+_question_lock = threading.Lock()
+
+
+def question_image_path(card_id: str) -> Path:
+    return CROP_DIR / f"{card_id}_q.png"
+
+
+def question_image(card_id: str) -> bool:
+    """从单题截图中分离出“题目”部分（解析起始行之前），供抽题模式遮挡答案。
+
+    解析起始行（原书里的“解”/“证”）用 OCR 找，缓存 `{id}_q.png`；找不到则缓存失败标记，
+    抽题页会回退显示完整题卡。OCR 识别不到“解”时（标签常被低置信度过滤），降低置信度重试。
+    """
+    crop_path = crop_url_path(card_id)
+    if not crop_path.exists():
+        return False
+    qpath = question_image_path(card_id)
+    qjson = CROP_DIR / f"{card_id}_q.json"
+    if qpath.exists():
+        return True
+    if qjson.exists():
+        return False
+    try:
+        from PIL import Image
+
+        img = np.array(Image.open(crop_path).convert("RGB"))
+    except Exception:  # noqa: BLE001
+        return False
+    h, w = img.shape[:2]
+    result = None
+    try:
+        with _question_lock:
+            result, _ = get_finder().ocr(img, text_score=0.05)
+    except Exception:  # noqa: BLE001
+        result = None
+    candidates: list[tuple[float, str]] = []
+    for box, text, _score in result or []:
+        t = str(text or "").strip()
+        if not QUESTION_SPLIT_RE.match(t):
+            continue
+        try:
+            y0 = min(float(pt[1]) for pt in box)
+            x0 = min(float(pt[0]) for pt in box)
+        except (TypeError, ValueError, IndexError):
+            continue
+        # 题目第一行可能恰好以“证明/解方程”开头；解析标签通常在下一行
+        if y0 < max(18.0, h * 0.025):
+            continue
+        if x0 > w * 0.36:
+            continue
+        candidates.append((y0, t))
+    if not candidates:
+        try:
+            qjson.write_text(json.dumps({"ok": False, "reason": "no solution marker"}), encoding="utf-8")
+        except OSError:
+            pass
+        return False
+    y0 = min(c[0] for c in candidates)
+    top = max(1, int(y0) - 8)
+    if top < 20:
+        return False
+    try:
+        from PIL import Image as PILImage
+
+        PILImage.open(crop_path).convert("RGB").crop((0, 0, w, top)).save(
+            qpath, format="PNG", optimize=True
+        )
+        qjson.write_text(
+            json.dumps({"ok": True, "split_y": top, "height": top}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    return True
 
 
 def has_crop(card_id: str) -> bool:

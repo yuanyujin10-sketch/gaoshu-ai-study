@@ -256,9 +256,28 @@ const state = {
   currentLecture: null,
   lectureDetail: null,
   ai: { messages: [], quote: '', image: '', context: '', sending: false, mode: 'teacher', saved: {} },
+  quiz: null,
   account: null,
   providers: null,
 };
+
+function defaultQuizState() {
+  return {
+    filter: { chapter: '', section: '', source: '' },
+    pool: [],
+    queue: [],
+    current: null,
+    loading: false,
+    loaded: false,
+    revealed: false,
+    ratings: {},
+    draws: 0,
+    qUrl: '',
+    aUrl: '',
+    imageBusy: false,
+  };
+}
+state.quiz = defaultQuizState();
 
 function getDeviceId() {
   let id = localStorage.getItem('gs_device');
@@ -319,6 +338,7 @@ function setSession(token, user) {
   state.user = user;
   state.onboardingShown = false;
   state.onboardingSkipped = false;
+  state.quiz = defaultQuizState();
   localStorage.setItem('gs_token', token);
   showApp();
 }
@@ -532,6 +552,7 @@ const NAV = [
   { id: 'dashboard', label: '应考首页', icon: '🏠' },
   { id: 'points', label: '考点体系', icon: '📚' },
   { id: 'bank', label: '题库', icon: '🗂️' },
+  { id: 'quiz', label: '抽题模式', icon: '🎲' },
   { id: 'plan', label: '考情复习计划', icon: '🗓️' },
   { id: 'lectures', label: '速成课', icon: '🎬' },
   { id: 'solve', label: '搜题', icon: '🔍' },
@@ -558,6 +579,7 @@ const VIEW_LABELS = {
   dashboard: '应考首页',
   points: '考点体系',
   bank: '题库',
+  quiz: '抽题模式',
   plan: '考情复习计划',
   lectures: '速成课',
   solve: '搜题',
@@ -1019,6 +1041,278 @@ async function viewBank() {
   $('#bank-q').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); load(true); } };
   $('#btn-bank-more').onclick = () => load(false);
   load(true);
+}
+
+/* ============================================================ 抽题模式（随机出题 + 复习质量检测） */
+function shuffleArray(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function releaseQuizImages() {
+  const q = state.quiz;
+  ['qUrl', 'aUrl'].forEach((k) => {
+    if (q[k]) {
+      try { URL.revokeObjectURL(q[k]); } catch (e) { /* ignore */ }
+      q[k] = '';
+    }
+  });
+}
+
+async function fetchAuthBlobUrl(url) {
+  const res = await fetch(url, { headers: { Authorization: 'Bearer ' + state.token } });
+  if (!res.ok) throw new Error('图片加载失败');
+  return URL.createObjectURL(await res.blob());
+}
+
+function quizSummaryHtml() {
+  const q = state.quiz;
+  const vals = Object.values(q.ratings || {});
+  const known = vals.filter((v) => v === 'known').length;
+  const fuzzy = vals.filter((v) => v === 'fuzzy').length;
+  const unknown = vals.filter((v) => v === 'unknown').length;
+  return '<span class="tag">题池 ' + q.pool.length + ' 张</span>' +
+    '<span class="muted small">本轮已抽 ' + q.draws + ' 张</span>' +
+    '<span class="tag primary">会了 ' + known + '</span>' +
+    '<span class="tag amber">有点模糊 ' + fuzzy + '</span>' +
+    '<span class="tag red">不会 ' + unknown + '</span>' +
+    (vals.length ? '<button class="btn small ghost" type="button" id="btn-quiz-clear-ratings">清空标记</button>' : '');
+}
+
+async function loadQuizPool() {
+  const q = state.quiz;
+  q.loading = true;
+  q.loaded = false;
+  q.current = null;
+  q.queue = [];
+  q.pool = [];
+  q.revealed = false;
+  q.draws = 0;
+  q.ratings = {};
+  releaseQuizImages();
+  renderQuizStage();
+  const params = new URLSearchParams();
+  if (q.filter.chapter) params.set('chapter_id', q.filter.chapter);
+  if (q.filter.section) params.set('section_id', q.filter.section);
+  if (q.filter.source) params.set('source', q.filter.source);
+  try {
+    const r = await api('/api/bank/pool?' + params.toString());
+    q.pool = r.items || [];
+    q.queue = shuffleArray(q.pool);
+    q.loaded = true;
+    q.loading = false;
+    if (!q.pool.length) { renderQuizStage(); return; }
+    await drawQuizCard();
+  } catch (e) {
+    q.loading = false;
+    q.loaded = true;
+    toast(e.message, 'error');
+    renderQuizStage();
+  }
+}
+
+async function drawQuizCard() {
+  const q = state.quiz;
+  if (q.loading) return;
+  if (!q.loaded) { await loadQuizPool(); return; }
+  if (!q.pool.length) { renderQuizStage(); return; }
+  if (!q.queue.length) {
+    q.queue = shuffleArray(q.pool);
+    if (q.current && q.current.card && q.queue.length > 1 && q.queue[q.queue.length - 1].id === q.current.card.id) {
+      const cur = q.queue.pop();
+      q.queue.unshift(cur);
+    }
+    toast('本轮题池已抽完，已重新洗牌', 'success');
+  }
+  const meta = q.queue.pop();
+  q.loading = true;
+  q.current = null;
+  q.revealed = false;
+  releaseQuizImages();
+  renderQuizStage();
+  try {
+    const r = await api('/api/bank/quiz/' + encodeURIComponent(meta.id));
+    let qUrl = '';
+    let aUrl = '';
+    if (r.mode === 'image_split') qUrl = await fetchAuthBlobUrl(r.question_image);
+    else if (r.mode === 'image_full') aUrl = await fetchAuthBlobUrl(r.answer_image);
+    q.current = r;
+    q.qUrl = qUrl;
+    q.aUrl = aUrl;
+    q.draws += 1;
+    q.loading = false;
+    renderQuizStage();
+  } catch (e) {
+    q.loading = false;
+    toast(e.message, 'error');
+    renderQuizStage();
+  }
+}
+
+async function revealQuizAnswer() {
+  const q = state.quiz;
+  if (!q.current || q.imageBusy) return;
+  if (q.revealed) {
+    q.revealed = false;
+    renderQuizStage();
+    return;
+  }
+  if (q.current.mode === 'image_split' && !q.aUrl) {
+    q.imageBusy = true;
+    renderQuizStage();
+    try {
+      q.aUrl = await fetchAuthBlobUrl(q.current.answer_image);
+    } catch (e) {
+      q.imageBusy = false;
+      toast(e.message, 'error');
+      renderQuizStage();
+      return;
+    }
+    q.imageBusy = false;
+  }
+  q.revealed = true;
+  renderQuizStage();
+}
+
+function renderQuizStage() {
+  const q = state.quiz;
+  const stage = $('#quiz-stage');
+  const sum = $('#quiz-summary');
+  if (sum) sum.innerHTML = quizSummaryHtml();
+  const sumClear = $('#btn-quiz-clear-ratings');
+  if (sumClear) sumClear.onclick = () => { q.ratings = {}; renderQuizStage(); };
+  if (!stage) return;
+  if (q.loading) {
+    stage.innerHTML = '<div class="card"><div class="muted"><span class="spinner"></span>正在抽题…</div></div>';
+    return;
+  }
+  if (!q.loaded) {
+    stage.innerHTML = '<div class="card"><div class="empty">加载题池中…</div></div>';
+    return;
+  }
+  if (!q.pool.length) {
+    stage.innerHTML = '<div class="card"><div class="empty">当前筛选条件下没有题卡</div></div>';
+    return;
+  }
+  if (!q.current) {
+    stage.innerHTML = '<div class="card"><div class="empty">点击「抽一题」开始</div></div>';
+    return;
+  }
+  const r = q.current;
+  const card = r.card || {};
+  const meta = '<div class="quiz-meta">' +
+    '<span class="tag ' + (card.source === '教材例题' ? 'primary' : 'amber') + '">' + esc(card.source || '') + '</span>' +
+    '<strong>' + esc(card.coord || '') + '</strong>' +
+    '<span class="muted small">' + esc(card.number || '') + '</span>' +
+    (card.book_page || card.pdf_page ? '<span class="muted small">' + (card.book_page ? '原书第 ' + esc(card.book_page) + ' 页' : '') + (card.pdf_page ? '（PDF 第 ' + esc(card.pdf_page) + ' 页）' : '') + '</span>' : '') +
+    '</div>';
+  let body = '';
+  if (r.mode === 'text') {
+    const stem = card.stem || '';
+    const sol = card.solution || '';
+    body = '<div class="quiz-question md">' + mdToHtml(stem || sol) + '</div>';
+    if (r.can_hide && sol) {
+      body += '<div class="quiz-answer" id="quiz-answer"' + (q.revealed ? '' : ' style="display:none"') + '>' +
+        '<h4>解析 / 原书讲解</h4><div class="md">' + mdToHtml(sol) + '</div></div>' +
+        '<div class="chips quiz-reveal-row"><button class="btn primary" id="btn-quiz-reveal" type="button">' + (q.revealed ? '隐藏解析' : '显示解析') + '</button></div>';
+    } else if (card.combined) {
+      body += '<div class="muted small quiz-note">本题在原书里题目与讲解写在一段，无法自动拆开；上面是完整题卡内容。</div>';
+    }
+  } else if (r.mode === 'image_split') {
+    body = '<div class="quiz-question">' + (q.qUrl ? '<img class="quiz-img" src="' + q.qUrl + '" alt="题目">' : '<div class="muted"><span class="spinner"></span>加载题目…</div>') + '</div>' +
+      '<div class="chips quiz-reveal-row"><button class="btn primary" id="btn-quiz-reveal" type="button"' + (q.imageBusy ? ' disabled' : '') + '>' + (q.imageBusy ? '加载解析…' : (q.revealed ? '隐藏解析' : '显示解析')) + '</button></div>';
+    if (q.revealed) {
+      body += '<div class="quiz-answer"><h4>解析 / 原书讲解</h4>' +
+        (q.aUrl ? '<img class="quiz-img" src="' + q.aUrl + '" alt="解析">' : '<div class="muted"><span class="spinner"></span>加载解析…</div>') + '</div>';
+    }
+  } else if (r.mode === 'image_full') {
+    body = '<div class="muted small quiz-note">这张题卡未自动拆分出「题目」和「解析」，下面显示完整题卡（包含原书解析）。</div>' +
+      '<div class="quiz-question">' + (q.aUrl ? '<img class="quiz-img" src="' + q.aUrl + '" alt="题卡">' : '<div class="muted"><span class="spinner"></span>加载题目…</div>') + '</div>';
+  } else {
+    body = '<div class="notice red">题目截图暂时不可用，可到「题库」里查看完整原书页。</div>';
+  }
+  const rating = q.ratings[card.id] || '';
+  const rateBtn = (key, label) => '<button class="btn small' + (rating === key ? ' quiz-on' : '') + '" type="button" data-quiz-rate="' + key + '">' + label + '</button>';
+  stage.innerHTML = '<div class="card quiz-card" data-quiz-card="' + esc(card.id) + '">' +
+    meta + body +
+    '<div class="quiz-bottom">' +
+      '<div class="chips quiz-rating"><span class="muted small">这道题你：</span>' +
+        rateBtn('known', '会了') + rateBtn('fuzzy', '有点模糊') + rateBtn('unknown', '不会') +
+      '</div>' +
+      '<div class="chips quiz-actions">' +
+        '<button class="btn small" id="btn-quiz-ai" type="button">🤖 AI 讲解</button>' +
+        '<button class="btn primary" id="btn-quiz-next" type="button">下一题 →</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="quiz-progress muted small">剩余本轮未抽 ' + q.queue.length + ' 张 · 已抽 ' + q.draws + ' 张</div>' +
+    '</div>';
+  renderMath(stage);
+  if ($('#btn-quiz-reveal')) $('#btn-quiz-reveal').onclick = revealQuizAnswer;
+  if ($('#btn-quiz-next')) $('#btn-quiz-next').onclick = () => drawQuizCard();
+  if ($('#btn-quiz-ai')) {
+    $('#btn-quiz-ai').onclick = async () => {
+      try {
+        const c = await api('/api/bank/cards/' + encodeURIComponent(card.id));
+        askAIAboutCard(c);
+      } catch (e) { toast(e.message, 'error'); }
+    };
+  }
+  $$('[data-quiz-rate]', stage).forEach((b) => {
+    b.onclick = () => {
+      q.ratings[card.id] = b.dataset.quizRate;
+      renderQuizStage();
+    };
+  });
+}
+
+async function viewQuiz() {
+  const t = await ensureTaxonomy();
+  const q = state.quiz;
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>抽题模式</h2>' +
+      '<div class="sub">全部题卡打散后随机抽取；先看题目，自己回想/作答，再显示解析，标记掌握程度作为复习质量检测</div></div></div>' +
+    '<div class="card">' +
+      '<div class="toolbar">' +
+        '<select id="quiz-chapter"></select>' +
+        '<select id="quiz-section"><option value="">全部小节</option></select>' +
+        '<select id="quiz-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option></select>' +
+        '<button class="btn primary" id="btn-quiz-reshuffle" type="button">重新洗牌 / 开始</button>' +
+        '<button class="btn" id="btn-quiz-draw" type="button">抽一题</button>' +
+      '</div>' +
+      '<div id="quiz-summary" class="quiz-summary"></div>' +
+    '</div>' +
+    '<div id="quiz-stage"></div>';
+  const chapterSel = $('#quiz-chapter');
+  const sectionSel = $('#quiz-section');
+  chapterSel.innerHTML = '<option value="">全部章节</option>' + t.chapters.map((c) =>
+    '<option value="' + esc(c.id) + '">' + esc(c.title) + '</option>').join('');
+  chapterSel.value = q.filter.chapter || '';
+  const fillSections = () => {
+    const ch = t.chapters.find((c) => c.id === chapterSel.value);
+    sectionSel.innerHTML = '<option value="">全部小节</option>' + (ch ? ch.sections.map((s) =>
+      '<option value="' + esc(s.id) + '">' + esc(s.title) + '</option>').join('') : '');
+    sectionSel.value = q.filter.section || '';
+  };
+  fillSections();
+  $('#quiz-source').value = q.filter.source || '';
+  const applyFilters = () => {
+    q.filter = { chapter: chapterSel.value, section: sectionSel.value, source: $('#quiz-source').value };
+    loadQuizPool();
+  };
+  chapterSel.onchange = () => { fillSections(); applyFilters(); };
+  sectionSel.onchange = applyFilters;
+  $('#quiz-source').onchange = applyFilters;
+  $('#btn-quiz-reshuffle').onclick = () => loadQuizPool();
+  $('#btn-quiz-draw').onclick = () => drawQuizCard();
+  if (!q.loaded) {
+    loadQuizPool();
+  } else {
+    renderQuizStage();
+  }
 }
 
 /* ============================================================ 考情复习计划（合并资料上传分析） */
@@ -2562,6 +2856,7 @@ const VIEWS = {
   dashboard: viewDashboard,
   points: viewPoints,
   bank: viewBank,
+  quiz: viewQuiz,
   plan: viewPlan,
   lectures: viewLectures,
   solve: viewSolve,
