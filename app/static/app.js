@@ -5145,7 +5145,7 @@ async function viewAdmin() {
   ]);
   const growthCfg = gro.growth || {};
   const growthCounts = gro.counts || {};
-  const surveyLabels = { source: '来源', purpose: '用途', usage_mode: '使用方式', improve: '改进建议' };
+  const surveyLabels = { source: '来源', purpose: '用途', usage_mode: '使用方式', improve: '希望功能' };
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>管理后台</h2><div class="sub">确认收款、审核建议、发放兑换码与授权</div></div></div>' +
     '<div class="grid cols-4">' +

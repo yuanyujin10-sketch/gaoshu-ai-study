@@ -33,7 +33,7 @@ SURVEY_QUESTIONS = [
     },
     {
         "id": "improve",
-        "label": "你最希望它改进什么？",
+        "label": "希望它会有什么功能",
         "type": "text",
         "placeholder": "选填，一句话就行",
         "required": False,
