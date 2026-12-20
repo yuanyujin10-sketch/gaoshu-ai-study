@@ -1315,10 +1315,10 @@ async function viewBank() {
     '<div class="card">' +
       '<div class="toolbar">' +
         '<input id="bank-q" placeholder="搜索题目/知识点，例如：洛必达法则 求极限">' +
+        '<select id="bank-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option><option value="自定义">自定义题库</option></select>' +
         '<select id="bank-chapter"></select>' +
         '<select id="bank-section"><option value="">全部小节</option></select>' +
-        '<select id="bank-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option><option value="自定义">自定义题库</option></select>' +
-        '<select id="bank-tag"><option value="">全部标签</option>' +
+        '<select id="bank-tag"><option value="">全部知识点</option>' +
           tagCatalog.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
         '</select>' +
         '<button class="btn primary" id="btn-bank-search" type="button">搜索</button>' +
@@ -1723,7 +1723,7 @@ async function viewQuiz() {
     '<div class="card">' +
       '<div class="toolbar">' +
         '<select id="quiz-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option><option value="自定义">自定义题库</option></select>' +
-      '<select id="quiz-tag"><option value="">全部标签</option>' +
+      '<select id="quiz-tag"><option value="">全部知识点</option>' +
         quizTags.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
         '</select>' +
         '<button class="btn primary" id="btn-quiz-reshuffle" type="button">重新洗牌 / 开始</button>' +
