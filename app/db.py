@@ -201,6 +201,11 @@ CREATE TABLE IF NOT EXISTS ai_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_messages_user_time ON ai_messages(user_id, mode, created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_messages_session ON ai_messages(user_id, mode, session_id);
+CREATE TABLE IF NOT EXISTS site_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 """
 
 

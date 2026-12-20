@@ -5136,12 +5136,35 @@ async function viewBilling() {
 }
 
 /* ============================================================ 管理后台 */
+function insertMarkdownAtCursor(textarea, kind) {
+  if (!textarea) return;
+  const start = textarea.selectionStart || 0;
+  const end = textarea.selectionEnd || 0;
+  const selected = textarea.value.slice(start, end);
+  const specs = {
+    h2: { before: '\n## ', after: '\n', placeholder: '小标题' },
+    bold: { before: '**', after: '**', placeholder: '加粗文字' },
+    list: { before: '\n- ', after: '\n', placeholder: '列表项' },
+    link: { before: '[', after: '](https://)', placeholder: '链接文字' },
+    image: { before: '![', after: '](https://)', placeholder: '图片说明' },
+  };
+  const spec = specs[kind];
+  if (!spec) return;
+  const text = selected || spec.placeholder;
+  textarea.value = textarea.value.slice(0, start) + spec.before + text + spec.after + textarea.value.slice(end);
+  const cursor = start + spec.before.length + text.length;
+  textarea.focus();
+  textarea.selectionStart = textarea.selectionEnd = cursor;
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 async function viewAdmin() {
-  const [ov, orders, fb, codes, sup, gro, surveys, act, ailog] = await Promise.all([
+  const [ov, orders, fb, codes, sup, gro, surveys, act, ailog, intro] = await Promise.all([
     api('/api/admin/overview'), api('/api/admin/orders?status=pending'),
     api('/api/admin/feedback?status=pending'), api('/api/admin/codes'),
     api('/api/admin/support/tickets'), api('/api/admin/growth'), api('/api/admin/surveys'),
     api('/api/admin/activity?limit=100&days=30'), api('/api/admin/ai-history?limit=100'),
+    api('/api/admin/intro'),
   ]);
   const growthCfg = gro.growth || {};
   const growthCounts = gro.counts || {};
@@ -5173,6 +5196,35 @@ async function viewAdmin() {
         '<button class="btn primary" id="btn-growth-save" type="button">保存设置</button>' +
         '<button class="btn" id="btn-convert-test" type="button"' + ((growthCounts.test_users || 0) ? '' : ' disabled') + '>把测试服全部转为普通用户</button>' +
       '</div><div id="growth-msg"></div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h3>介绍文章（分享落地页）</h3>' +
+      '<p class="muted small">用户打开 <code>/s/邀请码</code> 后会跳到这篇文章。修改后点保存，手机和电脑都会看到新内容。</p>' +
+      '<div class="grid cols-2">' +
+        '<label>文章标题<input id="intro-title" value="' + esc(intro.title || '') + '"></label>' +
+        '<label>副标题<input id="intro-subtitle" value="' + esc(intro.subtitle || '') + '"></label>' +
+        '<label>封面图 URL（可选）<input id="intro-cover" placeholder="https://…" value="' + esc(intro.cover || '') + '"></label>' +
+        '<label>分享描述（用于微信/浏览器摘要）<input id="intro-share-desc" value="' + esc(intro.share_desc || '') + '"></label>' +
+      '</div>' +
+      '<label style="margin-top:10px">正文（Markdown）' +
+        '<div class="chips" style="margin:6px 0">' +
+          '<button class="btn small" type="button" data-md-insert="h2">小标题</button>' +
+          '<button class="btn small" type="button" data-md-insert="bold">加粗</button>' +
+          '<button class="btn small" type="button" data-md-insert="list">列表</button>' +
+          '<button class="btn small" type="button" data-md-insert="link">链接</button>' +
+          '<button class="btn small" type="button" data-md-insert="image">图片</button>' +
+        '</div>' +
+        '<textarea id="intro-body" style="min-height:330px;font-family:ui-monospace,Consolas,monospace">' + esc(intro.body || '') + '</textarea>' +
+      '</label>' +
+      '<div class="grid cols-2">' +
+        '<label>底部按钮文字<input id="intro-cta-text" value="' + esc(intro.cta_text || '') + '"></label>' +
+        '<label>底部按钮链接<input id="intro-cta-url" value="' + esc(intro.cta_url || '/') + '"></label>' +
+      '</div>' +
+      '<div class="chips" style="margin-top:8px">' +
+        '<button class="btn primary" id="btn-intro-save" type="button">保存介绍文章</button>' +
+        '<a class="btn" href="/intro" target="_blank" rel="noopener">打开预览</a>' +
+      '</div>' +
+      '<div class="muted small" style="margin-top:8px">支持 Markdown：<code>## 小标题</code>、<code>- 列表</code>、<code>**加粗**</code>、<code>[文字](链接)</code>、<code>![图片](链接)</code>。原始 HTML 会被转义。</div>' +
     '</div>' +
     '<div class="grid cols-2">' +
       '<div class="card"><h3>用户学习日志（最近 30 天）</h3>' +
@@ -5292,6 +5344,29 @@ async function viewAdmin() {
       toast('设置已保存', 'success');
       viewAdmin();
     } catch (e) { toast(e.message, 'error'); }
+  };
+  $$('#main [data-md-insert]').forEach((b) => {
+    b.onclick = () => insertMarkdownAtCursor($('#intro-body'), b.dataset.mdInsert);
+  });
+  $('#btn-intro-save').onclick = async () => {
+    const btn = $('#btn-intro-save');
+    btn.disabled = true;
+    try {
+      await api('/api/admin/intro', {
+        method: 'PUT',
+        body: {
+          title: $('#intro-title').value.trim(),
+          subtitle: $('#intro-subtitle').value.trim(),
+          cover: $('#intro-cover').value.trim(),
+          body: $('#intro-body').value,
+          cta_text: $('#intro-cta-text').value.trim(),
+          cta_url: $('#intro-cta-url').value.trim(),
+          share_desc: $('#intro-share-desc').value.trim(),
+        },
+      });
+      toast('介绍文章已保存，/intro 已更新', 'success');
+    } catch (e) { toast(e.message, 'error'); }
+    finally { btn.disabled = false; }
   };
   $('#btn-convert-test').onclick = async () => {
     if (!(await confirmModal('把当前所有测试服账号转为普通用户，并从现在开始 3 天试用？', '转换测试服', '全部转换'))) return;
