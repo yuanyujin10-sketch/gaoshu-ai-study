@@ -198,6 +198,47 @@ internal static class Program
         return form.ShowDialog() == DialogResult.OK ? input.Text.Trim() : null;
     }
 
+    private static string PrepareLocalData(string root)
+    {
+        // 本地版的用户数据固定放到用户自己的 LocalAppData，不放在解压目录。
+        var local = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GaoshuAI",
+            "data");
+        Directory.CreateDirectory(local);
+        var bundled = Path.Combine(root, "data");
+        if (!Directory.Exists(bundled)) return local;
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var copied = 0;
+        foreach (var name in new[] { "question_bank.json", "kb.json", "kb_chunks.json", "pricing.json" })
+        {
+            var src = Path.Combine(bundled, name);
+            var dst = Path.Combine(local, name);
+            if (File.Exists(src) && !File.Exists(dst))
+            {
+                File.Copy(src, dst, overwrite: false);
+                copied++;
+            }
+        }
+        foreach (var name in new[] { "question_crops", "page_cache" })
+        {
+            var srcDir = Path.Combine(bundled, name);
+            if (!Directory.Exists(srcDir)) continue;
+            foreach (var src in Directory.EnumerateFiles(srcDir, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(bundled, src);
+                var dst = Path.Combine(local, rel);
+                if (File.Exists(dst)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                File.Copy(src, dst, overwrite: false);
+                copied++;
+            }
+        }
+        Log($"local-data={local} copied={copied} elapsed={sw.ElapsedMilliseconds}ms");
+        return local;
+    }
+
     private static string? FindProjectRoot(string baseDir)
     {
         var dir = baseDir;
@@ -251,6 +292,7 @@ internal static class Program
         {
             var py = FindPython(root);
             if (py is null) return null;
+            var localData = PrepareLocalData(root);
             var psi = new ProcessStartInfo
             {
                 FileName = py,
@@ -263,6 +305,7 @@ internal static class Program
             // 本地版自带运行时：跳过在线版的分享/问卷门槛，禁止使用用户级全局包。
             psi.Environment["GAOSHU_ACCESS_GATE"] = "0";
             psi.Environment["GAOSHU_LOCAL_MODE"] = "1";
+            psi.Environment["GAOSHU_DATA_DIR"] = localData;
             psi.Environment["PYTHONNOUSERSITE"] = "1";
             psi.Environment["PYTHONUTF8"] = "1";
             psi.ArgumentList.Add("-m");
