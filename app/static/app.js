@@ -11,6 +11,96 @@ function esc(s) {
   }[c]));
 }
 
+/* ============================================================ 多选下拉 */
+function msOptionHtml(opt) {
+  return '<label class="ms-option"><input type="checkbox" data-ms-value="' + esc(opt.value) + '">' +
+    '<span>' + esc(opt.label) + '</span></label>';
+}
+
+function msHtml(id, placeholder, options = []) {
+  return '<div class="ms" id="' + esc(id) + '" data-placeholder="' + esc(placeholder) + '">' +
+    '<button type="button" class="ms-btn"><span class="ms-label">' + esc(placeholder) + '</span><span class="ms-caret">▾</span></button>' +
+    '<div class="ms-menu">' +
+      '<div class="ms-head"><button class="ms-clear" type="button">全部（不筛选）</button></div>' +
+      options.map(msOptionHtml).join('') +
+    '</div></div>';
+}
+
+function msValues(root) {
+  return $$('.ms-option input[type=checkbox]:checked', root).map((x) => x.dataset.msValue || x.value);
+}
+
+function msSetValues(root, values) {
+  const wanted = new Set((values || []).map(String));
+  $$('.ms-option input[type=checkbox]', root).forEach((x) => {
+    x.checked = wanted.has(x.dataset.msValue || x.value);
+  });
+  msUpdateLabel(root);
+}
+
+function msSetOptions(root, options, selected) {
+  const menu = $('.ms-menu', root);
+  if (!menu) return;
+  $$('.ms-option', menu).forEach((x) => x.remove());
+  menu.insertAdjacentHTML('beforeend', (options || []).map(msOptionHtml).join(''));
+  msSetValues(root, selected || []);
+}
+
+function msUpdateLabel(root) {
+  const vals = msValues(root);
+  const picks = vals.map((v) => {
+    const input = $('.ms-option input[data-ms-value="' + (window.CSS && CSS.escape ? CSS.escape(v) : v) + '"]', root);
+    const label = input ? input.closest('.ms-option').querySelector('span') : null;
+    return label ? label.textContent : v;
+  });
+  const placeholder = root.dataset.placeholder || '全部';
+  const labelEl = $('.ms-label', root);
+  if (labelEl) {
+    labelEl.textContent = !vals.length ? placeholder : (vals.length === 1 ? picks[0] : '已选 ' + vals.length + ' 项');
+  }
+  const btn = $('.ms-btn', root);
+  if (btn) btn.title = vals.length ? picks.join('、') : placeholder;
+  root.classList.toggle('has-value', vals.length > 0);
+}
+
+function initMs(root, onChange) {
+  if (!root || root.dataset.msInit === '1') return;
+  root.dataset.msInit = '1';
+  const btn = $('.ms-btn', root);
+  const menu = $('.ms-menu', root);
+  btn.onclick = (ev) => {
+    ev.stopPropagation();
+    const open = menu.classList.contains('open');
+    $$('.ms-menu.open').forEach((m) => m.classList.remove('open'));
+    $$('.ms.open').forEach((m) => m.classList.remove('open'));
+    if (!open) {
+      menu.classList.add('open');
+      root.classList.add('open');
+    }
+  };
+  menu.addEventListener('click', (ev) => ev.stopPropagation());
+  root.addEventListener('change', (ev) => {
+    if (ev.target.matches('.ms-option input[type=checkbox]')) {
+      msUpdateLabel(root);
+      if (onChange) onChange();
+    }
+  });
+  const clear = $('.ms-clear', root);
+  if (clear) clear.onclick = (ev) => {
+    ev.stopPropagation();
+    msSetValues(root, []);
+    menu.classList.remove('open');
+    root.classList.remove('open');
+    if (onChange) onChange();
+  };
+  msUpdateLabel(root);
+}
+
+document.addEventListener('click', () => {
+  $$('.ms-menu.open').forEach((m) => m.classList.remove('open'));
+  $$('.ms.open').forEach((m) => m.classList.remove('open'));
+});
+
 /* 把标题里的 LaTeX 转成可读纯文本（用于标签/目录，避免块级公式挤坏布局） */
 function readableMath(s) {
   return String(s == null ? '' : s).replace(/\$([^$]*)\$/g, (_, m) =>
@@ -1078,7 +1168,7 @@ async function loadPointBank(sectionId, d) {
     bindQCardActions(box);
     const all = $('#btn-point-bank-all');
     if (all) all.onclick = () => {
-      state.bankFilter = { chapter: d.chapter_id, section: d.id };
+      state.bankFilter = { chapters: [d.chapter_id], sections: [d.id] };
       showView('bank');
     };
   } catch (e) { /* 题卡加载失败不影响考点主体 */ }
@@ -1300,6 +1390,11 @@ async function viewBank() {
   const t = await ensureTaxonomy();
   let tagCatalog = [];
   try { tagCatalog = (await api('/api/bank/tags')).items || []; } catch (e) { tagCatalog = []; }
+  const sourceOptions = [
+    { value: '教材例题', label: '教材例题' },
+    { value: '课后习题', label: '课后习题' },
+    { value: '自定义', label: '自定义题库' },
+  ];
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>题库</h2>' +
       '<div class="sub">教材例题 + 课后习题 + 你自己的题库；每道题一张题卡，自动打知识点标签，可按标签筛选，可让 AI 老师讲解</div></div></div>' +
@@ -1318,12 +1413,10 @@ async function viewBank() {
     '<div class="card">' +
       '<div class="toolbar">' +
         '<input id="bank-q" placeholder="搜索题目/知识点，例如：洛必达法则 求极限">' +
-        '<select id="bank-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option><option value="自定义">自定义题库</option></select>' +
-        '<select id="bank-chapter"></select>' +
-        '<select id="bank-section"><option value="">全部小节</option></select>' +
-        '<select id="bank-tag"><option value="">全部知识点</option>' +
-          tagCatalog.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
-        '</select>' +
+        msHtml('bank-source-ms', '全部来源', sourceOptions) +
+        msHtml('bank-chapter-ms', '全部章节', []) +
+        msHtml('bank-section-ms', '全部小节', []) +
+        msHtml('bank-tag-ms', '全部知识点', tagCatalog.map((x) => ({ value: x.id, label: x.name }))) +
         '<button class="btn primary" id="btn-bank-search" type="button">搜索</button>' +
       '</div>' +
       '<div class="muted small" id="bank-count" style="margin-top:8px"></div>' +
@@ -1334,26 +1427,46 @@ async function viewBank() {
       '<div class="plan-drop-box"><div class="plan-drop-icon">📥</div><div><strong>松开鼠标，上传并开始切题</strong>' +
       '<div class="muted small">支持一次拖多个 PDF / 图片；扫描件会自动 OCR，切好的题卡进入「自定义题库」</div></div></div>' +
     '</div>';
-  const chapterSel = $('#bank-chapter');
-  const sectionSel = $('#bank-section');
-  chapterSel.innerHTML = '<option value="">全部章节</option>' + t.chapters.map((c) =>
-    '<option value="' + esc(c.id) + '">' + esc(c.title) + '</option>').join('');
-  const fillSections = () => {
-    const ch = t.chapters.find((c) => c.id === chapterSel.value);
-    sectionSel.innerHTML = '<option value="">全部小节</option>' + (ch
-      ? ch.sections.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.title) + '</option>').join('')
-      : '');
+  const sourceMs = $('#bank-source-ms');
+  const chapterMs = $('#bank-chapter-ms');
+  const sectionMs = $('#bank-section-ms');
+  const tagMs = $('#bank-tag-ms');
+  const allSectionOpts = t.chapters.flatMap((c) =>
+    c.sections.map((s) => ({ value: s.id, label: s.title, chapter: c.id })));
+  const rebuildSections = (preferred) => {
+    const chs = new Set(msValues(chapterMs));
+    const available = allSectionOpts.filter((s) => !chs.size || chs.has(s.chapter));
+    const wanted = preferred || msValues(sectionMs);
+    const keep = wanted.filter((v) => available.some((s) => s.value === v));
+    msSetOptions(sectionMs, available.map((s) => ({ value: s.value, label: s.label })), keep);
   };
+  let preChapters = [];
+  let preSections = [];
+  if (state.bankFilter) {
+    preChapters = state.bankFilter.chapters || (state.bankFilter.chapter ? [state.bankFilter.chapter] : []);
+    preSections = state.bankFilter.sections || (state.bankFilter.section ? [state.bankFilter.section] : []);
+    state.bankFilter = null;
+  }
+  msSetOptions(chapterMs, t.chapters.map((c) => ({ value: c.id, label: c.title })), preChapters);
+  rebuildSections(preSections);
+  initMs(sourceMs, () => load(true));
+  initMs(chapterMs, () => { rebuildSections(); load(true); });
+  initMs(sectionMs, () => load(true));
+  initMs(tagMs, () => load(true));
   let offset = 0;
   const load = async (reset) => {
     if (reset) { offset = 0; $('#bank-list').innerHTML = ''; }
     const params = new URLSearchParams();
     const q = $('#bank-q').value.trim();
     if (q) params.set('q', q);
-    if (chapterSel.value) params.set('chapter_id', chapterSel.value);
-    if (sectionSel.value) params.set('section_id', sectionSel.value);
-    if ($('#bank-source').value) params.set('source', $('#bank-source').value);
-    if ($('#bank-tag').value) params.set('tag', $('#bank-tag').value);
+    const chapters = msValues(chapterMs);
+    const sections = msValues(sectionMs);
+    const sources = msValues(sourceMs);
+    const tags = msValues(tagMs);
+    if (chapters.length) params.set('chapter_id', chapters.join(','));
+    if (sections.length) params.set('section_id', sections.join(','));
+    if (sources.length) params.set('source', sources.join(','));
+    if (tags.length) params.set('tag', tags.join(','));
     params.set('limit', '20');
     params.set('offset', String(offset));
     try {
@@ -1399,18 +1512,6 @@ async function viewBank() {
       box.innerHTML = '<div class="muted small">更新失败</div>';
     }
   };
-  if (state.bankFilter) {
-    chapterSel.value = state.bankFilter.chapter || '';
-    fillSections();
-    sectionSel.value = state.bankFilter.section || '';
-    state.bankFilter = null;
-  } else {
-    fillSections();
-  }
-  chapterSel.onchange = () => { fillSections(); load(true); };
-  sectionSel.onchange = () => load(true);
-  $('#bank-source').onchange = () => load(true);
-  $('#bank-tag').onchange = () => load(true);
   $('#btn-bank-search').onclick = () => load(true);
   $('#bank-q').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); load(true); } };
   $('#btn-bank-more').onclick = () => load(false);
@@ -1449,10 +1550,11 @@ async function viewBank() {
     if (ok) {
       // 上传后直接筛到“自定义题库”，让新切出的题卡立刻出现
       $('#bank-q').value = '';
-      chapterSel.value = '';
-      fillSections();
-      $('#bank-source').value = '自定义';
-      $('#bank-tag').value = '';
+      msSetValues(chapterMs, []);
+      rebuildSections();
+      msSetValues(sectionMs, []);
+      msSetValues(sourceMs, ['自定义']);
+      msSetValues(tagMs, []);
       await loadCustomSources();
       await load(true);
     } else {
@@ -2517,7 +2619,7 @@ function goLearningModule(sid, target) {
     state.pendingPoint = sid;
     showView('points');
   } else if (target === 'bank') {
-    state.bankFilter = { chapter: info.chapter_id, section: sid };
+    state.bankFilter = { chapters: [info.chapter_id], sections: [sid] };
     showView('bank');
   } else if (target === 'quiz') {
     state.quiz.filter.sections = [sid];

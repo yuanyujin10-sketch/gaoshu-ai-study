@@ -69,6 +69,25 @@ def test_bank_stats_cards_search_topic(client):
     assert client.get("/api/bank/stats").status_code == 401
 
 
+def test_bank_filters_support_multi_select(client):
+    token, _ = _register(client, "bankmulti1")
+    headers = _auth(token)
+    ch1 = client.get("/api/bank/cards", headers=headers, params={"chapter_id": "ch1", "limit": 50}).json()
+    ch2 = client.get("/api/bank/cards", headers=headers, params={"chapter_id": "ch2", "limit": 50}).json()
+    both = client.get(
+        "/api/bank/cards", headers=headers, params={"chapter_id": "ch1,ch2", "limit": 50}
+    ).json()
+    assert both["total"] == ch1["total"] + ch2["total"]
+    assert {c["chapter_id"] for c in both["items"]} <= {"ch1", "ch2"}
+    sources = client.get(
+        "/api/bank/cards",
+        headers=headers,
+        params={"source": "教材例题,课后习题", "limit": 50},
+    ).json()
+    assert sources["total"] == 624
+    assert {c["source"] for c in sources["items"]} <= {"教材例题", "课后习题"}
+
+
 def test_quiz_pool_and_question_split(client):
     token, _ = _register(client, "quizuser1")
     r = client.get("/api/bank/pool", headers=_auth(token))

@@ -26,6 +26,11 @@ def _find_card(user_id: int, card_id: str) -> dict | None:
     return bank.card_detail(card_id)
 
 
+def _multi(value: str) -> list[str]:
+    """前端多选筛选用逗号拼接（兼容旧的单值参数）。"""
+    return [x.strip() for x in (value or "").split(",") if x.strip()]
+
+
 @router.get("/stats")
 def stats(user: dict = Depends(active_user)):
     data = dict(bank.stats())
@@ -54,25 +59,31 @@ def cards(
     limit = max(1, min(50, limit))
     offset = max(0, offset)
     q = q.strip()
+    chapters = set(_multi(chapter_id))
+    sections = set(_multi(section_id))
+    sources = set(_multi(source))
+    tags = set(_multi(tag))
     combined: list[dict] = []
-    if source != "自定义":
-        global_items, _ = bank.list_cards(chapter_id, section_id, source, q, 5000, 0)
+    if not sources or any(s != "自定义" for s in sources):
+        global_items, _ = bank.list_cards("", "", "", q, 5000, 0)
+        if sources:
+            global_items = [c for c in global_items if c.get("source") in sources]
         combined.extend(global_items)
-    if source in ("", "自定义"):
+    if not sources or "自定义" in sources:
         custom_items, _ = custom_bank.list_cards(
             user["id"],
             q=q,
-            chapter_id=chapter_id,
-            section_id=section_id,
-            source="自定义",
-            tag_id=tag,
             limit=5000,
             offset=0,
         )
         combined.extend(custom_items)
     combined = [_decorate(c) for c in combined]
-    if tag:
-        combined = [c for c in combined if tag in {t.get("id") for t in (c.get("tags") or [])}]
+    if chapters:
+        combined = [c for c in combined if c.get("chapter_id") in chapters]
+    if sections:
+        combined = [c for c in combined if c.get("section_id") in sections]
+    if tags:
+        combined = [c for c in combined if tags & {t.get("id") for t in (c.get("tags") or [])}]
     total = len(combined)
     return {"items": combined[offset : offset + limit], "total": total, "limit": limit, "offset": offset}
 
