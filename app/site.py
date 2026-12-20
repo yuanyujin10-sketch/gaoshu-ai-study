@@ -12,7 +12,17 @@ DEFAULT_INTRO = {
     "title": "高数 AI 学习包",
     "subtitle": "把课本、题库、速成课、复习计划和 AI 答疑放进一个地方，按你的考试范围走完一遍。",
     "cover": "",
-    "body": """## 这个软件能做什么
+    "body": """## 为什么做它
+
+高数复习真正麻烦的地方，往往不是“没有资料”，而是资料散落在教材、PDF、PPT、题库和群文件里：
+
+- 课堂讲过，但复习时找不到对应知识点；
+- 题目很多，却不知道先刷哪些、哪些和考试范围有关；
+- 复习计划写得很满，执行时又不知道下一步该点哪里。
+
+所以我把它做成一条能走完的路线：**识别考情 → 确认范围 → 生成计划 → 直接训练 → 问 AI → 留下学习报告**。
+
+## 它能帮你做什么
 
 - **课本 / 速成课**：按章节看知识点、原书页面和讲义，配合 AI 讲解。
 - **题库 / 抽题**：教材例题、课后习题和自定义题库，支持按考点筛选与随机训练。
@@ -21,20 +31,40 @@ DEFAULT_INTRO = {
 - **AI 老师 / AI 客服**：讲题、答疑、查软件用法，并保存历史记录。
 - **学习报告**：根据学习日志和 AI 对话生成可导出的学习报告。
 
-## 适合哪些人
+## 创意点
 
-- 期末临时抱佛脚，需要快速锁定重点；
-- 长期学习高数，希望把课本、题库和 AI 答疑串起来；
-- 考研、专升本或其他需要系统复习高数的同学。
+- **把“资料分析”和“复习计划”拆开**：先看清楚考试范围，再决定怎么复习，不会把资料报告直接当成计划。
+- **计划不是一张纸**：计划弹窗里可以直接跳到课本、题库、抽题、速成课和模拟卷，点进去还能返回原计划。
+- **AI 分工明确**：AI 老师只讲高数，AI 客服专门解决软件操作、配置和反馈问题，两个面板可以同时打开。
+- **学习过程留痕**：打开过哪些页面、看了什么、和 AI 聊了什么，都能生成学习报告，而不是学完就忘。
 
-## 怎么开始
+## 能解决哪些需求
 
-1. 注册账号并配置自己的 AI API Key（不配置也可以先用离线功能）。
-2. 完成使用前分享和简单问卷。
-3. 从「考情分析」或「智能生成复习计划」开始。
+- **期末临时抱佛脚**：快速锁定高数考试重点，按计划突击薄弱章节。
+- **长期高数学习**：把课本、题库、速成课和 AI 答疑串成日常学习路径。
+- **考前自测**：用题库抽题和模拟卷检查掌握情况。
+- **不会的题**：把题卡或原书页拖给 AI 老师，问思路、步骤和易错点。
+- **学习复盘**：根据学习日志和 AI 对话生成可导出的报告和笔记。
+
+## 软件界面预览
+
+![考情分析和智能生成复习计划](/static/intro/02-plan.png)
+
+*复习计划可以直接执行：开始抽题、题库练习、看速成课、生成模拟卷，或者回到考情分析修改。*
+
+![题库与题卡](/static/intro/03-bank.png)
+
+*教材例题、课后习题和自己上传的资料题卡放在同一个题库里，支持按章节、来源和知识点筛选。*
+
+![AI 老师与 AI 客服](/static/intro/04-ai.png)
+
+*AI 老师负责讲高数，AI 客服负责软件使用和反馈；两个面板可以同时打开、拖动和缩放。*
 """,
-    "cta_text": "打开高数 AI 学习包",
+    "cta_text": "立即在线使用",
     "cta_url": "/",
+    "download_text": "下载 Windows 桌面版",
+    "download_url": "/download/windows",
+    "contact": "软件内右下角「AI 客服」→「反馈 / 申诉」",
     "share_desc": "一个能看课、刷题、做计划、生成模拟卷和问 AI 的高数学习工具。",
 }
 
@@ -45,6 +75,9 @@ _FIELDS = {
     "body": 50000,
     "cta_text": 60,
     "cta_url": 600,
+    "download_text": 60,
+    "download_url": 600,
+    "contact": 500,
     "share_desc": 300,
 }
 
@@ -205,6 +238,17 @@ def render_intro_page(data: dict | None = None) -> str:
     cover = _safe_url(d["cover"], "")
     cta_url = _safe_url(d["cta_url"], "/")
     cta_text = html.escape(d["cta_text"])
+    download_url = _safe_url(d.get("download_url", ""), "")
+    download_text = html.escape(d.get("download_text", "") or "下载 Windows 桌面版")
+    contact = html.escape(d.get("contact", "") or "")
+    download_html = (
+        '<a class="btn ghost" href="' + html.escape(download_url) + '">' + download_text + '</a>'
+        if download_url else ""
+    )
+    contact_html = (
+        '<div class="contact">联系方式：' + contact + '</div>'
+        if contact else ""
+    )
     cover_html = (
         '<img class="cover" src="' + html.escape(cover) + '" alt="' + title + '" loading="lazy">'
         if cover else ""
@@ -233,6 +277,11 @@ def render_intro_page(data: dict | None = None) -> str:
         + cover_html +
         '</section>'
         '<article class="article md">' + body + '</article>'
+        '<section class="get" id="get"><h2>怎么得到这个软件？</h2>'
+        '<p>可以直接在浏览器里使用，也可以下载 Windows 桌面版。</p>'
+        '<div class="actions"><a class="btn primary" href="' + html.escape(cta_url) + '">' + cta_text + '</a>'
+        + download_html + '</div>' + contact_html +
+        '<p class="small">桌面版下载后解压运行；如果安装包尚未上传，请联系管理员获取。</p></section>'
         '<section class="bottom-cta"><h2>准备好开始复习了吗？</h2>'
         '<p>先注册账号，完成分享和简单问卷后进入软件。</p>'
         '<a class="btn primary" href="' + html.escape(cta_url) + '">' + cta_text + '</a></section>'

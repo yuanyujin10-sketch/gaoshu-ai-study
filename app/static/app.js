@@ -5217,9 +5217,12 @@ async function viewAdmin() {
         '<textarea id="intro-body" style="min-height:330px;font-family:ui-monospace,Consolas,monospace">' + esc(intro.body || '') + '</textarea>' +
       '</label>' +
       '<div class="grid cols-2">' +
-        '<label>底部按钮文字<input id="intro-cta-text" value="' + esc(intro.cta_text || '') + '"></label>' +
-        '<label>底部按钮链接<input id="intro-cta-url" value="' + esc(intro.cta_url || '/') + '"></label>' +
+        '<label>在线使用按钮文字<input id="intro-cta-text" value="' + esc(intro.cta_text || '') + '"></label>' +
+        '<label>在线使用按钮链接<input id="intro-cta-url" value="' + esc(intro.cta_url || '/') + '"></label>' +
+        '<label>下载按钮文字<input id="intro-download-text" value="' + esc(intro.download_text || '') + '"></label>' +
+        '<label>下载按钮链接<input id="intro-download-url" value="' + esc(intro.download_url || '/download/windows') + '"></label>' +
       '</div>' +
+      '<label style="margin-top:8px">联系方式（QQ 群 / 微信等，换行显示）<textarea id="intro-contact" style="min-height:64px">' + esc(intro.contact || '') + '</textarea></label>' +
       '<div class="chips" style="margin-top:8px">' +
         '<button class="btn primary" id="btn-intro-save" type="button">保存介绍文章</button>' +
         '<a class="btn" href="/intro" target="_blank" rel="noopener">打开预览</a>' +
@@ -5361,6 +5364,9 @@ async function viewAdmin() {
           body: $('#intro-body').value,
           cta_text: $('#intro-cta-text').value.trim(),
           cta_url: $('#intro-cta-url').value.trim(),
+          download_text: $('#intro-download-text').value.trim(),
+          download_url: $('#intro-download-url').value.trim(),
+          contact: $('#intro-contact').value.trim(),
           share_desc: $('#intro-share-desc').value.trim(),
         },
       });

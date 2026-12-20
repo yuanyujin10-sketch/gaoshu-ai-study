@@ -25,7 +25,8 @@ def test_intro_page_is_editable(client):
     r = client.get("/intro")
     assert r.status_code == 200
     assert "高数 AI 学习包" in r.text
-    assert "这个软件能做什么" in r.text
+    assert "为什么做它" in r.text
+    assert "软件界面预览" in r.text
 
     token, user = _register(client, "intro_" + uuid.uuid4().hex[:6])
     with connect() as conn:
@@ -43,6 +44,9 @@ def test_intro_page_is_editable(client):
             "body": "## 测试小节\n\n- 第一项\n- 第二项",
             "cta_text": "进入软件",
             "cta_url": "/",
+            "download_text": "下载桌面版",
+            "download_url": "/download/windows",
+            "contact": "QQ 群：123456",
             "share_desc": "测试分享描述",
         },
     )
@@ -50,6 +54,8 @@ def test_intro_page_is_editable(client):
     r = client.get("/intro")
     assert "测试文章标题" in r.text
     assert "测试小节" in r.text
+    assert "下载桌面版" in r.text
+    assert "QQ 群：123456" in r.text
     assert "<strong>" not in r.text or "第一项" in r.text
     # 非管理员不能读/写
     token2, _ = _register(client, "intro_user_" + uuid.uuid4().hex[:6])

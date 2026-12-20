@@ -54,6 +54,12 @@ a { color: var(--brand); }
 .article pre code { background: transparent; padding: 0; }
 .article img { max-width: 100%; border-radius: 10px; display: block; margin: 14px auto; }
 .article a { color: var(--brand); }
+.get { max-width: 780px; margin: 30px auto 0; padding: 28px 32px; text-align: center; background: #fff; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 14px 40px rgba(30, 45, 90, .07); }
+.get h2 { font-size: 24px; margin: 0 0 8px; }
+.get p { color: var(--muted); margin: 0 0 16px; }
+.get .actions { margin-top: 0; }
+.get .contact { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); color: #47506b; font-size: 14px; white-space: pre-wrap; }
+.get .small { font-size: 12.5px; margin: 16px 0 0; }
 .bottom-cta { text-align: center; padding: 44px 14px 28px; }
 .bottom-cta h2 { font-size: 24px; margin: 0 0 8px; }
 .bottom-cta p { color: var(--muted); margin: 0 0 18px; }
@@ -64,5 +70,6 @@ footer { text-align: center; color: #98a2b3; font-size: 12px; padding: 8px 0 0; 
   .hero { padding: 24px 4px 10px; }
   .hero .sub { font-size: 14.5px; }
   .article { padding: 22px 18px; border-radius: 14px; }
+  .get { padding: 22px 18px; border-radius: 14px; }
   .cover { border-radius: 12px; }
 }

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from .. import growth, site
-from ..config import load_pricing
+from ..config import BASE_DIR, DATA_DIR, load_pricing
 from ..db import connect
 
 router = APIRouter(tags=["share"])
@@ -45,6 +45,24 @@ def share_redirect(code: str, request: Request):
             samesite="lax",
         )
     return response
+
+
+@router.get("/download/windows")
+def download_windows():
+    """下载 Windows 桌面版；优先使用已上传的 zip。"""
+    name = "高数AI学习包-Windows桌面版.zip"
+    for directory in (BASE_DIR / "dist", DATA_DIR / "downloads"):
+        path = directory / name
+        if path.exists():
+            return FileResponse(path, media_type="application/zip", filename=name)
+    return HTMLResponse(
+        '<!doctype html><meta charset="utf-8"><title>桌面版下载</title>'
+        '<body style="font-family:Microsoft YaHei,sans-serif;padding:40px;line-height:1.8">'
+        '<h1>Windows 桌面版安装包正在准备</h1>'
+        '<p>当前还没有上传安装包。可以先用网页版；也可以加 QQ 群/联系管理员获取。</p>'
+        '<p><a href="/">返回网页版</a></p></body>',
+        status_code=404,
+    )
 
 
 @router.get("/share-form-preview", response_class=HTMLResponse)
