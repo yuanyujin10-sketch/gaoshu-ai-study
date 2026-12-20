@@ -16,6 +16,7 @@
 ### Windows 桌面版
 
 - 调试本机：先启动 `start.cmd`（或直接运行更新后的 `GaoshuAI.exe`，它会尝试自动启动上层目录的本地服务），然后运行 `dist\desktop\GaoshuAI.exe`。
+- 首次启动会自动在桌面创建「高数 AI 学习包」快捷方式；如果没有创建成功，可双击同目录的 `创建桌面快捷方式.cmd`。
 - 打包/更新：运行 `build-desktop.cmd`，生成 `dist\desktop`；再运行 `update.cmd` 会同时安装依赖并更新桌面版。
 - 分发用户版：把 `dist\desktop` 压成 zip 下载；把 `desktop-config.json` 改成小主机公网地址并设 `"auto_start_local": false`。首次启动若本地不可达也会提示填写服务器地址。
 - 自带 .NET 运行时；WebView2 运行时缺失时会用同目录的 `MicrosoftEdgeWebView2Setup.exe` 引导安装。离线语音模型约 42MB，可用 `python tools\download_voice_model.py` 下载到 `data\voice-model\`。

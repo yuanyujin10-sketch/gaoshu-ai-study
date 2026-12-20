@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Speech.Recognition;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Web.WebView2.Core;
@@ -55,9 +56,69 @@ internal static class Program
             }
         }
 
+        EnsureDesktopShortcut();
         Application.ThreadException += (_, e) => Log("ui-exception: " + e.Exception);
         Application.Run(new MainForm(_url));
         Log("app-exit");
+    }
+
+    private static void EnsureDesktopShortcut()
+    {
+        var exe = Environment.ProcessPath;
+        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe)) return;
+            if (string.IsNullOrWhiteSpace(desktop)) return;
+            var lnk = Path.Combine(desktop, "高数 AI 学习包.lnk");
+            if (File.Exists(lnk)) return;
+            var shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType is null) return;
+            dynamic shell = Activator.CreateInstance(shellType)!;
+            dynamic shortcut = shell.CreateShortcut(lnk);
+            shortcut.TargetPath = exe;
+            shortcut.WorkingDirectory = AppContext.BaseDirectory;
+            shortcut.IconLocation = exe + ",0";
+            shortcut.Description = "高数 AI 学习包";
+            shortcut.Save();
+            Log("desktop-shortcut: " + lnk);
+        }
+        catch (Exception ex)
+        {
+            Log("desktop-shortcut-com-error: " + ex.Message);
+            CreateShortcutViaPowerShell(exe!, desktop);
+        }
+    }
+
+    private static void CreateShortcutViaPowerShell(string exe, string desktop)
+    {
+        try
+        {
+            var lnk = Path.Combine(desktop, "高数 AI 学习包.lnk");
+            string q(string value) => value.Replace("'", "''");
+            var script =
+                "$ws = New-Object -ComObject WScript.Shell; " +
+                "$sc = $ws.CreateShortcut('" + q(lnk) + "'); " +
+                "$sc.TargetPath = '" + q(exe) + "'; " +
+                "$sc.WorkingDirectory = '" + q(AppContext.BaseDirectory) + "'; " +
+                "$sc.IconLocation = '" + q(exe) + ",0'; " +
+                "$sc.Description = '高数 AI 学习包'; " +
+                "$sc.Save()";
+            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = "-NoProfile -NonInteractive -EncodedCommand " + encoded,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            p?.WaitForExit(15000);
+            Log("desktop-shortcut-fallback: " + (File.Exists(lnk) ? "ok" : "not-created"));
+        }
+        catch (Exception ex)
+        {
+            Log("desktop-shortcut-fallback-error: " + ex.Message);
+        }
     }
 
     internal static void StopServer()

@@ -9,6 +9,7 @@ if errorlevel 1 (
 )
 if exist "desktop\desktop-config.json" copy /Y "desktop\desktop-config.json" "dist\desktop\desktop-config.json" >nul
 if exist "desktop\使用说明.txt" copy /Y "desktop\使用说明.txt" "dist\desktop\使用说明.txt" >nul
+if exist "desktop\创建桌面快捷方式.cmd" copy /Y "desktop\创建桌面快捷方式.cmd" "dist\desktop\创建桌面快捷方式.cmd" >nul
 if exist "dist\desktop\wv2data" rmdir /s /q "dist\desktop\wv2data"
 if exist "dist\desktop\desktop.log" del /q "dist\desktop\desktop.log"
 if not exist "dist\desktop\MicrosoftEdgeWebView2Setup.exe" (
