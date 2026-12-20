@@ -2,9 +2,6 @@
 import json
 import uuid
 
-from app.config import DATA_DIR
-from app.db import connect
-
 
 def _register(client, username):
     r = client.post(
@@ -20,6 +17,7 @@ def _register(client, username):
     )
     assert r.status_code == 200, r.text
     data = r.json()
+    assert data["user"]["is_admin"] is False
     return data["token"], data["user"]
 
 
@@ -42,7 +40,7 @@ def _save_key(client, token):
     assert r.status_code == 200, r.text
 
 
-def test_support_offline_help_and_ticket(client):
+def test_support_offline_help_and_ticket(client, tmp_path):
     token, _ = _register(client, "supportoffline")
     r = client.post(
         "/api/ai/ask",
@@ -68,13 +66,13 @@ def test_support_offline_help_and_ticket(client):
     assert r.status_code == 200, r.text
     ticket = r.json()["ticket"]
     assert ticket["status"] == "pending"
-    assert (DATA_DIR / "support" / f"ticket_{ticket['id']}.md").exists()
+    assert (tmp_path / "support" / f"ticket_{ticket['id']}.md").exists()
 
     r = client.get("/api/support/tickets", headers=_auth(token))
     assert any(t["id"] == ticket["id"] for t in r.json()["items"])
 
 
-def test_support_ai_help_organize_and_admin(client, monkeypatch):
+def test_support_ai_help_organize_and_admin(client, monkeypatch, admin_login):
     token, _ = _register(client, "supportai")
     _save_key(client, token)
     captured = {}
@@ -123,15 +121,7 @@ def test_support_ai_help_organize_and_admin(client, monkeypatch):
     tid = ticket["id"]
     assert ticket["title"] == "上传资料失败" and ticket["category"] == "故障报错"
 
-    token_admin, _ = _register(client, "supportadmin")
-    with connect() as conn:
-        conn.execute("UPDATE users SET is_admin = 1 WHERE username = 'supportadmin'")
-        conn.commit()
-    r = client.post(
-        "/api/auth/login",
-        json={"username": "supportadmin", "password": "pass1234", "device_id": str(uuid.uuid4()), "force": True},
-    )
-    admin = r.json()["token"]
+    admin, _ = admin_login("supportadmin")
 
     r = client.get("/api/admin/support/tickets", headers=_auth(admin))
     assert r.status_code == 200, r.text

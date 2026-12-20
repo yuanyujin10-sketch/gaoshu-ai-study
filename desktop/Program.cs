@@ -217,7 +217,6 @@ internal static class Program
         {
             Path.Combine(root, ".venv", "Scripts", "python.exe"),
             Environment.GetEnvironmentVariable("GAOSHU_PYTHON") ?? "",
-            @"D:\Pythonn\python.exe",
             "python",
         };
         foreach (var c in candidates)
@@ -259,6 +258,7 @@ internal static class Program
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
+            psi.ArgumentList.Add("-B");
             psi.ArgumentList.Add("-m");
             psi.ArgumentList.Add("uvicorn");
             psi.ArgumentList.Add("app.main:app");

@@ -333,8 +333,11 @@ function confirmModal(message, title = '确认', confirmText = '确定') {
 }
 
 function copyText(text) {
+  const token = state.token;
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(() => toast('已复制', 'success')).catch(() => prompt('复制下面内容：', text));
+    navigator.clipboard.writeText(text)
+      .then(() => { if (token === state.token) toast('已复制', 'success'); })
+      .catch(() => { if (token === state.token) prompt('复制下面内容：', text); });
   } else {
     prompt('复制下面内容：', text);
   }
@@ -346,8 +349,32 @@ let voiceListening = false;
 let voiceBusy = false;
 let voiceRecorder = null;
 let voiceStream = null;
-let voiceChunks = [];
+let nativeVoiceToken = null;
 const nativeVoice = !!(window.chrome && window.chrome.webview);
+
+function stopMediaStream(stream) {
+  try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* 已停止 */ }
+}
+
+function resetVoiceInput() {
+  voiceTarget = null;
+  if (nativeVoice && nativeVoiceToken !== null) {
+    nativeVoiceToken = null;
+    try { window.chrome.webview.postMessage({ type: 'voice-stop' }); } catch (e) { /* 已停止 */ }
+  }
+  const rec = window.__voiceRecognition;
+  window.__voiceRecognition = null;
+  try { if (rec) rec.abort(); } catch (e) { /* 已停止 */ }
+  if (voiceRecorder) {
+    voiceRecorder.ondataavailable = voiceRecorder.onstop = null;
+    try { if (voiceRecorder.state !== 'inactive') voiceRecorder.stop(); } catch (e) { /* 已停止 */ }
+    voiceRecorder = null;
+  }
+  stopMediaStream(voiceStream);
+  voiceStream = null;
+  voiceBusy = voiceListening = false;
+  setVoiceButton('🎤 语音输入', false);
+}
 
 function isVoiceTarget(el) {
   if (!el || !el.matches) return false;
@@ -357,7 +384,7 @@ function isVoiceTarget(el) {
 }
 
 function insertVoiceText(text) {
-  if (!voiceTarget || !text) return;
+  if (!voiceTarget || !voiceTarget.isConnected || !text) return;
   const el = voiceTarget;
   try {
     if (el.isContentEditable) {
@@ -456,11 +483,13 @@ function startWebSpeechFallback() {
     rec.maxAlternatives = 1;
     window.__voiceRecognition = rec;
     rec.onstart = () => {
+      if (rec !== window.__voiceRecognition) return;
       voiceListening = true;
       voiceBusy = true;
       setVoiceButton('🔴 正在听…', true);
     };
     rec.onresult = (ev) => {
+      if (rec !== window.__voiceRecognition) return;
       const text = Array.from(ev.results || []).map((r) => (r[0] && r[0].transcript) || '').join('').trim();
       if (text) {
         insertVoiceText(text);
@@ -468,6 +497,7 @@ function startWebSpeechFallback() {
       }
     };
     rec.onerror = (ev) => {
+      if (rec !== window.__voiceRecognition) return;
       if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
         toast('没有麦克风权限：请在浏览器/系统中允许本页面使用麦克风', 'error');
       } else if (ev && ev.error === 'no-speech') {
@@ -477,18 +507,22 @@ function startWebSpeechFallback() {
       }
     };
     rec.onend = () => {
+      if (rec !== window.__voiceRecognition) return;
+      window.__voiceRecognition = null;
       voiceListening = false;
       voiceBusy = false;
       setVoiceButton('🎤 语音输入', false);
     };
     rec.start();
   } catch (e) {
+    window.__voiceRecognition = null;
     voiceBusy = false;
     toast('语音输入启动失败：' + (e.message || e), 'error');
   }
 }
 
 async function startVoiceRecording() {
+  const token = state.token;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
     startWebSpeechFallback();
     return;
@@ -496,23 +530,28 @@ async function startVoiceRecording() {
   voiceBusy = true;
   setVoiceButton('正在准备麦克风…', true);
   try {
-    voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    voiceChunks = [];
-    voiceRecorder = new MediaRecorder(voiceStream);
-    voiceRecorder.ondataavailable = (e) => { if (e.data && e.data.size) voiceChunks.push(e.data); };
-    voiceRecorder.onstop = async () => {
-      const stream = voiceStream;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (token !== state.token) { stopMediaStream(stream); return; }
+    voiceStream = stream;
+    const chunks = [];
+    const recorder = new MediaRecorder(stream);
+    voiceRecorder = recorder;
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = async () => {
+      stopMediaStream(stream);
+      if (token !== state.token || recorder !== voiceRecorder) return;
       voiceStream = null;
       voiceRecorder = null;
-      try { stream && stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* 忽略 */ }
       setVoiceButton('识别中…', true);
       try {
-        const blob = new Blob(voiceChunks, { type: (voiceChunks[0] && voiceChunks[0].type) || 'audio/webm' });
+        const blob = new Blob(chunks, { type: (chunks[0] && chunks[0].type) || 'audio/webm' });
         if (!blob.size) { setVoiceButton('🎤 语音输入', false); voiceBusy = false; toast('没有录到声音', 'error'); return; }
         const wav = await blobToWav16k(blob);
+        if (token !== state.token) return;
         const fd = new FormData();
         fd.append('audio', wav, 'voice.wav');
         const r = await api('/api/voice/transcribe', { method: 'POST', body: fd });
+        if (token !== state.token) return;
         const text = (r.text || '').trim();
         if (text) {
           insertVoiceText(text);
@@ -525,6 +564,7 @@ async function startVoiceRecording() {
           toast('没有识别出文字，请靠近麦克风再说一次', 'error');
         }
       } catch (e) {
+        if (token !== state.token) return;
         voiceBusy = false;
         if (e && (e.code === 'voice_unavailable' || e.network)) {
           startWebSpeechFallback();
@@ -537,8 +577,8 @@ async function startVoiceRecording() {
     voiceRecorder.start();
     setVoiceButton('🔴 录音中，点此结束', true);
   } catch (e) {
-    voiceBusy = false;
-    setVoiceButton('🎤 语音输入', false);
+    if (token !== state.token) return;
+    resetVoiceInput();
     if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
       toast('没有麦克风权限：请在浏览器/系统中允许本页面使用麦克风', 'error');
     } else if (e && e.name === 'NotFoundError') {
@@ -562,18 +602,21 @@ function initVoiceInput() {
       if (typeof data === 'string') {
         try { data = JSON.parse(data); } catch (e) { return; }
       }
-      if (!data || !data.type) return;
+      if (!data || !data.type || nativeVoiceToken !== state.token) return;
       if (data.type === 'voice-state') {
         if (data.state === 'listening') {
           voiceListening = true;
           voiceBusy = true;
           setVoiceButton('🔴 正在听…', true);
         } else {
+          nativeVoiceToken = null;
           voiceListening = false;
           voiceBusy = false;
           setVoiceButton('🎤 语音输入', false);
         }
       } else if (data.type === 'voice-result') {
+        if (!voiceListening) return;
+        nativeVoiceToken = null;
         voiceListening = false;
         voiceBusy = false;
         setVoiceButton('🎤 语音输入', false);
@@ -585,6 +628,7 @@ function initVoiceInput() {
           toast('没有识别出文字，请靠近麦克风再说一次', 'error');
         }
       } else if (data.type === 'voice-error') {
+        nativeVoiceToken = null;
         voiceListening = false;
         voiceBusy = false;
         setVoiceButton('🎤 语音输入', false);
@@ -595,6 +639,7 @@ function initVoiceInput() {
   btn.onclick = () => {
     if (nativeVoice) {
       if (voiceListening || voiceBusy) {
+        nativeVoiceToken = null;
         try { window.chrome.webview.postMessage({ type: 'voice-stop' }); } catch (e) { /* 忽略 */ }
         voiceListening = false;
         voiceBusy = false;
@@ -602,10 +647,11 @@ function initVoiceInput() {
         return;
       }
       if (!voiceTarget) { toast('先点一下要填写的输入框，再点语音输入', 'error'); return; }
+      nativeVoiceToken = state.token;
       voiceBusy = true;
       setVoiceButton('正在准备麦克风…', true);
       try { window.chrome.webview.postMessage({ type: 'voice-start' }); }
-      catch (e) { voiceBusy = false; setVoiceButton('🎤 语音输入', false); toast('桌面语音启动失败', 'error'); }
+      catch (e) { nativeVoiceToken = null; voiceBusy = false; setVoiceButton('🎤 语音输入', false); toast('桌面语音启动失败', 'error'); }
       return;
     }
     if (voiceRecorder && voiceRecorder.state === 'recording') {
@@ -632,6 +678,7 @@ const state = {
   planFocus: '',
   materialFiles: [],
   customFiles: [],
+  uploadController: null,
   pendingPoint: null,
   pendingLecture: null,
   pointIndex: [],
@@ -688,25 +735,28 @@ function logActivity(kind, action, detail, page) {
 }
 
 async function loadAIHistories() {
+  const token = state.token;
+  if (!token) return;
   try {
     const [t, s] = await Promise.all([
       api('/api/activity/ai/latest?mode=teacher'),
       api('/api/activity/ai/latest?mode=support'),
     ]);
-    state.ai.messages = (t.messages || []).map((m) => ({ role: m.role, content: m.content }));
-    state.ai.sessionId = t.session_id || '';
-    state.cs.messages = (s.messages || []).map((m) => ({ role: m.role, content: m.content }));
-    state.cs.sessionId = s.session_id || '';
-    if (!state.ai.sessionId) state.ai.sessionId = newAISessionId();
-    if (!state.cs.sessionId) state.cs.sessionId = newAISessionId();
-    renderAIPanel();
-    renderCSPanel();
+    if (token !== state.token) return;
+    // 首屏请求可能晚于发送、切换历史或「新对话」，此时不覆盖已选会话。
+    for (const [holder, latest, render] of [[state.ai, t, renderAIPanel], [state.cs, s, renderCSPanel]]) {
+      if (holder.sessionId || holder.sending || holder.messages.length) continue;
+      holder.messages = (latest.messages || []).map((m) => ({ role: m.role, content: m.content }));
+      holder.sessionId = latest.session_id || newAISessionId();
+      render();
+    }
   } catch (e) { /* 历史加载失败不影响聊天 */ }
 }
 
 async function openAIHistory(mode) {
+  const token = state.token;
   const root = $('#modal-root');
-  if (!root) return;
+  if (!root || !token) return;
   mode = mode === 'support' ? 'support' : 'teacher';
   root.innerHTML =
     '<div class="modal-mask"><div class="modal wide">' +
@@ -716,9 +766,12 @@ async function openAIHistory(mode) {
       '<div class="row"><button class="btn" id="ai-history-close" type="button">关闭</button></div>' +
     '</div></div>';
   const list = $('#ai-history-list');
+  const current = () => token === state.token && $('#ai-history-list') === list;
+  let selection = 0;
   $('#ai-history-close').onclick = () => { root.innerHTML = ''; };
   try {
     const r = await api('/api/activity/ai/sessions?mode=' + mode + '&limit=30');
+    if (!current()) return;
     const items = r.items || [];
     list.innerHTML = items.length
       ? items.map((s) => '<button class="btn" type="button" data-ai-session="' + esc(s.session_id) + '" ' +
@@ -729,18 +782,26 @@ async function openAIHistory(mode) {
       : '<div class="empty">还没有保存的对话</div>';
     $$('#ai-history-list [data-ai-session]').forEach((b) => {
       b.onclick = async () => {
+        if (!current()) return;
+        const holder = mode === 'support' ? state.cs : state.ai;
+        if (holder.sending) { toast('请等本次回复完成后再切换对话'); return; }
+        const sessionId = ensureSession(holder);
+        const count = holder.messages.length;
+        const request = ++selection;
+        const selected = () => current() && request === selection && holder.sessionId === sessionId && holder.messages.length === count;
         try {
           const h = await api('/api/activity/ai/history?mode=' + mode + '&session_id=' + encodeURIComponent(b.dataset.aiSession));
-          const msgs = (h.items || []).map((m) => ({ role: m.role, content: m.content }));
-          if (mode === 'support') { state.cs.messages = msgs; state.cs.sessionId = b.dataset.aiSession; }
-          else { state.ai.messages = msgs; state.ai.sessionId = b.dataset.aiSession; }
+          if (!selected()) return;
+          holder.messages = (h.items || []).map((m) => ({ role: m.role, content: m.content }));
+          holder.sessionId = b.dataset.aiSession;
           root.innerHTML = '';
           if (mode === 'support') { toggleCSPanel(true); renderCSPanel(); }
           else { toggleAIPanel(true); renderAIPanel(); }
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { if (selected()) toast(e.message, 'error'); }
       };
     });
   } catch (e) {
+    if (!current()) return;
     list.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
   }
 }
@@ -786,13 +847,25 @@ function sameSectionIds(a, b) {
   return x === y;
 }
 
+const ADMIN_STATUS = '管理员 · 不受试用限制';
+
+function isAdmin(user = state.user) {
+  return !!user && (user.is_admin === true || user.is_admin === 1);
+}
+
+// 业务记录只使用接口给出的展示名，不能用本地账号或用户列表反查。
+function businessUsername(row) {
+  if (!row || row.user_id === null || isAdmin(row) || !row.username) return '匿名用户';
+  return isAdmin() && row.user_id === state.user.id ? '匿名用户' : row.username;
+}
+
 function userHasAccess() {
   const u = state.user;
   if (!u) return false;
-  if (u.is_admin || u.is_active === true) return true;
-  if (u.plan === 'test' || u.plan === 'forever' || u.plan === 'admin') return true;
-  if (u.is_active === false) return false;
-  // 兼容旧会话：没有 is_active 字段时按到期时间判断
+  if (isAdmin()) return true;
+  if (typeof u.is_active === 'boolean') return u.is_active;
+  // 兼容旧会话：缺少 is_active 时才按原套餐和到期时间判断。
+  if (u.plan === 'test' || u.plan === 'forever') return true;
   const exp = u.plan_expires_at ? new Date(u.plan_expires_at).getTime() : 0;
   return !!exp && exp > Date.now();
 }
@@ -816,24 +889,39 @@ function getDeviceName() {
   return p + ' · ' + b;
 }
 
+function checkSession(token) {
+  if (token !== state.token) throw Object.assign(new Error('登录账号已切换'), { code: 'session_changed' });
+}
+
+function showRequestError(error) {
+  if (error.code !== 'session_changed') toast(error.message, 'error');
+}
+
 async function api(path, opts = {}) {
+  const token = state.token;
   const headers = Object.assign({}, opts.headers || {});
-  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  if (token) headers['Authorization'] = 'Bearer ' + token;
   let body = opts.body;
   if (body && !(body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(body);
+  } else if (body && typeof AbortController !== 'undefined') {
+    if (!state.uploadController) state.uploadController = new AbortController();
+    opts = Object.assign({ signal: state.uploadController.signal }, opts);
   }
   let res;
   try {
     res = await fetch(path, Object.assign({}, opts, { headers, body }));
   } catch (e) {
+    checkSession(token);
     const err = new Error('无法连接服务器，请确认服务已启动');
     err.network = true;
     throw err;
   }
   let data = {};
   try { data = await res.json(); } catch (e) { data = {}; }
+  // 换号后，旧请求的业务数据、401 和到期状态都不能落到新会话。
+  checkSession(token);
   if (!res.ok) {
     const d = data.detail;
     const msg = (d && d.message) || (typeof d === 'string' ? d : '') || data.message || ('请求失败（' + res.status + '）');
@@ -842,15 +930,20 @@ async function api(path, opts = {}) {
     err.code = d && d.code;
     err.detail = d;
     err.data = data;
-    if (res.status === 401 && state.token && !path.startsWith('/api/auth/')) {
-      setTimeout(() => { logoutLocal(); toast(msg || '登录已失效，请重新登录', 'error'); }, 0);
+    if (res.status === 401 && token && !path.startsWith('/api/auth/')) {
+      setTimeout(() => {
+        if (token !== state.token) return;
+        logoutLocal();
+        toast(msg || '登录已失效，请重新登录', 'error');
+      }, 0);
     }
-    if (err.code === 'trial_expired' && state.user) {
+    if (err.code === 'trial_expired' && state.user && !isAdmin()) {
       state.user.is_active = false;
-      setTimeout(() => { if (state.token && state.user && !userHasAccess()) showPaywallModal(); }, 0);
+      updateChip();
+      setTimeout(() => { if (token === state.token) showPaywallModal(); }, 0);
     }
-    if (err.code === 'access_gate' && state.token) {
-      setTimeout(() => { maybeShowAccessGate(); }, 0);
+    if (err.code === 'access_gate' && token && !isAdmin()) {
+      setTimeout(() => { if (token === state.token) maybeShowAccessGate(); }, 0);
     }
     throw err;
   }
@@ -859,6 +952,8 @@ async function api(path, opts = {}) {
 
 /* ============================================================ 登录 / 注册 */
 function setSession(token, user) {
+  if (state.token && state.token !== token) logoutLocal();
+  resetVoiceInput();
   state.token = token;
   state.user = user;
   state.onboardingShown = false;
@@ -871,30 +966,90 @@ function setSession(token, user) {
   showApp();
 }
 
+async function logout() {
+  const token = state.token;
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+  if (token === state.token) logoutLocal();
+}
+
 function logoutLocal() {
+  if (state.token && state.token === localStorage.getItem('gs_token')) localStorage.removeItem('gs_token');
+  if (state.user) {
+    $('#login-form').reset();
+    $('#register-form').reset();
+    $('#forgot-form').reset();
+    $('#forgot-question').textContent = '';
+  }
   state.token = '';
   state.user = null;
+  resetVoiceInput();
+  stopMediaStream(quickShotStream);
+  quickShotStream = null;
+  quickShotBusy = false;
+  if (pdfPageObserver) pdfPageObserver.disconnect();
+  if (qCropObserver) qCropObserver.disconnect();
+  state.view = 'dashboard';
+  state.account = null;
+  state.providers = null;
+  state.taxonomy = null;
+  state.pendingPoint = null;
+  state.currentPoint = null;
+  state.pointIndex = [];
+  state.bankFilter = null;
+  state.pendingLecture = null;
+  state.currentLecture = null;
+  state.lectureDetail = null;
   state.selectedSections = [];
+  state.planFocus = '';
+  state.materialFiles = [];
+  state.customFiles = [];
+  if (state.uploadController) state.uploadController.abort();
+  state.uploadController = null;
+  releaseQuizImages();
+  state.quiz = defaultQuizState();
   state.ai.messages = [];
+  state.ai.sessionId = '';
   state.ai.quote = '';
+  state.ai.image = '';
+  state.ai.open = false;
   state.ai.sending = false;
   state.ai.mode = 'teacher';
   state.ai.saved = {};
-  localStorage.removeItem('gs_token');
+  state.cs = { messages: [], sending: false, sessionId: '' };
+  clearTimeout(toastTimer);
+  $('#toast').className = 'toast hidden';
+  $('#toast').textContent = '';
+  $('#main').innerHTML = '';
+  $('#sidebar').innerHTML = '';
+  $('#sidebar').classList.remove('open');
+  $('#modal-root').innerHTML = '';
+  $('#child-modal-root').innerHTML = '';
+  $('#ai-input').value = '';
+  const aiImageInput = $('#ai-image-input');
+  if (aiImageInput) aiImageInput.value = '';
+  const csInput = $('#cs-input');
+  if (csInput) csInput.value = '';
+  const csChat = $('#cs-chat');
+  if (csChat) csChat.innerHTML = '';
+  const csSuggest = $('#cs-suggest');
+  if (csSuggest) csSuggest.innerHTML = '';
+  updateChip();
+  setAIContext('');
+  updateAIModeUI();
+  renderAIPanel();
   document.body.classList.remove('ai-open');
+  panelZ = 80;
   const aiPanel = $('#ai-panel');
-  if (aiPanel) aiPanel.classList.add('hidden');
+  resetPanel(aiPanel);
   const aiFab = $('#ai-fab');
   if (aiFab) aiFab.classList.add('hidden');
   const csFab = $('#cs-fab');
   if (csFab) csFab.classList.add('hidden');
   const csPanel = $('#cs-panel');
-  if (csPanel) csPanel.classList.add('hidden');
+  resetPanel(csPanel);
   document.body.classList.remove('cs-open');
-  if (state.cs) { state.cs.messages = []; state.cs.sessionId = ''; }
-  if (state.ai) { state.ai.messages = []; state.ai.sessionId = ''; }
   const aiSel = $('#ai-select-btn');
-  if (aiSel) aiSel.classList.add('hidden');
+  if (aiSel) { aiSel.classList.add('hidden'); delete aiSel.dataset.text; }
   $('#app-view').classList.add('hidden');
   $('#auth-view').classList.remove('hidden');
   $('#login-form').classList.remove('hidden');
@@ -904,6 +1059,7 @@ function logoutLocal() {
 }
 
 function showApp() {
+  $('#modal-root').innerHTML = '';
   $('#auth-view').classList.add('hidden');
   $('#app-view').classList.remove('hidden');
   loadSelectedSections();
@@ -912,22 +1068,32 @@ function showApp() {
   if (aiFab) aiFab.classList.add('hidden');
   const csFab = $('#cs-fab');
   if (csFab) csFab.classList.remove('hidden');
+  const aiPanel = $('#ai-panel');
+  if (aiPanel) aiPanel.classList.add('hidden');
+  const csPanel = $('#cs-panel');
+  if (csPanel) csPanel.classList.add('hidden');
+  document.body.classList.remove('ai-open', 'cs-open');
+  state.ai.open = false;
   buildSidebar();
   updateChip();
   $('#main').innerHTML = '<div class="card"><div class="empty"><span class="spinner"></span>正在检查使用权限…</div></div>';
-  setTimeout(startupFlow, 500);
+  const token = state.token;
+  setTimeout(() => { if (token && token === state.token) startupFlow(); }, 500);
 }
 
 async function startupFlow() {
-  if (!state.token) return;
+  const token = state.token;
+  if (!token) return;
   const opened = await maybeOnboardApiKey();
-  if (opened) return;
+  if (opened || token !== state.token) return;
   await continueAfterOnboarding();
 }
 
 async function continueAfterOnboarding() {
-  if (!state.token) return;
+  const token = state.token;
+  if (!token) return;
   if (await maybeShowAccessGate()) return;
+  if (token !== state.token) return;
   showNormalApp();
 }
 
@@ -979,10 +1145,12 @@ function showNormalApp() {
 /* 首次进入（没有 API Key）时：只让用户粘贴一个 DeepSeek API Key，自动配好文字+视觉两个模型 */
 async function maybeOnboardApiKey() {
   if (EMBED) return false;
-  if (!state.token || !userHasAccess() || state.onboardingShown || state.onboardingSkipped) return false;
+  const token = state.token;
+  if (!token || !userHasAccess() || state.onboardingShown || state.onboardingSkipped) return false;
   state.onboardingShown = true;
   try {
     const acc = await api('/api/account');
+    if (token !== state.token) return false;
     if (acc.api_key && acc.api_key.has_key) return false;
   } catch (e) { return false; }
   openApiKeyOnboarding();
@@ -990,6 +1158,7 @@ async function maybeOnboardApiKey() {
 }
 
 function openApiKeyOnboarding() {
+  const token = state.token;
   const root = $('#modal-root');
   if (!root) return;
   root.innerHTML =
@@ -1020,22 +1189,26 @@ function openApiKeyOnboarding() {
     btn.innerHTML = '<span class="spinner"></span>保存中…';
     try {
       await api('/api/account/key', { method: 'PUT', body: { provider: 'deepseek', api_key: key } });
+      if (token !== state.token) return;
       root.innerHTML = '';
       toast('API Key 已保存', 'success');
       continueAfterOnboarding();
     } catch (e) {
+      if (token !== state.token) return;
       msg('<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>');
       btn.disabled = false;
       btn.textContent = '保存并开始';
     }
   };
-  setTimeout(() => { const inp = $('#onboarding-key'); if (inp) inp.focus(); }, 100);
+  setTimeout(() => { const inp = $('#onboarding-key'); if (token === state.token && inp) inp.focus(); }, 100);
 }
 
 async function maybeShowAccessGate() {
-  if (!state.token) return false;
+  const token = state.token;
+  if (!token || isAdmin()) return false;
   let g;
   try { g = await api('/api/access/status'); } catch (e) { return false; }
+  if (token !== state.token || isAdmin()) return false;
   if (g.gate_required && !g.gate_done) {
     showAccessGate(g);
     return true;
@@ -1050,12 +1223,13 @@ function gateShareUrl(g) {
 
 function showAccessGate(g) {
   const root = $('#modal-root');
-  if (!root) return;
+  const token = state.token;
+  if (!root || !token || isAdmin()) return;
   const link = gateShareUrl(g);
   const localOnly = (() => {
     try {
       const host = new URL(link).hostname;
-      return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+      return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
     } catch (e) { return false; }
   })();
   const shareDone = !!g.share_done;
@@ -1081,7 +1255,7 @@ function showAccessGate(g) {
             (g.share_url_configured ? '链接会打开管理员设置的小红书/视频/介绍页。' : '链接会打开软件介绍页。') + '</p>' +
           '<div class="gate-progress"><strong>' + Number(g.share_visits || 0) + ' / ' + required + '</strong> 位已打开' +
             (shareDone ? ' <span class="tag green">已完成</span>' : '') + '</div>' +
-          (localOnly ? '<div class="notice">当前是本地预览地址（127.0.0.1），只能在自己电脑打开，发给别人会打不开。管理员需要在「管理后台 → 分享设置 → 公网地址」配置公网域名；也可以先看 <a href="/share-form-preview" target="_blank" rel="noopener">公开问卷格式预览</a>。</div>' : '') +
+          (localOnly ? '<div class="notice">当前是本地预览地址，只能在自己电脑打开，发给别人会打不开。管理员需要在「管理后台 → 分享设置 → 公网地址」配置公网域名；也可以先看 <a href="/share-form-preview" target="_blank" rel="noopener">公开问卷格式预览</a>。</div>' : '') +
           '<input id="gate-share-link" readonly value="' + esc(link) + '">' +
           '<div class="chips">' +
             '<button class="btn small primary" id="gate-copy-link" type="button">复制分享链接</button>' +
@@ -1107,9 +1281,13 @@ function showAccessGate(g) {
   const refresh = async () => {
     try {
       const ng = await api('/api/access/status');
+      if (token !== state.token) return null;
       showAccessGate(ng);
       return ng;
-    } catch (e) { gateMsg(e.message || '刷新失败'); return null; }
+    } catch (e) {
+      if (token === state.token) gateMsg(e.message || '刷新失败');
+      return null;
+    }
   };
   const copyLink = () => copyText(link);
   const copyInvite = () => copyText('我在用「高数 AI 学习包」备考高数，题库、速成课、复习计划和模拟卷都能用；点这个链接看看：' + link);
@@ -1117,9 +1295,10 @@ function showAccessGate(g) {
   $('#gate-copy-text').onclick = copyInvite;
   $('#gate-refresh').onclick = async () => {
     const ng = await refresh();
-    if (ng && ng.gate_done) toast('分享和问卷都完成了，可以进入软件', 'success');
+    if (!ng || token !== state.token) return;
+    if (ng.gate_done) toast('分享和问卷都完成了，可以进入软件', 'success');
   };
-  $('#gate-logout').onclick = () => { root.innerHTML = ''; logoutLocal(); };
+  $('#gate-logout').onclick = () => { logout(); };
   $('#gate-key').onclick = () => openApiKeyOnboarding();
   const surveyBtn = $('#gate-survey-submit');
   if (surveyBtn) {
@@ -1134,29 +1313,35 @@ function showAccessGate(g) {
       surveyBtn.disabled = true;
       try {
         const ng = await api('/api/access/survey', { method: 'POST', body: { answers } });
+        if (token !== state.token) return;
         toast('问卷已提交', 'success');
         showAccessGate(ng);
-      } catch (e) { gateMsg(e.message || '提交失败'); surveyBtn.disabled = false; }
+      } catch (e) {
+        if (token !== state.token) return;
+        gateMsg(e.message || '提交失败');
+        surveyBtn.disabled = false;
+      }
     };
   }
   $('#gate-enter').onclick = async () => {
     if (!(shareDone && surveyDone)) { gateMsg('还差分享或问卷，请先完成。'); return; }
     try {
       const ng = await api('/api/access/status');
+      if (token !== state.token) return;
       if (!ng.gate_done) { showAccessGate(ng); toast('还差一点，继续完成上面的步骤', 'error'); return; }
       root.innerHTML = '';
       showNormalApp();
-    } catch (e) { gateMsg(e.message || '进入失败'); }
+    } catch (e) { if (token === state.token) gateMsg(e.message || '进入失败'); }
   };
 }
 
 function updateChip() {
   const u = state.user;
   let suffix = '';
-  if (u && u.is_admin) suffix = ' · 管理员';
+  if (isAdmin()) suffix = ' · ' + ADMIN_STATUS;
+  else if (u && u.is_active === false) suffix = ' · 试用已结束';
   else if (u && u.plan === 'test') suffix = ' · 测试服';
   else if (u && u.plan === 'forever') suffix = ' · 永久免费';
-  else if (u && u.is_active === false) suffix = ' · 试用已结束';
   else if (u && u.plan === 'trial') suffix = ' · 试用中';
   $('#user-chip').textContent = u ? (u.username + suffix) : '';
 }
@@ -1197,7 +1382,7 @@ function bindAuth() {
       setSession(r.token, r.user);
       toast('登录成功', 'success');
     } catch (e) {
-      toast(e.message || '登录失败', 'error');
+      if (e.code !== 'session_changed') toast(e.message || '登录失败', 'error');
     }
   };
 
@@ -1218,7 +1403,7 @@ function bindAuth() {
       setSession(r.token, r.user);
       toast('注册成功，已自动登录', 'success');
     } catch (e) {
-      toast(e.message || '注册失败', 'error');
+      if (e.code !== 'session_changed') toast(e.message || '注册失败', 'error');
     }
   };
 
@@ -1243,7 +1428,7 @@ function bindAuth() {
       $('#forgot-question').textContent = '密保问题：' + r.question;
       $('#forgot-step2').classList.remove('hidden');
     } catch (e) {
-      toast(e.message || '查询失败', 'error');
+      if (e.code !== 'session_changed') toast(e.message || '查询失败', 'error');
     }
   };
   $('#forgot-form').onsubmit = async (ev) => {
@@ -1262,14 +1447,14 @@ function bindAuth() {
       $('#login-form').classList.remove('hidden');
       $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
     } catch (e) {
-      toast(e.message || '重置失败', 'error');
+      if (e.code !== 'session_changed') toast(e.message || '重置失败', 'error');
     }
   };
 
-  $('#btn-logout').onclick = async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
-    logoutLocal();
-  };
+  $('#btn-logout').onclick = logout;
+  window.addEventListener('storage', (ev) => {
+    if ((ev.key === 'gs_token' || ev.key === null) && state.token && state.token !== localStorage.getItem('gs_token')) logoutLocal();
+  });
   $('#menu-toggle').onclick = () => $('#sidebar').classList.toggle('open');
 }
 
@@ -1289,8 +1474,17 @@ const SETTINGS_NAV = [
   { id: 'key', label: '我的 API Key', icon: '🔑' },
   { id: 'account', label: '账号与设备', icon: '👤' },
   { id: 'billing', label: '收费与邀请', icon: '💳' },
+  { id: 'feedback', label: '我的反馈', icon: '💬', admin: true },
   { id: 'admin', label: '管理后台', icon: '🛠️', admin: true },
 ];
+
+function canShowNavItem(item) {
+  return item.admin ? isAdmin() : item.id !== 'billing' || !isAdmin();
+}
+
+function canShowView(view) {
+  return NAV.concat(SETTINGS_NAV).some((n) => n.id === view && canShowNavItem(n));
+}
 
 function buildSidebar() {
   const sb = $('#sidebar');
@@ -1298,10 +1492,8 @@ function buildSidebar() {
   const itemHtml = (n) =>
     '<button class="nav-item ' + (n.id === state.view ? 'active' : '') + '" data-view="' + n.id + '">' +
     '<span class="nav-icon">' + n.icon + '</span>' + esc(n.label) + '</button>';
-  const main = NAV.map(itemHtml).join('');
-  const settings = SETTINGS_NAV
-    .filter((n) => !n.admin || (state.user && state.user.is_admin))
-    .map(itemHtml).join('');
+  const main = NAV.filter(canShowNavItem).map(itemHtml).join('');
+  const settings = SETTINGS_NAV.filter(canShowNavItem).map(itemHtml).join('');
   sb.innerHTML = main +
     '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>';
   $$('.nav-item', sb).forEach((b) => {
@@ -1322,13 +1514,17 @@ const VIEW_LABELS = {
   key: '我的 API Key',
   account: '账号与设备',
   billing: '收费与邀请',
+  feedback: '我的反馈',
   admin: '管理后台',
 };
 
 async function showView(view) {
-  if (state.user && !userHasAccess() && !['billing', 'account'].includes(view)) {
+  if (!state.user) return;
+  const token = state.token;
+  if (!canShowView(view)) view = 'dashboard';
+  if (!userHasAccess() && !['billing', 'account'].includes(view)) {
     await showView('billing');
-    await showPaywallModal();
+    if (token === state.token && state.view === 'billing') await showPaywallModal();
     return;
   }
   state.view = view;
@@ -1340,6 +1536,7 @@ async function showView(view) {
   try {
     await VIEWS[view]();
   } catch (e) {
+    if (token !== state.token || view !== state.view) return;
     if (e && (e.code === 'session_expired' || e.code === 'unauthorized')) return;
     main.innerHTML = '<div class="card"><div class="notice red">加载失败：' + esc(e.message || e) + '</div></div>';
   }
@@ -1375,10 +1572,13 @@ const PREFLIGHT_STATUS = {
 };
 
 async function viewDashboard() {
+  const token = state.token;
   const u = state.user;
+  const admin = isAdmin();
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>应考首页</h2>' +
-      '<div class="sub">你好，' + esc(u.username) + '。开始使用前，一次检查账号、AI 服务、学习资料和本机组件是否就绪。</div></div></div>' +
+      '<div class="sub">你好，' + esc(u.username) + (admin ? '（' + ADMIN_STATUS + '）' : '') +
+      '。开始使用前，一次检查账号、AI 服务、学习资料和本机组件是否就绪。</div></div></div>' +
     '<div class="card preflight-top">' +
       '<div class="preflight-top-main">' +
         '<div><h3>使用前自检</h3><div class="muted small" id="preflight-summary">正在检查…</div></div>' +
@@ -1398,11 +1598,13 @@ async function viewDashboard() {
       '<button class="btn small" data-go="points">打开课本</button>' +
       '<button class="btn small" data-go="bank">题库</button>' +
       '<button class="btn small" data-go="lectures">速成课</button>' +
+      (admin ? '<button class="btn small" data-go="admin">管理后台</button>' : '') +
     '</div></div>';
 
   let running = false;
   const deepBtn = $('#btn-preflight-deep');
   const quickBtn = $('#btn-preflight-quick');
+  const current = () => token === state.token && state.view === 'dashboard' && $('#btn-preflight-deep') === deepBtn;
 
   const renderPreflight = (data) => {
     const s = data.summary || {};
@@ -1436,7 +1638,7 @@ async function viewDashboard() {
             '<div class="pf-main"><div class="pf-label">' + esc(it.label) +
               ' <span class="pf-badge">' + esc(meta.label) + '</span></div>' +
               '<div class="pf-detail">' + esc(it.detail || '') + '</div></div>' +
-            (it.action ? '<button class="btn small" type="button" data-preflight-view="' + esc(it.action.view) + '">' +
+            (it.action && canShowView(it.action.view) ? '<button class="btn small" type="button" data-preflight-view="' + esc(it.action.view) + '">' +
               esc(it.action.label || '去处理') + '</button>' : '') +
           '</div>';
         }).join('') +
@@ -1457,8 +1659,9 @@ async function viewDashboard() {
     if (sumEl) sumEl.textContent = deep ? '正在实际调用文本模型、视觉模型和本地 OCR…' : '正在检查配置和本地文件…';
     try {
       const data = await api('/api/preflight', { method: 'POST', body: { deep } });
-      renderPreflight(data);
+      if (current()) renderPreflight(data);
     } catch (e) {
+      if (!current()) return;
       const itemsEl = $('#preflight-items');
       if (itemsEl) itemsEl.innerHTML = '<div class="card"><div class="notice red">检测失败：' + esc(e.message || e) + '</div></div>';
       if (sumEl) sumEl.textContent = '检测失败';
@@ -1492,6 +1695,7 @@ function loadPdfPageImage(pageNo) {
     if (!res.ok) throw new Error('原书页图加载失败');
     return res.blob();
   }).then((blob) => {
+    if (!slot.isConnected) return;
     slot.innerHTML = '<img class="pdf-page-img" draggable="false" alt="PDF 第 ' + pageNo + ' 页" src="' + URL.createObjectURL(blob) + '">';
     slot.dataset.loaded = '1';
   }).catch((e) => {
@@ -1523,7 +1727,9 @@ async function jumpToPoint(id) {
 }
 
 async function viewPoints() {
+  const token = state.token;
   const t = await ensureTaxonomy();
+  if (token !== state.token || state.view !== 'points') return;
   const sections = [];
   t.chapters.forEach((ch) => {
     ch.sections.forEach((s) => {
@@ -1589,7 +1795,7 @@ async function viewPoints() {
     if ('IntersectionObserver' in window) {
       pdfPageObserver = new IntersectionObserver((entries) => {
         entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
+          if (!entry.isIntersecting || !entry.target.isConnected) return;
           const page = Number(entry.target.dataset.pdfPage);
           pdfPageObserver.unobserve(entry.target);
           loadPdfPageImage(page);
@@ -1902,7 +2108,7 @@ function bindQCardActions(root) {
       try {
         const card = await api('/api/bank/cards/' + encodeURIComponent(b.dataset.qai));
         askAIAboutCard(card);
-      } catch (e) { toast(e.message, 'error'); }
+      } catch (e) { showRequestError(e); }
     };
   });
   $$('[data-qpage]', root).forEach((b) => {
@@ -1913,7 +2119,7 @@ function bindQCardActions(root) {
       try {
         const card = await api('/api/bank/cards/' + encodeURIComponent(b.dataset.qsource));
         openSourceLocator(card);
-      } catch (e) { toast(e.message, 'error'); }
+      } catch (e) { showRequestError(e); }
     };
   });
   $$('[data-qdrag]', root).forEach((d) => {
@@ -1946,7 +2152,7 @@ function observeQCrop(el) {
   if (!qCropObserver) {
     qCropObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
-        if (entry.isIntersecting) {
+        if (entry.isIntersecting && entry.target.isConnected) {
           qCropObserver.unobserve(entry.target);
           loadQCrop(entry.target);
         }
@@ -1968,6 +2174,7 @@ async function loadQCrop(el) {
     const pagesHdr = res.headers.get('X-Crop-Pages') || '';
     const bookHdr = res.headers.get('X-Crop-Book-Pages') || '';
     const blob = await res.blob();
+    if (!el.isConnected) return;
     el.innerHTML = '<img class="qpage-img qcrop-img" src="' + URL.createObjectURL(blob) + '" alt="题目截图">';
     el.dataset.loaded = '1';
     if (pagesHdr) {
@@ -2005,6 +2212,7 @@ async function toggleQCardPage(cardId, root) {
     });
     if (!res.ok) throw new Error('原书页图加载失败');
     const blob = await res.blob();
+    if (!slot.isConnected) return;
     const url = URL.createObjectURL(blob);
     slot.innerHTML = '<img class="qpage-img" src="' + url + '" alt="原书页图" loading="lazy">';
     slot.dataset.loaded = '1';
@@ -2040,15 +2248,18 @@ async function askAIAboutCard(card) {
 }
 
 async function askAIAboutCardImage(card) {
+  const token = state.token;
   try {
     const res = await fetch('/api/bank/crop?card_id=' + encodeURIComponent(card.id), {
       headers: { Authorization: 'Bearer ' + state.token },
     });
+    if (token !== state.token) return;
     if (!res.ok) {
       toast('题目截图暂时生成失败，请稍后再试，或点「查看完整原书页」', 'error');
       return;
     }
     const dataUrl = await blobToDataUrl(await res.blob());
+    if (token !== state.token) return;
     if (state.ai.mode !== 'teacher') setAIMode('teacher');
     state.ai.quote = '';
     state.ai.image = dataUrl;
@@ -2059,14 +2270,19 @@ async function askAIAboutCardImage(card) {
     if (inp) inp.value = '请识别这张题卡截图里的题目，并讲解：考点、做题思路、关键步骤和易错点。';
     aiSend();
   } catch (e) {
+    if (token !== state.token) return;
     toast(e.message, 'error');
   }
 }
 
 async function viewBank() {
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'bank';
   const t = await ensureTaxonomy();
+  if (!current()) return;
   let tagCatalog = [];
   try { tagCatalog = (await api('/api/bank/tags')).items || []; } catch (e) { tagCatalog = []; }
+  if (!current()) return;
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>题库</h2>' +
       '<div class="sub">教材例题 + 课后习题 + 你自己的题库；每道题一张题卡，自动打知识点标签，可按标签筛选，可让 AI 老师讲解</div></div></div>' +
@@ -2127,6 +2343,7 @@ async function viewBank() {
   initMs(tagMs, () => load(true));
   let offset = 0;
   const load = async (reset) => {
+    if (!current()) return;
     if (reset) { offset = 0; $('#bank-list').innerHTML = ''; }
     const params = new URLSearchParams();
     const q = $('#bank-q').value.trim();
@@ -2143,6 +2360,7 @@ async function viewBank() {
     params.set('offset', String(offset));
     try {
       const r = await api('/api/bank/cards?' + params.toString());
+      if (!current()) return;
       $('#bank-count').textContent = '共 ' + r.total + ' 张题卡' + (q ? '（按相关度排序）' : '');
       const box = $('#bank-list');
       if (r.items.length) {
@@ -2154,13 +2372,15 @@ async function viewBank() {
       bindQCardActions(box);
       offset += r.items.length;
       $('#btn-bank-more').style.display = offset < r.total ? '' : 'none';
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { if (current()) toast(e.message, 'error'); }
   };
   const loadCustomSources = async () => {
+    if (!current()) return;
     const box = $('#custom-sources');
     if (!box) return;
     try {
       const r = await api('/api/custom-bank/sources');
+      if (!current()) return;
       const items = r.items || [];
       if (!items.length) {
         box.innerHTML = '<div class="muted small" style="margin-top:8px">还没有上传自定义题库。</div>';
@@ -2172,12 +2392,13 @@ async function viewBank() {
         '</span></div><button class="btn small ghost" type="button" data-custom-del="' + esc(s.id) + '">删除</button></div>').join('');
       $$('#custom-sources [data-custom-del]').forEach((b) => {
         b.onclick = async () => {
+          if (!current()) return;
           if (!confirm('删除这个自定义题库及其所有题卡？')) return;
           try {
             await api('/api/custom-bank/sources/' + b.dataset.customDel, { method: 'DELETE' });
             await loadCustomSources();
             await load(true);
-          } catch (e) { toast(e.message, 'error'); }
+          } catch (e) { if (current()) toast(e.message, 'error'); }
         };
       });
     } catch (e) {
@@ -2189,15 +2410,18 @@ async function viewBank() {
   $('#btn-bank-more').onclick = () => load(false);
   const customInput = $('#custom-file');
   customInput.onchange = () => {
+    if (!current()) return;
     addCustomFiles(customInput.files);
     customInput.value = '';
   };
   $('#btn-custom-upload').onclick = async () => {
+    if (!current()) return;
     const files = (state.customFiles || []).slice();
     const btn = $('#btn-custom-upload');
     const hint = $('#custom-hint');
     if (!files.length) { toast('请先选择或拖入 PDF / 图片文件', 'error'); return; }
     btn.disabled = true;
+    customInput.disabled = true;
     let ok = 0;
     const errors = [];
     const failed = [];
@@ -2213,9 +2437,13 @@ async function viewBank() {
         failed.push(files[i]);
         errors.push(files[i].name + '：' + e.message);
       }
+      // 换号后不再提交下一个文件，也不回填旧队列和文件名。
+      if (token !== state.token) return;
     }
     btn.disabled = false;
+    customInput.disabled = false;
     state.customFiles = failed;
+    if (!current()) return;
     renderCustomQueue();
     hint.textContent = ok ? ('已完成 ' + ok + ' 个文件' + (errors.length ? '；失败 ' + errors.length + ' 个，失败项已留在待上传列表' : '')) : '处理失败';
     if (errors.length) toast(errors.join('\n'), 'error');
@@ -2259,9 +2487,12 @@ function releaseQuizImages() {
 }
 
 async function fetchAuthBlobUrl(url) {
-  const res = await fetch(url, { headers: { Authorization: 'Bearer ' + state.token } });
+  const token = state.token;
+  const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
   if (!res.ok) throw new Error('图片加载失败');
-  return URL.createObjectURL(await res.blob());
+  const blob = await res.blob();
+  checkSession(token);
+  return URL.createObjectURL(blob);
 }
 
 function quizSummaryHtml() {
@@ -2299,6 +2530,7 @@ async function loadQuizPool() {
   if (tags.length) params.set('tag', tags.join(','));
   try {
     const r = await api('/api/bank/pool?' + params.toString());
+    if (q !== state.quiz) return;
     q.pool = r.items || [];
     q.queue = shuffleArray(q.pool);
     q.appliedSections = sections.slice();
@@ -2307,6 +2539,7 @@ async function loadQuizPool() {
     if (!q.pool.length) { renderQuizStage(); return; }
     await drawQuizCard();
   } catch (e) {
+    if (q !== state.quiz) return;
     q.loading = false;
     q.loaded = true;
     toast(e.message, 'error');
@@ -2335,6 +2568,7 @@ async function drawQuizCard() {
   renderQuizStage();
   try {
     const r = await api('/api/bank/quiz/' + encodeURIComponent(meta.id));
+    if (q !== state.quiz) return;
     let qUrl = '';
     let aUrl = '';
     if (r.mode === 'image_split') qUrl = await fetchAuthBlobUrl(r.question_image);
@@ -2346,6 +2580,7 @@ async function drawQuizCard() {
     q.loading = false;
     renderQuizStage();
   } catch (e) {
+    if (q !== state.quiz) return;
     q.loading = false;
     toast(e.message, 'error');
     renderQuizStage();
@@ -2365,7 +2600,9 @@ async function revealQuizAnswer() {
     renderQuizStage();
     try {
       q.aUrl = await fetchAuthBlobUrl(q.current.answer_image);
+      if (q !== state.quiz) return;
     } catch (e) {
+      if (q !== state.quiz) return;
       q.imageBusy = false;
       toast(e.message, 'error');
       renderQuizStage();
@@ -2458,7 +2695,7 @@ function renderQuizStage() {
       try {
         const c = await api('/api/bank/cards/' + encodeURIComponent(card.id));
         askAIAboutCard(c);
-      } catch (e) { toast(e.message, 'error'); }
+      } catch (e) { showRequestError(e); }
     };
   }
   $$('[data-quiz-rate]', stage).forEach((b) => {
@@ -2470,9 +2707,13 @@ function renderQuizStage() {
 }
 
 async function viewQuiz() {
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'quiz';
   const t = await ensureTaxonomy();
+  if (!current()) return;
   let quizTags = [];
   try { quizTags = (await api('/api/bank/tags')).items || []; } catch (e) { quizTags = []; }
+  if (!current()) return;
   const q = state.quiz;
   const validIds = new Set(t.chapters.flatMap((ch) => ch.sections.map((s) => s.id)));
   if (!Array.isArray(q.filter.sections)) q.filter.sections = [];
@@ -2608,10 +2849,12 @@ async function viewQuiz() {
 
 /* ============================================================ 模拟卷生成 */
 async function downloadAuthFile(url, filename) {
+  const token = state.token;
   try {
-    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + state.token } });
+    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
     if (!res.ok) throw new Error('文件下载失败');
     const blob = await res.blob();
+    if (token !== state.token) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = String(filename || 'download.pdf').replace(/[\\/:*?"<>|]/g, '_');
@@ -2620,7 +2863,7 @@ async function downloadAuthFile(url, filename) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   } catch (e) {
-    toast(e.message || '文件下载失败', 'error');
+    if (token === state.token) toast(e.message || '文件下载失败', 'error');
   }
 }
 
@@ -2630,7 +2873,10 @@ function mockTypeInputs() {
 }
 
 async function viewMock() {
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'mock';
   const t = await ensureTaxonomy();
+  if (!current()) return;
   const selected = new Set(state.selectedSections);
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>模拟卷生成</h2>' +
@@ -2748,10 +2994,12 @@ async function viewMock() {
         title: '',
       };
       const r = await api('/api/mock-exams', { method: 'POST', body });
+      if (!current()) return;
       $('#mock-hint').textContent = '已生成 ' + r.question_count + ' 道题，预计约 ' + r.estimated_minutes + ' 分钟；PDF 已保存。';
       openMockExamModal(r);
       loadMockList();
     } catch (e) {
+      if (!current()) return;
       $('#mock-hint').textContent = e.message || '生成失败';
       toast(e.message || '生成失败', 'error');
     } finally {
@@ -2781,7 +3029,7 @@ async function loadMockList() {
         try {
           const exam = await api('/api/mock-exams/' + b.dataset.mockView);
           openMockExamModal(exam);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { showRequestError(e); }
       };
     });
   } catch (e) {
@@ -2872,7 +3120,7 @@ function openMockExamModal(exam) {
         const card = await api('/api/bank/cards/' + encodeURIComponent(b.dataset.mockAsk));
         closeReportModal();
         askAIAboutCard(card);
-      } catch (e) { toast(e.message, 'error'); }
+      } catch (e) { showRequestError(e); }
     };
   });
   const close = () => closeReportModal();
@@ -2997,7 +3245,10 @@ function renderMaterialQueue() {
 }
 
 async function viewAnalysis() {
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'analysis';
   const t = await ensureTaxonomy();
+  if (!current()) return;
   const selected = new Set(state.selectedSections);
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>考情分析</h2>' +
@@ -3094,6 +3345,7 @@ async function viewAnalysis() {
 
   const matInput = $('#mat-file');
   matInput.onchange = () => {
+    if (!current()) return;
     addMaterialFiles(matInput.files);
     matInput.value = '';
   };
@@ -3101,12 +3353,14 @@ async function viewAnalysis() {
 
   $('#mat-form').onsubmit = async (ev) => {
     ev.preventDefault();
+    if (!current()) return;
     const files = (state.materialFiles || []).slice();
     if (!files.length) { toast('请先选择文件（可多次点选择文件累加）', 'error'); return; }
     const btn = $('#mat-upload');
     btn.disabled = true;
     matInput.disabled = true;
-    $('#mat-hint').textContent = '';
+    const hintEl = $('#mat-hint');
+    hintEl.textContent = '';
     const reports = [];
     const failedFiles = [];
     const failed = [];
@@ -3114,7 +3368,7 @@ async function viewAnalysis() {
     try {
       for (const [i, f] of files.entries()) {
         btn.innerHTML = '<span class="spinner"></span>分析 ' + (i + 1) + '/' + files.length + '…';
-        $('#mat-hint').textContent = '正在分析第 ' + (i + 1) + '/' + files.length + ' 个：' + f.name;
+        hintEl.textContent = '正在分析第 ' + (i + 1) + '/' + files.length + ' 个：' + f.name;
         const fd = new FormData();
         fd.append('file', f);
         try {
@@ -3125,14 +3379,17 @@ async function viewAnalysis() {
           failedFiles.push(f);
           failed.push({ name: f.name, message: e.message });
         }
+        // 切换账号后，旧队列不得继续上传或写回报告。
+        if (token !== state.token) return;
       }
       state.materialFiles = failedFiles;
+      if (!current()) return;
       renderMaterialQueue();
       loadMaterialList();
       let hint = '已分析 ' + okCount + ' 个文件';
       if (failed.length) hint += '，失败 ' + failed.length + ' 个：' + failed.map((x) => x.name).join('、');
       hint += '；报告已保存，点开查看。';
-      $('#mat-hint').textContent = hint;
+      hintEl.textContent = hint;
       toast(failed.length ? '部分文件分析失败' : '分析完成', failed.length ? 'error' : 'success');
       logActivity('action', 'upload_material', files.map((f) => f.name).join('、'), 'analysis');
       openMaterialReportModal(reports, { failures: failed, title: files.length > 1 ? '本次资料分析报告（' + okCount + ' 个文件）' : '资料分析报告' });
@@ -3155,7 +3412,10 @@ async function viewAnalysis() {
 }
 
 async function viewPlan() {
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'plan';
   await ensureTaxonomy();
+  if (!current()) return;
   const selectedCount = state.selectedSections.length;
   const focus = state.planFocus || '';
   $('#main').innerHTML =
@@ -3181,6 +3441,7 @@ async function viewPlan() {
   const back = $('#btn-plan-back');
   if (back) back.onclick = () => showView('analysis');
   $('#btn-generate-plan').onclick = async () => {
+    if (!current()) return;
     const ids = state.selectedSections.slice();
     const btn = $('#btn-generate-plan');
     btn.disabled = true;
@@ -3195,9 +3456,11 @@ async function viewPlan() {
           include_materials: useMaterials,
         },
       });
+      if (!current()) return;
       openPlanReportModal(r);
       loadPlanList();
     } catch (e) {
+      if (!current()) return;
       openPlanReportModal({ title: '复习计划生成失败', content: '', ai_used: false, error: e.message });
     } finally {
       btn.disabled = false;
@@ -3227,7 +3490,7 @@ async function loadPlanList() {
         try {
           const p = await api('/api/plans/' + b.dataset.planView);
           openPlanReportModal(p);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { showRequestError(e); }
       };
     });
     $$('#plan-list [data-plan-del]', el).forEach((b) => {
@@ -3236,7 +3499,7 @@ async function loadPlanList() {
           await api('/api/plans/' + b.dataset.planDel, { method: 'DELETE' });
           loadPlanList();
           toast('已删除', 'success');
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { showRequestError(e); }
       };
     });
   } catch (e) {
@@ -3245,6 +3508,8 @@ async function loadPlanList() {
 }
 
 async function viewLearningReport() {
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'report';
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>学习报告</h2>' +
       '<div class="sub">根据打开页面、学习动作和 AI 对话记录生成学习报告 / 笔记；报告可导出 Markdown</div></div></div>' +
@@ -3271,12 +3536,15 @@ async function viewLearningReport() {
   const out = $('#report-output');
   const note = $('#report-ai-note');
   const exportBtn = $('#btn-export-report');
+  const list = $('#activity-list');
   $('#btn-gen-report').onclick = async () => {
+    if (!current()) return;
     const btn = $('#btn-gen-report');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span>生成中…';
     try {
       const r = await api('/api/activity/report', { method: 'POST', body: { days: Number($('#report-days').value) } });
+      if (!current()) return;
       currentMarkdown = r.markdown || '';
       out.innerHTML = mdToHtml(currentMarkdown) || '<div class="empty">暂无内容</div>';
       renderMath(out);
@@ -3285,6 +3553,7 @@ async function viewLearningReport() {
         ' · 活动 ' + (r.events || 0) + ' 条 · AI 消息 ' + (r.ai_messages || 0) + ' 条';
       logActivity('report', 'view_learning_report', '最近 ' + (r.days || 7) + ' 天', 'report');
     } catch (e) {
+      if (!current()) return;
       out.innerHTML = '<div class="notice red">' + esc(e.message) + '</div>';
     } finally {
       btn.disabled = false;
@@ -3292,7 +3561,7 @@ async function viewLearningReport() {
     }
   };
   exportBtn.onclick = () => {
-    if (!currentMarkdown) return;
+    if (!current() || !currentMarkdown) return;
     const blob = new Blob([currentMarkdown], { type: 'text/markdown;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -3307,15 +3576,15 @@ async function viewLearningReport() {
   $('#btn-report-ai-support').onclick = () => openAIHistory('support');
   try {
     const r = await api('/api/activity/events?limit=100&days=30');
+    if (!current()) return;
     const items = r.items || [];
-    const list = $('#activity-list');
     list.innerHTML = items.length
       ? items.map((e) => '<div class="kv"><span><span class="tag gray">' + esc(e.kind) + '</span> ' +
           esc(e.action) + (e.detail ? ' · ' + esc(e.detail) : '') + '</span>' +
           '<span class="muted small">' + esc(String(e.created_at || '').slice(0, 16).replace('T', ' ')) + '</span></div>').join('')
       : '<div class="empty">暂无学习日志</div>';
   } catch (e) {
-    $('#activity-list').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+    if (current()) list.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
   }
 }
 
@@ -3437,12 +3706,12 @@ function openPlanAction(ids, target, lectureId) {
 
 function goLearningModule(sid, target) {
   const info = sectionInfo(sid);
-  if (!info) { toast('找不到这个考点', 'error'); return; }
+  if (!info && target !== 'lecture') { toast('找不到这个考点', 'error'); return; }
   if (hasReportModal()) {
     if (target === 'lecture') {
-      const lec = lectureForChapter(info.chapter_id);
-      if (!lec) { toast('这一章暂时没有对应速成课', 'error'); return; }
-      openChildModule('lectures', [sid], lec.id, '速成课 · ' + info.title);
+      const lec = info && lectureForChapter(info.chapter_id);
+      if (!lec) toast('这一章暂时没有对应速成课，请从列表选择', 'error');
+      openChildModule('lectures', [sid], lec ? lec.id : '', lec ? '速成课 · ' + info.title : '速成课');
       return;
     }
     openChildModule(target, [sid], '', (target === 'point' ? '课本' : target === 'bank' ? '题库' : '抽题训练') + ' · ' + info.title);
@@ -3460,9 +3729,9 @@ function goLearningModule(sid, target) {
     state.quiz.filter.scope = 'custom';
     showView('quiz');
   } else if (target === 'lecture') {
-    const lec = lectureForChapter(info.chapter_id);
-    if (!lec) { toast('这一章暂时没有对应速成课', 'error'); return; }
-    state.pendingLecture = lec.id;
+    const lec = info && lectureForChapter(info.chapter_id);
+    if (!lec) toast('这一章暂时没有对应速成课，请从列表选择', 'error');
+    state.pendingLecture = lec ? lec.id : null;
     state.currentLecture = null;
     state.lectureDetail = null;
     showView('lectures');
@@ -3605,7 +3874,7 @@ async function loadMaterialList() {
         try {
           const it = await api('/api/materials/' + card.dataset.mat);
           openMaterialReportModal([it]);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { showRequestError(e); }
       };
     });
     $$('#mat-list [data-mat-view]', el).forEach((b) => {
@@ -3614,7 +3883,7 @@ async function loadMaterialList() {
         try {
           const it = await api('/api/materials/' + b.dataset.matView);
           openMaterialReportModal([it]);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { showRequestError(e); }
       };
     });
     $$('#mat-list [data-mat-del]', el).forEach((b) => {
@@ -3624,7 +3893,7 @@ async function loadMaterialList() {
           await api('/api/materials/' + b.dataset.matDel, { method: 'DELETE' });
           loadMaterialList();
           toast('已删除', 'success');
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { showRequestError(e); }
       };
     });
   } catch (e) {
@@ -3634,23 +3903,31 @@ async function loadMaterialList() {
 
 /* ============================================================ 速成课 */
 async function viewLectures() {
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'lectures';
   if (state.pendingLecture) {
     const lid = state.pendingLecture;
     state.pendingLecture = null;
     try {
+      const detail = await api('/api/lectures/' + encodeURIComponent(lid));
+      if (!current()) return;
       state.currentLecture = lid;
-      state.lectureDetail = await api('/api/lectures/' + lid);
-      renderLectureDetail();
-      return;
-    } catch (e) { toast(e.message, 'error'); }
+      state.lectureDetail = detail;
+    } catch (e) {
+      if (!current()) return;
+      state.currentLecture = null;
+      state.lectureDetail = null;
+      toast(e.status === 404 ? '这节课已下线，请从列表重新选择' : e.message, 'error');
+    }
   }
   if (state.currentLecture && state.lectureDetail) { renderLectureDetail(); return; }
   const r = await api('/api/lectures');
+  if (!current()) return;
   const lecs = r.lectures;
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>速成课</h2>' +
-      '<div class="sub">' + lecs.length + ' 讲书面化全稿 · 按讲 / 知识点查看，可让 AI 讲解本讲' +
-      (state.user && state.user.is_admin ? '；管理员可生成视频分镜脚本（创作者自用）' : '') + '</div></div></div>' +
+      '<div class="sub">共 ' + lecs.length + ' 节 · 按讲或知识点查看完整讲义，可让 AI 讲解本讲' +
+      (isAdmin() ? '；管理员可生成视频分镜脚本（创作者自用）' : '') + '</div></div></div>' +
     '<div id="lec-list">' +
       lecs.map((l) =>
         '<div class="lecture-card" data-lec="' + esc(l.id) + '">' +
@@ -3661,12 +3938,9 @@ async function viewLectures() {
         '</div>').join('') +
     '</div>';
   $$('#lec-list .lecture-card').forEach((c) => {
-    c.onclick = async () => {
-      try {
-        state.currentLecture = c.dataset.lec;
-        state.lectureDetail = await api('/api/lectures/' + c.dataset.lec);
-        renderLectureDetail();
-      } catch (e) { toast(e.message, 'error'); }
+    c.onclick = () => {
+      state.pendingLecture = c.dataset.lec;
+      return showView('lectures');
     };
   });
 }
@@ -3731,7 +4005,7 @@ function renderLectureDetail() {
     '<div class="card" style="padding:12px 16px">' +
       '<div class="chips">' +
         '<button class="btn small primary" id="btn-lec-explain">AI 讲解本讲</button>' +
-        (state.user && state.user.is_admin
+        (isAdmin()
           ? '<button class="btn small" id="btn-lec-video">生成视频分镜脚本（创作者）</button>'
           : '') +
       '</div>' +
@@ -3937,9 +4211,11 @@ async function csSend() {
   if (!input) return;
   const q = input.value.trim();
   if (!q || state.cs.sending) return;
+  const token = state.token;
   const history = state.cs.messages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
   state.cs.messages.push({ role: 'user', content: q });
-  state.cs.messages.push({ role: 'assistant', content: '（正在整理…）' });
+  const reply = { role: 'assistant', content: '（正在整理…）' };
+  state.cs.messages.push(reply);
   input.value = '';
   state.cs.sending = true;
   renderCSPanel();
@@ -3956,16 +4232,29 @@ async function csSend() {
         image: '',
       },
     });
-    state.cs.messages[state.cs.messages.length - 1].content = r.answer || '';
+    reply.content = r.answer || '';
   } catch (e) {
-    state.cs.messages[state.cs.messages.length - 1].content = '出错了：' + e.message;
+    reply.content = '出错了：' + e.message;
   } finally {
-    state.cs.sending = false;
-    renderCSPanel();
+    if (state.token === token) {
+      state.cs.sending = false;
+      renderCSPanel();
+    }
   }
 }
 
 let panelZ = 80;
+
+function dockPanel(panel) {
+  panel.classList.remove('floating', 'ai-dragover');
+  panel.removeAttribute('style');
+}
+
+function resetPanel(panel) {
+  if (!panel) return;
+  dockPanel(panel);
+  panel.classList.add('hidden');
+}
 
 function bringPanelFront(panel) {
   panelZ = Math.min(94, Math.max(80, panelZ + 1));
@@ -3993,6 +4282,7 @@ function initPanelWindow(panel) {
   head.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     if (ev.target.closest('button, a, input, textarea, select, .panel-resize')) return;
+    const token = state.token;
     const r = floatPanel();
     const sx = ev.clientX;
     const sy = ev.clientY;
@@ -4001,6 +4291,7 @@ function initPanelWindow(panel) {
     ev.preventDefault();
     head.setPointerCapture(ev.pointerId);
     const move = (e) => {
+      if (token !== state.token) return;
       const left = Math.max(0, Math.min(window.innerWidth - 120, left0 + e.clientX - sx));
       const top = Math.max(0, Math.min(window.innerHeight - 60, top0 + e.clientY - sy));
       panel.style.left = left + 'px';
@@ -4020,6 +4311,7 @@ function initPanelWindow(panel) {
   if (handle) {
     handle.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
+      const token = state.token;
       const r = floatPanel();
       const sx = ev.clientX;
       const sy = ev.clientY;
@@ -4031,6 +4323,7 @@ function initPanelWindow(panel) {
       ev.stopPropagation();
       handle.setPointerCapture(ev.pointerId);
       const move = (e) => {
+        if (token !== state.token) return;
         let width = Math.max(320, w0 - (e.clientX - sx));
         width = Math.min(width, window.innerWidth - 8);
         const left = Math.max(0, Math.min(left0 + (w0 - width), window.innerWidth - width));
@@ -4054,10 +4347,17 @@ function initPanelWindow(panel) {
 
   head.addEventListener('dblclick', (ev) => {
     if (ev.target.closest('button, a, input, textarea, select')) return;
-    panel.classList.remove('floating');
-    ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    dockPanel(panel);
     toast('已恢复右侧停靠', 'success');
   });
+}
+
+function focusPanelInput(selector, panel) {
+  const token = state.token;
+  setTimeout(() => {
+    const inp = $(selector);
+    if (token === state.token && !panel.classList.contains('hidden') && inp) inp.focus();
+  }, 60);
 }
 
 function toggleCSPanel(open) {
@@ -4072,7 +4372,7 @@ function toggleCSPanel(open) {
   document.body.classList.toggle('cs-open', open);
   const csFab = $('#cs-fab');
   if (csFab) csFab.classList.toggle('hidden', open || !state.token);
-  if (open) setTimeout(() => { const inp = $('#cs-input'); if (inp) inp.focus(); }, 60);
+  if (open) focusPanelInput('#cs-input', panel);
 }
 
 function initCSPanel() {
@@ -4082,7 +4382,7 @@ function initCSPanel() {
   $('#cs-close').onclick = () => toggleCSPanel(false);
   const csHistoryBtn = $('#cs-history-btn');
   if (csHistoryBtn) csHistoryBtn.onclick = () => openAIHistory('support');
-  $('#cs-new').onclick = () => { state.cs.messages = []; state.cs.sessionId = newAISessionId(); renderCSPanel(); };
+  $('#cs-new').onclick = () => { state.cs.messages = []; $('#cs-input').value = ''; state.cs.sessionId = newAISessionId(); renderCSPanel(); };
   $('#cs-send').onclick = csSend;
   const input = $('#cs-input');
   if (input) input.onkeydown = (ev) => {
@@ -4146,7 +4446,7 @@ function toggleAIPanel(open) {
   document.body.classList.toggle('ai-open', open);
   if (open) {
     renderAIPanel();
-    setTimeout(() => { const inp = $('#ai-input'); if (inp) inp.focus(); }, 60);
+    focusPanelInput('#ai-input', panel);
   }
 }
 
@@ -4212,9 +4512,11 @@ function attachAIImageDataUrl(dataUrl) {
 }
 
 let quickShotBusy = false;
+let quickShotStream = null;
 
 async function startQuickShot() {
   if (!state.token) return;
+  const token = state.token;
   if (quickShotBusy) return;
   const md = navigator.mediaDevices;
   if (!md || !md.getDisplayMedia) {
@@ -4225,6 +4527,8 @@ async function startQuickShot() {
   let stream = null;
   try {
     stream = await md.getDisplayMedia({ video: true, audio: false });
+    if (token !== state.token) return;
+    quickShotStream = stream;
     const video = document.createElement('video');
     video.muted = true;
     video.srcObject = stream;
@@ -4243,6 +4547,7 @@ async function startQuickShot() {
     } else {
       await new Promise((r) => setTimeout(r, 250));
     }
+    if (token !== state.token) return;
     const w = video.videoWidth || 1280;
     const h = video.videoHeight || 720;
     const canvas = document.createElement('canvas');
@@ -4251,11 +4556,15 @@ async function startQuickShot() {
     canvas.getContext('2d').drawImage(video, 0, 0, w, h);
     openShotModal(canvas.toDataURL('image/png'));
   } catch (e) {
+    if (token !== state.token) return;
     const msg = e && e.name === 'NotAllowedError' ? '已取消截图或没有授予屏幕共享权限' : ((e && e.message) || '截图失败');
     toast('截图失败：' + msg + '。也可以先用系统截图，再 Ctrl+V 粘贴到这里。', 'error');
   } finally {
-    if (stream) stream.getTracks().forEach((t) => t.stop());
-    quickShotBusy = false;
+    stopMediaStream(stream);
+    if (token === state.token) {
+      quickShotStream = null;
+      quickShotBusy = false;
+    }
   }
 }
 
@@ -4362,6 +4671,7 @@ function openShotModal(dataUrl) {
 }
 
 async function attachAIImageFile(file, promptText) {
+  const token = state.token;
   if (!file) return;
   if (!file.type || !file.type.startsWith('image/')) {
     toast('只能上传图片（PNG/JPG/WebP 等）', 'error');
@@ -4372,18 +4682,22 @@ async function attachAIImageFile(file, promptText) {
     return;
   }
   try {
-    state.ai.image = await readFileAsDataUrl(file);
+    const dataUrl = await readFileAsDataUrl(file);
+    if (token !== state.token) return;
+    state.ai.image = dataUrl;
     if (state.ai.mode !== 'teacher') setAIMode('teacher');
     toggleAIPanel(true);
     renderAIPanel();
     const inp = $('#ai-input');
     if (inp && !inp.value.trim()) inp.value = promptText || '请识别图片里的题目并讲解。';
   } catch (e) {
+    if (token !== state.token) return;
     toast(e.message, 'error');
   }
 }
 
 async function attachPdfPageToAI(page) {
+  const token = state.token;
   const pageNo = Number(page);
   if (!pageNo) return;
   try {
@@ -4392,9 +4706,11 @@ async function attachPdfPageToAI(page) {
     });
     if (!res.ok) throw new Error('原书页图加载失败');
     const blob = await res.blob();
+    if (token !== state.token) return;
     const file = new File([blob], 'textbook-page-' + pageNo + '.png', { type: 'image/png' });
     await attachAIImageFile(file, '请讲解这一页教材内容。');
   } catch (e) {
+    if (token !== state.token) return;
     toast(e.message, 'error');
   }
 }
@@ -4520,10 +4836,12 @@ function initAIPanel() {
       }
       const cardId = dt.getData('application/x-qcard');
       if (cardId) {
+        const token = state.token;
         try {
           const card = await api('/api/bank/cards/' + encodeURIComponent(cardId));
+          if (token !== state.token) return;
           askAIAboutCard(card);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { if (token === state.token) toast(e.message, 'error'); }
         return;
       }
       const draggedText = (dt.getData('text/plain') || '').trim();
@@ -4538,8 +4856,12 @@ function initAIPanel() {
       }
     });
   }
-  document.addEventListener('mouseup', () => setTimeout(handleTextSelection, 10));
-  document.addEventListener('touchend', () => setTimeout(handleTextSelection, 300));
+  const deferSelection = (delay) => {
+    const token = state.token;
+    setTimeout(() => { if (token && token === state.token) handleTextSelection(); }, delay);
+  };
+  document.addEventListener('mouseup', () => deferSelection(10));
+  document.addEventListener('touchend', () => deferSelection(300));
   document.addEventListener('scroll', () => {
     const btn = $('#ai-select-btn');
     if (btn) btn.classList.add('hidden');
@@ -4574,7 +4896,9 @@ async function aiSend() {
   if (state.ai.sending) return;
   const history = state.ai.messages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
   state.ai.messages.push({ role: 'user', content: q, quote, image });
-  state.ai.messages.push({ role: 'assistant', content: '（思考中…）' });
+  const token = state.token;
+  const reply = { role: 'assistant', content: '（思考中…）' };
+  state.ai.messages.push(reply);
   state.ai.quote = '';
   state.ai.image = '';
   input.value = '';
@@ -4593,20 +4917,21 @@ async function aiSend() {
         image: image || '',
       },
     });
-    const last = state.ai.messages[state.ai.messages.length - 1];
-    last.content = r.answer;
-    last.sources = r.sources;
+    reply.content = r.answer;
+    reply.sources = r.sources;
   } catch (e) {
-    const last = state.ai.messages[state.ai.messages.length - 1];
-    last.content = '出错了：' + e.message;
+    reply.content = '出错了：' + e.message;
   } finally {
-    state.ai.sending = false;
-    renderAIPanel();
+    if (state.token === token) {
+      state.ai.sending = false;
+      renderAIPanel();
+    }
   }
 }
 
 /* 反馈 / 申诉弹窗：AI 客服把用户零碎的话整理成文档，提交给开发者（管理员） */
 function openFeedbackComposer(prefill) {
+  const token = state.token;
   const root = $('#modal-root');
   if (!root) return;
   root.innerHTML =
@@ -4627,7 +4952,9 @@ function openFeedbackComposer(prefill) {
       '<div class="row"><button class="btn" id="fb-close" type="button">关闭</button></div>' +
     '</div></div>';
   let meta = { title: '', category: '', severity: '', ai_used: false };
-  const msg = (html) => { const el = $('#fb-msg'); if (el) el.innerHTML = html; };
+  const rawInput = $('#fb-raw');
+  const current = () => token === state.token && $('#fb-raw') === rawInput;
+  const msg = (html) => { const el = $('#fb-msg'); if (current() && el) el.innerHTML = html; };
   $('#fb-close').onclick = () => { root.innerHTML = ''; };
   $('#fb-organize').onclick = async () => {
     const text = $('#fb-raw').value.trim();
@@ -4637,6 +4964,7 @@ function openFeedbackComposer(prefill) {
     btn.innerHTML = '<span class="spinner"></span>整理中…';
     try {
       const r = await api('/api/support/organize', { method: 'POST', body: { text } });
+      if (!current()) return;
       meta = { title: r.title || '', category: r.category || '', severity: r.severity || '', ai_used: !!r.ai_used };
       $('#fb-preview').value = r.markdown || '';
       $('#fb-preview-wrap').classList.remove('hidden');
@@ -4659,6 +4987,7 @@ function openFeedbackComposer(prefill) {
         method: 'POST',
         body: { raw_text: raw, title: meta.title, category: meta.category, severity: meta.severity, markdown: md, ai_used: meta.ai_used },
       });
+      if (!current()) return;
       msg('<div class="notice green" style="margin-top:8px">已提交给开发者：#' + r.ticket.id + '「' + esc(r.ticket.title) + '」。开发者会在「管理后台 → 反馈 / 申诉」看到这份文档。</div>');
       $('#fb-preview-wrap').classList.add('hidden');
       toast('已提交给开发者', 'success');
@@ -4687,7 +5016,10 @@ function openFeedbackComposer(prefill) {
 
 /* ============================================================ 我的 API Key */
 async function viewKey() {
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'key';
   const [acc, prov] = await Promise.all([api('/api/account'), api('/api/account/providers')]);
+  if (!current()) return;
   state.account = acc;
   state.providers = prov.providers;
   const presets = {};
@@ -4698,6 +5030,7 @@ async function viewKey() {
   const qp = presets.deepseek || presets.dsh || {};
   let localSetup = null;
   try { localSetup = await api('/api/account/local-setup'); } catch (e) { localSetup = null; }
+  if (!current()) return;
 
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>我的 API Key</h2>' +
@@ -4775,6 +5108,7 @@ async function viewKey() {
     api_key: $('#key-api').value.trim(),
   });
   const showMsg = (ok, message) => {
+    if (!current()) return;
     $('#key-msg').innerHTML = '<div class="notice ' + (ok ? 'green' : 'red') + '" style="margin-top:10px">' + esc(message) + '</div>';
   };
   const quickBtn = $('#btn-quick-save');
@@ -4795,10 +5129,11 @@ async function viewKey() {
           const v = await api('/api/account/key/validate', { method: 'POST', body: { provider: 'deepseek' } });
           text = v.ok ? '已保存并验证通过：' + text : '已保存，但验证未通过：' + v.message;
         } catch (e) { text = '已保存；验证请求失败：' + e.message; }
+        if (!current()) return;
         toast(text, text.indexOf('未通过') >= 0 ? 'error' : 'success');
-        state.account = await api('/api/account');
-        viewKey();
+        showView('key');
       } catch (e) {
+        if (!current()) return;
         $('#quick-msg').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>';
         quickBtn.disabled = false;
         quickBtn.textContent = '验证并保存';
@@ -4811,52 +5146,66 @@ async function viewKey() {
   $('#btn-key-save').onclick = async () => {
     try {
       const r = await api('/api/account/key', { method: 'PUT', body: collect() });
+      if (!current()) return;
       showMsg(true, r.message);
       toast('已保存', 'success');
-      state.account = await api('/api/account');
-      viewKey();
+      showView('key');
     } catch (e) { showMsg(false, e.message); }
   };
   $('#btn-key-delete').onclick = async () => {
     if (!(await confirmModal('确定删除已保存的 API Key？删除后 AI 功能将不可用或使用离线兜底。', '删除 API Key', '删除'))) return;
-    try { await api('/api/account/key', { method: 'DELETE' }); toast('已删除', 'success'); viewKey(); } catch (e) { toast(e.message, 'error'); }
+    if (!current()) return;
+    try {
+      await api('/api/account/key', { method: 'DELETE' });
+      if (!current()) return;
+      toast('已删除', 'success');
+      showView('key');
+    } catch (e) { if (current()) toast(e.message, 'error'); }
   };
   const importBtn = $('#btn-import-local');
   if (importBtn) {
     importBtn.onclick = async () => {
       try {
         const r = await api('/api/account/key/import-local', { method: 'POST' });
+        if (!current()) return;
         toast(r.message || '已导入', 'success');
-        viewKey();
-      } catch (e) { toast(e.message, 'error'); }
+        showView('key');
+      } catch (e) { if (current()) toast(e.message, 'error'); }
     };
   }
 }
 
 /* ============================================================ 账号与设备 */
 async function viewAccount() {
+  const token = state.token;
   const acc = await api('/api/account');
+  if (token !== state.token || state.view !== 'account') return;
   state.account = acc;
   const u = acc.user;
   const dev = acc.active_device || {};
-  const planLine = u.plan_expires_at ? '有效期至 ' + String(u.plan_expires_at).slice(0, 10) : '未开通套餐';
+  const admin = isAdmin();
+  const planLine = admin ? ADMIN_STATUS : u.plan_expires_at ? '有效期至 ' + String(u.plan_expires_at).slice(0, 10) : '未开通套餐';
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>账号与设备</h2><div class="sub">单设备登录 · 密码与设备安全</div></div></div>' +
     '<div class="grid cols-2">' +
       '<div class="card"><h3>账号信息</h3>' +
         '<div class="kv"><span>用户名</span><span>' + esc(u.username) + '</span></div>' +
         '<div class="kv"><span>邮箱</span><span>' + esc(u.email || '未填写') + '</span></div>' +
-        '<div class="kv"><span>套餐</span><span>' + esc(planLine) + '</span></div>' +
-        '<div class="kv"><span>下次下单减免</span><span>' + (u.discount_percent || 0) + '%</span></div>' +
+        '<div class="kv"><span>' + (admin ? '身份' : '套餐') + '</span><span>' + esc(planLine) + '</span></div>' +
+        (admin ? '' : '<div class="kv"><span>下次下单减免</span><span>' + (u.discount_percent || 0) + '%</span></div>') +
         '<div class="kv"><span>当前设备</span><span>' + esc(dev.device_name || '未知') + '</span></div>' +
       '</div>' +
       '<div class="card"><h3>修改密码</h3>' +
         '<form id="pwd-form">' +
           '<label>原密码<input type="password" id="pwd-old" required autocomplete="current-password"></label>' +
-          '<label>新密码（至少 6 位）<input type="password" id="pwd-new" required autocomplete="new-password"></label>' +
+          '<label>新密码（' + (admin ? '12–128 位' : '至少 6 位') + '）<input type="password" id="pwd-new" required autocomplete="new-password"' +
+            (admin ? ' minlength="12" maxlength="128"' : '') + '></label>' +
+          (admin ? '<p class="muted small">大写字母、小写字母、数字、特殊字符至少包含三类，且不能与用户名相同。</p>' : '') +
           '<button type="submit" class="btn primary">修改密码</button>' +
         '</form>' +
-        '<p class="muted small" style="margin-top:8px">修改密码后，其他设备上的登录会被注销（当前设备保留）。忘记密码时，在登录页用注册时填的密保问题重置。</p>' +
+        '<p class="muted small" style="margin-top:8px">' + (admin
+          ? '修改密码后，所有设备都需要重新登录。忘记密码请联系服务器管理者在本机重置。'
+          : '修改密码后，其他设备上的登录会被注销（当前设备保留）。忘记密码时，在登录页用注册时填的密保问题重置。') + '</p>' +
       '</div>' +
     '</div>' +
     '<div class="card"><h3>单设备登录说明</h3>' +
@@ -4867,15 +5216,19 @@ async function viewAccount() {
     ev.preventDefault();
     try {
       await api('/api/auth/change_password', { method: 'POST', body: { old_password: $('#pwd-old').value, new_password: $('#pwd-new').value } });
+      if (token !== state.token) return;
+      if (admin) {
+        logoutLocal();
+        toast('密码已修改，请重新登录', 'success');
+        return;
+      }
+      if (state.view !== 'account') return;
       toast('密码已修改', 'success');
       $('#pwd-old').value = '';
       $('#pwd-new').value = '';
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { showRequestError(e); }
   };
-  $('#btn-account-logout').onclick = async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
-    logoutLocal();
-  };
+  $('#btn-account-logout').onclick = logout;
 }
 
 /* ============================================================ 试用到期 / 付款界面 */
@@ -4884,21 +5237,29 @@ function hidePaywallModal() {
   if (root && root.querySelector('.paywall-mask')) root.innerHTML = '';
 }
 
+function syncBillingUser(user) {
+  state.user = Object.assign({}, state.user, user);
+  updateChip();
+  if (isAdmin()) {
+    hidePaywallModal();
+    showView('dashboard');
+  }
+}
+
 async function showPaywallModal() {
   if (!state.token || !state.user || userHasAccess()) return;
   if (document.querySelector('.paywall-mask')) return;
+  const token = state.token;
   let pl;
   try {
     pl = await api('/api/billing/plans');
   } catch (e) {
-    toast(e.message, 'error');
+    if (token === state.token) toast(e.message, 'error');
     return;
   }
-  if (pl.user && pl.user.is_active) {
-    state.user = Object.assign({}, state.user, pl.user);
-    updateChip();
-    return;
-  }
+  if (token !== state.token || userHasAccess()) return;
+  syncBillingUser(pl.user);
+  if (userHasAccess()) return;
   const plans = pl.plans || [];
   const disc = pl.user.discount_percent || 0;
   const g = pl.growth || {};
@@ -4933,6 +5294,7 @@ async function showPaywallModal() {
     '</div></div>';
   $$('[data-paywall-buy]', root).forEach((b) => {
     b.onclick = async () => {
+      if (token !== state.token || userHasAccess()) return;
       b.disabled = true;
       try {
         const r = await api('/api/billing/order', { method: 'POST', body: { plan_id: b.dataset.paywallBuy } });
@@ -4949,7 +5311,8 @@ async function showPaywallModal() {
           toast('订单已创建', 'success');
         }
       } catch (e) {
-        $('#paywall-result').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>';
+        const box = $('#paywall-result');
+        if (token === state.token && box) box.innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>';
       } finally {
         b.disabled = false;
       }
@@ -4959,44 +5322,81 @@ async function showPaywallModal() {
     hidePaywallModal();
     await showView('billing');
   };
-  $('#btn-paywall-logout').onclick = async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
-    logoutLocal();
+  $('#btn-paywall-logout').onclick = logout;
+}
+
+/* 反馈与权益分开：管理员只提交反馈和工单，不参与奖励或解锁任务。 */
+function feedbackCard(items) {
+  const admin = isAdmin();
+  return '<div class="card"><h3>提交反馈' + (admin ? '' : '（被采纳计入永久免费）') + '</h3>' +
+    '<textarea id="fb-content" placeholder="告诉我们哪里不好用、想要什么功能…' + (admin ? '' : '被采纳既获减免，也计入永久免费任务') + '"></textarea>' +
+    '<button class="btn primary" id="btn-fb" style="margin-top:8px">提交反馈</button>' +
+    '<div id="fb-list" style="margin-top:12px">' +
+      (items.length ? items.map((f) => {
+        const accepted = f.status === 'accepted';
+        const rejected = f.status === 'rejected';
+        const reward = admin ? '' : ' +' + (f.reward_percent || 0) + '%';
+        return '<div class="kv"><span>' + esc(f.content) + '</span><span class="tag ' +
+          (accepted ? 'green' : rejected ? 'gray' : 'amber') + '">' +
+          (accepted ? '已采纳' + reward : rejected ? '未采纳' : '待处理') + '</span></div>';
+      }).join('') : '<div class="empty">暂无建议</div>') +
+    '</div></div>';
+}
+
+function bindFeedback() {
+  const { token, view } = state;
+  const input = $('#fb-content');
+  $('#btn-fb').onclick = async () => {
+    const content = input.value.trim();
+    if (!content || token !== state.token) return;
+    try {
+      const r = await api('/api/feedback', { method: 'POST', body: { content } });
+      if (token !== state.token) return;
+      toast(r.message, 'success');
+      input.value = '';
+      if (state.view === view) await showView(view);
+    } catch (e) { if (token === state.token) toast(e.message, 'error'); }
   };
+}
+
+async function viewFeedback() {
+  if (!isAdmin()) return;
+  const token = state.token;
+  const fb = await api('/api/feedback');
+  if (token !== state.token || !isAdmin() || state.view !== 'feedback') return;
+  $('#main').innerHTML = '<div class="page-head"><div><h2>我的反馈</h2></div>' +
+    '<button class="btn" id="btn-ticket" type="button">反馈 / 申诉工单</button></div>' + feedbackCard(fb.items);
+  $('#btn-ticket').onclick = () => openFeedbackComposer('');
+  bindFeedback();
 }
 
 /* ============================================================ 收费与邀请 */
 async function viewBilling() {
+  if (!state.user || isAdmin()) return;
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'billing' && !isAdmin();
   const [pl, orders, ref, fb] = await Promise.all([
     api('/api/billing/plans'), api('/api/billing/orders'), api('/api/billing/referral'), api('/api/feedback'),
   ]);
+  if (!current()) return;
   const u = pl.user;
+  syncBillingUser(u);
+  if (isAdmin()) return;
   const g = pl.growth || {};
   const disc = u.discount_percent || 0;
-  if (state.user) {
-    state.user = Object.assign({}, state.user, {
-      is_active: u.is_active,
-      plan: u.plan,
-      plan_expires_at: u.plan_expires_at,
-      discount_percent: u.discount_percent,
-      referral_code: u.referral_code,
-    });
-    updateChip();
-  }
   const inviteLink = location.origin + '/?ref=' + encodeURIComponent(u.referral_code || '');
-  const shareRaw = g.share_link || ('/s/' + (u.referral_code || ''));
+  const shareRaw = g.share_link || (u.referral_code ? '/s/' + encodeURIComponent(u.referral_code) : '');
   const shareLink = /^https?:\/\//.test(shareRaw) ? shareRaw : (location.origin + shareRaw);
   const needFb = g.feedback_required || 3;
   const needShare = g.share_required || 3;
   let planLabel = '试用已结束';
-  if (u.is_admin) planLabel = '管理员（不受试用限制）';
-  else if (g.is_forever) planLabel = '永久免费';
+  if (g.is_forever) planLabel = '永久免费';
   else if (g.is_test) planLabel = '测试服（完整功能）';
   else if (u.is_active) planLabel = (u.plan === 'trial' ? '试用中' : '套餐有效') +
     (u.plan_expires_at ? ' · 至 ' + String(u.plan_expires_at).slice(0, 10) : '');
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>收费与邀请</h2>' +
-      '<div class="sub">测试服 → 普通用户 3 天试用 → 完成反馈/分享任务永久免费，或开通套餐</div></div></div>' +
+      '<div class="sub">测试服 → 普通用户 ' + (g.trial_days || 3) + ' 天试用 → 完成反馈/分享任务永久免费，或开通套餐</div></div></div>' +
     '<div class="card">' +
       '<h3>我的状态</h3>' +
       '<div class="kv"><span>身份 / 套餐</span><span><span class="tag ' + (u.is_active ? 'green' : 'amber') + '">' + esc(planLabel) + '</span></span></div>' +
@@ -5007,16 +5407,15 @@ async function viewBilling() {
       '<div class="chips"><button class="btn small danger" id="btn-logout-billing">退出登录</button></div>' +
     '</div>' +
     '<div class="card"><h3>试用 / 永久免费任务</h3>' +
-      (u.is_admin ? '<div class="notice">管理员账号不受试用限制。</div>'
-        : g.is_test ? '<div class="notice">当前是测试服账号，管理员转为普通用户后开始 ' + (g.trial_days || 3) + ' 天试用。</div>'
+      (g.is_test ? '<div class="notice">当前是测试服账号，管理员转为普通用户后开始 ' + (g.trial_days || 3) + ' 天试用。</div>'
         : g.is_forever ? '<div class="notice green">已解锁永久免费，继续使用即可。</div>'
         : '<div class="notice">试用结束后，完成下列任一任务即可永久免费；也可以开通套餐。</div>') +
       '<div class="kv"><span>路线 A：被管理员采纳的反馈</span><span>' + (g.feedback_accepted || 0) + ' / ' + needFb + '</span></div>' +
       '<div class="kv"><span>路线 B：分享链接被独立访客打开</span><span>' + (g.share_visits || 0) + ' / ' + needShare + '</span></div>' +
-      (g.share_url_configured
+      (shareRaw
         ? '<div class="kv"><span>我的分享链接</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="code-box" style="font-size:12px">' + esc(shareLink) + '</span><button class="btn small" id="btn-copy-share">复制</button></span></div>'
-        : '<div class="notice">管理员还没配置问卷/产品介绍链接；配置后才能开始分享任务。</div>') +
-      (!g.public_base_url ? '<p class="muted small">分享链接默认用当前访问地址；如果同学打不开，请在管理后台设置公网地址。</p>' : '') +
+        : '<div class="notice">暂无可用分享链接，请联系管理员。</div>') +
+      (!g.public_base_url ? '<p class="muted small">分享链接默认用当前访问地址；如果同学打不开，请联系管理员设置公网地址。</p>' : '') +
       '<div class="chips"><button class="btn small" id="btn-growth-refresh">刷新解锁状态</button></div>' +
     '</div>' +
     '<div class="card"><h3>套餐</h3><div class="grid cols-3">' +
@@ -5047,34 +5446,27 @@ async function viewBilling() {
             '</tbody></table>'
           : '<div class="empty">还没有订单</div>') +
       '</div>' +
-      '<div class="card"><h3>提交反馈（被采纳计入永久免费）</h3>' +
-        '<textarea id="fb-content" placeholder="告诉我们哪里不好用、想要什么功能…被采纳既获减免，也计入永久免费任务"></textarea>' +
-        '<button class="btn primary" id="btn-fb" style="margin-top:8px">提交反馈</button>' +
-        '<div id="fb-list" style="margin-top:12px">' +
-          (fb.items.length
-            ? fb.items.map((f) => '<div class="kv"><span>' + esc(f.content) + '</span><span class="tag ' +
-              (f.status === 'accepted' ? 'green' : f.status === 'rejected' ? 'gray' : 'amber') + '">' +
-              (f.status === 'accepted' ? '已采纳 +' + (f.reward_percent || 0) + '%' : f.status === 'rejected' ? '未采纳' : '待处理') + '</span></div>').join('')
-            : '<div class="empty">暂无建议</div>') +
-        '</div>' +
-      '</div>' +
+      feedbackCard(fb.items) +
     '</div>' +
     '<div class="card"><h3>我邀请的人</h3>' +
       (ref.invited.length
         ? '<table class="data"><thead><tr><th>用户名</th><th>状态</th><th>注册时间</th></tr></thead><tbody>' +
-          ref.invited.map((x) => '<tr><td>' + esc(x.username) + '</td><td>' +
+          ref.invited.map((x) => '<tr><td>' + esc(businessUsername(x)) + '</td><td>' +
             (x.status === 'rewarded' ? '<span class="tag green">已奖励</span>' : '<span class="tag amber">待首次开通</span>') +
             '</td><td>' + esc(String(x.created_at || '').slice(0, 10)) + '</td></tr>').join('') +
           '</tbody></table>'
         : '<div class="empty">还没有人通过你的邀请码注册</div>') +
     '</div>';
 
-  $('#btn-copy-invite').onclick = () => copyText(inviteLink);
+  $('#btn-copy-invite').onclick = () => { if (current()) copyText(inviteLink); };
   const btnCopyShare = $('#btn-copy-share');
-  if (btnCopyShare) btnCopyShare.onclick = () => copyText(shareLink);
+  if (btnCopyShare) btnCopyShare.onclick = () => { if (current()) copyText(shareLink); };
   $('#btn-growth-refresh').onclick = async () => {
+    if (!current()) return;
+    const refreshToken = state.token;
     try {
       const me = await api('/api/auth/me');
+      if (refreshToken !== state.token || !current()) return;
       state.user = me.user;
       updateChip();
       if (userHasAccess()) {
@@ -5085,54 +5477,50 @@ async function viewBilling() {
         toast('还没有达到解锁条件', 'error');
         await viewBilling();
       }
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { if (refreshToken === state.token) toast(e.message, 'error'); }
   };
-  $('#btn-logout-billing').onclick = async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
-    logoutLocal();
-  };
+  $('#btn-logout-billing').onclick = logout;
   $$('#main [data-buy]').forEach((b) => {
     b.onclick = async () => {
+      if (!current()) return;
       b.disabled = true;
       try {
         const r = await api('/api/billing/order', { method: 'POST', body: { plan_id: b.dataset.buy } });
+        if (!current()) return;
         const box = $('#order-result');
         if (r.order.status === 'paid') {
           box.innerHTML = '<div class="notice green">' + esc(r.message) + '（订单 #' + r.order.id + '）</div>';
           toast(r.message, 'success');
-          state.user = await api('/api/auth/me').then((x) => x.user);
-          updateChip();
-          setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
+          const me = await api('/api/auth/me');
+          if (!current()) return;
+          syncBillingUser(me.user);
         } else {
           box.innerHTML = '<div class="notice">' + esc(r.payment_note || '订单已创建') + ' 订单号：#' + r.order.id + '</div>';
           toast('订单已创建', 'success');
-          setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
         }
-      } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; }
+        setTimeout(() => { if (current()) showView('billing'); }, 900);
+      } catch (e) { if (current()) toast(e.message, 'error'); } finally { b.disabled = false; }
     };
   });
   $('#btn-redeem').onclick = async () => {
+    if (!current()) return;
     const code = $('#redeem-code').value.trim();
     if (!code) return;
     try {
       const r = await api('/api/billing/redeem', { method: 'POST', body: { code } });
+      if (!current()) return;
       $('#redeem-result').innerHTML = '<div class="notice green" style="margin-top:8px">' + esc(r.message) + '</div>';
       toast(r.message, 'success');
-      state.user = await api('/api/auth/me').then((x) => x.user);
-      updateChip();
-      setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
-    } catch (e) { $('#redeem-result').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>'; }
+      const me = await api('/api/auth/me');
+      if (!current()) return;
+      syncBillingUser(me.user);
+      setTimeout(() => { if (current()) showView('billing'); }, 900);
+    } catch (e) {
+      const box = $('#redeem-result');
+      if (current() && box) box.innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>';
+    }
   };
-  $('#btn-fb').onclick = async () => {
-    const content = $('#fb-content').value.trim();
-    if (!content) return;
-    try {
-      const r = await api('/api/feedback', { method: 'POST', body: { content } });
-      toast(r.message, 'success');
-      $('#fb-content').value = '';
-      setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 600);
-    } catch (e) { toast(e.message, 'error'); }
-  };
+  bindFeedback();
 }
 
 /* ============================================================ 管理后台 */
@@ -5159,6 +5547,10 @@ function insertMarkdownAtCursor(textarea, kind) {
 }
 
 async function viewAdmin() {
+  if (!isAdmin() || state.view !== 'admin') return;
+  const token = state.token;
+  const current = () => token === state.token && state.view === 'admin' && isAdmin();
+  const refresh = () => { if (current()) showView('admin'); };
   const [ov, orders, fb, codes, sup, gro, surveys, act, ailog, intro] = await Promise.all([
     api('/api/admin/overview'), api('/api/admin/orders?status=pending'),
     api('/api/admin/feedback?status=pending'), api('/api/admin/codes'),
@@ -5166,32 +5558,44 @@ async function viewAdmin() {
     api('/api/admin/activity?limit=100&days=30'), api('/api/admin/ai-history?limit=100'),
     api('/api/admin/intro'),
   ]);
+  if (!current()) return;
   const growthCfg = gro.growth || {};
   const growthCounts = gro.counts || {};
   const surveyLabels = { source: '来源', purpose: '用途', usage_mode: '使用方式', improve: '希望功能' };
+  const growthEff = (gro && gro.effective) || {};
+  const gateEnv = growthEff.access_gate_source === 'env';
+  const gateEffective = typeof growthEff.access_gate_enabled === 'boolean'
+    ? growthEff.access_gate_enabled : growthCfg.access_gate_enabled !== false;
+  // 仅展示服务端筛选过的普通用户记录；不从其他列表补全身份。
+  const ordinaryRows = (result) => (result && Array.isArray(result.items) ? result.items : [])
+    .filter((row) => row && !isAdmin(row) && row.user_id !== null && row.user_id !== state.user.id);
+  const activityRows = ordinaryRows(act);
+  const aiRows = ordinaryRows(ailog);
+  const surveyRows = ordinaryRows(surveys);
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>管理后台</h2><div class="sub">确认收款、审核建议、发放兑换码与授权</div></div></div>' +
     '<div class="grid cols-4">' +
-      '<div class="stat-card"><div class="num">' + ov.users + '</div><div class="label">用户</div></div>' +
+      '<div class="stat-card"><div class="num">' + ov.users + '</div><div class="label">普通用户</div></div>' +
       '<div class="stat-card"><div class="num">' + ov.pending_orders + '</div><div class="label">待确认订单</div></div>' +
       '<div class="stat-card"><div class="num">' + ov.pending_feedback + '</div><div class="label">待审建议</div></div>' +
       '<div class="stat-card"><div class="num">' + ov.materials + '</div><div class="label">资料分析</div></div>' +
     '</div>' +
     '<div class="card"><h3>试用 / 测试服 / 分享设置</h3>' +
       '<p class="muted small">当前测试服 ' + (growthCounts.test_users || 0) + ' 人 · 试用中 ' + (growthCounts.trial_users || 0) +
-        ' 人 · 永久免费 ' + (growthCounts.forever_users || 0) + ' 人。新账号默认当测试服；切换后新账号走 3 天试用。</p>' +
+        ' 人 · 永久免费 ' + (growthCounts.forever_users || 0) + ' 人。以下设置适用于普通用户。</p>' +
       '<div class="grid cols-2">' +
         '<label>新注册账号<select id="growth-new-plan">' +
           '<option value="test"' + (growthCfg.new_user_plan !== 'trial' ? ' selected' : '') + '>测试服（完整功能）</option>' +
-          '<option value="trial"' + (growthCfg.new_user_plan === 'trial' ? ' selected' : '') + '>普通用户（3 天试用）</option>' +
+          '<option value="trial"' + (growthCfg.new_user_plan === 'trial' ? ' selected' : '') + '>普通用户（按下方天数试用）</option>' +
         '</select></label>' +
         '<label>试用天数<input type="number" id="growth-trial-days" min="1" max="30" value="' + (growthCfg.trial_days || 3) + '"></label>' +
         '<label>反馈任务数量<input type="number" id="growth-fb-required" min="1" max="20" value="' + (growthCfg.feedback_required || 3) + '"></label>' +
         '<label>使用前转发人数（3–5）<input type="number" id="growth-share-required" min="3" max="5" value="' + (growthCfg.share_required || 3) + '"></label>' +
       '</div>' +
-      '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="growth-gate-enabled" style="width:auto"' + (growthCfg.access_gate_enabled !== false ? ' checked' : '') + '> 开启「使用前必须转发 + 填问卷」门槛</label>' +
-      '<label>分享后跳转的固定链接（小红书/视频/问卷/产品介绍）<input id="growth-share-url" placeholder="https://…" value="' + esc(growthCfg.share_url || '') + '"></label>' +
-      '<label>公网地址（可选，用于生成分享链接）<input id="growth-public-base" placeholder="例如 https://你的域名 或 http://公网IP:8000" value="' + esc(growthCfg.public_base_url || '') + '"></label>' +
+      '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="growth-gate-enabled" style="width:auto"' + (gateEffective ? ' checked' : '') + (gateEnv ? ' disabled' : '') + '> 开启「使用前必须转发 + 填问卷」门槛</label>' +
+      (gateEnv ? '<p class="muted small">当前门槛由环境变量 GAOSHU_ACCESS_GATE 强制' + (gateEffective ? '开启' : '关闭') + '，页面保存暂不改变生效值。</p>' : '') +
+      '<label>分享后跳转的固定链接（可选，留空时打开下方介绍文章）<input id="growth-share-url" placeholder="https://…" value="' + esc(growthCfg.share_url || '') + '"></label>' +
+      '<label>公网地址（可选，用于生成分享链接）<input id="growth-public-base" placeholder="例如 https://你的域名" value="' + esc(growthCfg.public_base_url || '') + '"></label>' +
       '<div class="chips" style="margin-top:8px">' +
         '<button class="btn primary" id="btn-growth-save" type="button">保存设置</button>' +
         '<button class="btn" id="btn-convert-test" type="button"' + ((growthCounts.test_users || 0) ? '' : ' disabled') + '>把测试服全部转为普通用户</button>' +
@@ -5199,7 +5603,7 @@ async function viewAdmin() {
     '</div>' +
     '<div class="card">' +
       '<h3>介绍文章（分享落地页）</h3>' +
-      '<p class="muted small">用户打开 <code>/s/邀请码</code> 后会跳到这篇文章。修改后点保存，手机和电脑都会看到新内容。</p>' +
+      '<p class="muted small">未设置上方固定链接时，用户打开 <code>/s/邀请码</code> 会跳到这篇文章。保存后内容即公开，请勿填写账号、密钥或其他隐私信息。</p>' +
       '<div class="grid cols-2">' +
         '<label>文章标题<input id="intro-title" value="' + esc(intro.title || '') + '"></label>' +
         '<label>副标题<input id="intro-subtitle" value="' + esc(intro.subtitle || '') + '"></label>' +
@@ -5229,17 +5633,17 @@ async function viewAdmin() {
     '<div class="grid cols-2">' +
       '<div class="card"><h3>用户学习日志（最近 30 天）</h3>' +
         '<p class="muted small">记录打开的页面、学习动作、资料/计划/子窗口操作；最新在前。</p>' +
-        (act.items.length
-          ? act.items.slice(0, 60).map((e) => '<div class="kv"><span><strong>' + esc(e.username) + '</strong> · ' +
+        (activityRows.length
+          ? activityRows.slice(0, 60).map((e) => '<div class="kv"><span><strong>' + esc(businessUsername(e)) + '</strong> · ' +
               '<span class="tag gray">' + esc(e.kind) + '</span> ' + esc(e.action) +
               (e.detail ? ' · ' + esc(String(e.detail).slice(0, 160)) : '') +
               '</span><span class="muted small">' + esc(String(e.created_at || '').slice(0, 16).replace('T', ' ')) + '</span></div>').join('')
           : '<div class="empty">暂无学习日志</div>') +
       '</div>' +
       '<div class="card"><h3>AI 对话日志（最近 100 条）</h3>' +
-        '<p class="muted small">AI 老师 / AI 客服的用户问题和回答都会保存；更完整的按用户报告见「学习报告」页面。</p>' +
-        (ailog.items.length
-          ? ailog.items.slice(0, 60).map((m) => '<div class="kv"><span><strong>' + esc(m.username) + '</strong> ' +
+        '<p class="muted small">仅显示普通用户与 AI 老师 / AI 客服的对话摘要；「学习报告」只查看自己的记录。</p>' +
+        (aiRows.length
+          ? aiRows.slice(0, 100).map((m) => '<div class="kv"><span><strong>' + esc(businessUsername(m)) + '</strong> ' +
               '<span class="tag ' + (m.mode === 'support' ? 'green' : 'amber') + '">' + (m.mode === 'support' ? '客服' : '老师') + '</span> ' +
               (m.role === 'user' ? '问' : '答') + '：' + esc(String(m.content || '').slice(0, 220)) +
               '</span><span class="muted small">' + esc(String(m.created_at || '').slice(0, 16).replace('T', ' ')) + '</span></div>').join('')
@@ -5249,30 +5653,30 @@ async function viewAdmin() {
     '<div class="card"><h3>待确认订单</h3>' +
       (orders.orders.length
         ? '<table class="data"><thead><tr><th>#</th><th>用户</th><th>套餐</th><th>金额</th><th>时间</th><th></th></tr></thead><tbody>' +
-          orders.orders.map((o) => '<tr><td>' + o.id + '</td><td>' + esc(o.username) + '</td><td>' + esc(o.plan_name) +
+          orders.orders.map((o) => '<tr><td>' + o.id + '</td><td>' + esc(businessUsername(o)) + '</td><td>' + esc(o.plan_name) +
             '</td><td>¥' + (o.final_cents / 100) + '</td><td>' + esc(String(o.created_at || '').slice(0, 16).replace('T', ' ')) +
             '</td><td><button class="btn small btn-success" data-paid="' + o.id + '">确认已支付</button></td></tr>').join('') +
           '</tbody></table>'
         : '<div class="empty">没有待确认订单</div>') +
     '</div>' +
     '<div class="card"><h3>使用前问卷</h3>' +
-      (surveys.items.length
-        ? surveys.items.map((s) => '<div class="kv"><span><strong>' + esc(s.username) + '</strong> · ' +
+      (surveyRows.length
+        ? surveyRows.map((s) => '<div class="kv"><span><strong>' + esc(businessUsername(s)) + '</strong> · ' +
             Object.entries(s.answers || {}).filter(([, v]) => v).map(([k, v]) => esc(surveyLabels[k] || k) + '：' + esc(v)).join(' · ') +
             '</span><span class="muted small">' + esc(String(s.created_at || '').slice(0, 16).replace('T', ' ')) + '</span></div>').join('')
         : '<div class="empty">还没有问卷回复</div>') +
     '</div>' +
     '<div class="card"><h3>待审建议</h3>' +
       (fb.items.length
-        ? fb.items.map((f) => '<div class="kv"><span><strong>' + esc(f.username) + '</strong>：' + esc(f.content) +
+        ? fb.items.map((f) => '<div class="kv"><span><strong>' + esc(businessUsername(f)) + '</strong>：' + esc(f.content) +
           '</span><span class="chips"><button class="btn small btn-success" data-fb-ok="' + f.id + '">采纳</button>' +
           '<button class="btn small danger" data-fb-no="' + f.id + '">拒绝</button></span></div>').join('')
         : '<div class="empty">没有待审建议</div>') +
     '</div>' +
     '<div class="card"><h3>反馈 / 申诉工单（AI 客服整理）</h3>' +
-      '<p class="muted small">AI 客服把用户零碎的话整理成文档提交到这里；每份文档也保存在服务器 data/support/ 目录。</p>' +
+      '<p class="muted small">AI 客服整理的工单保存在服务器 data/support/ 目录。Markdown 导出仅包含当前列表，最多 200 条。</p>' +
       (sup.items.length
-        ? '<div class="chips" style="margin-bottom:8px"><button class="btn small" id="btn-export-tickets" type="button">导出全部为 Markdown</button></div>' +
+        ? '<div class="chips" style="margin-bottom:8px"><button class="btn small" id="btn-export-tickets" type="button">导出当前列表（最多 200 条）</button></div>' +
           sup.items.map((t) => '<div class="card" style="padding:12px 14px;margin-bottom:10px">' +
             '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
               '<strong>#' + t.id + ' ' + esc(t.title) + '</strong>' +
@@ -5283,7 +5687,7 @@ async function viewAdmin() {
                 '<button class="btn small danger" data-ticket-status="rejected" data-ticket-id="' + t.id + '">拒绝</button>' +
               '</span>' +
             '</div>' +
-            '<div class="muted small">' + esc(t.username || '') + ' · ' + esc(t.category) + ' · 严重程度 ' + esc(t.severity) + ' · ' + esc(String(t.created_at || '').slice(0, 16).replace('T', ' ')) + '</div>' +
+            '<div class="muted small">' + esc(businessUsername(t)) + ' · ' + esc(t.category) + ' · 严重程度 ' + esc(t.severity) + ' · ' + esc(String(t.created_at || '').slice(0, 16).replace('T', ' ')) + '</div>' +
             '<details style="margin-top:6px"><summary class="small">查看整理后的文档</summary>' +
               '<div class="md">' + mdToHtml(t.organized_md || '') + '</div>' +
               '<div class="muted small" style="margin-top:6px">用户原话：' + esc(t.raw_text || '') + '</div>' +
@@ -5324,31 +5728,38 @@ async function viewAdmin() {
 
   $$('#main [data-paid]').forEach((b) => {
     b.onclick = async () => {
-      try { const r = await api('/api/admin/orders/' + b.dataset.paid + '/paid', { method: 'POST' }); toast(r.message, 'success'); viewAdmin(); } catch (e) { toast(e.message, 'error'); }
+      try { const r = await api('/api/admin/orders/' + b.dataset.paid + '/paid', { method: 'POST' }); toast(r.message, 'success'); refresh(); } catch (e) { if (current()) toast(e.message, 'error'); }
     };
   });
   $('#btn-growth-save').onclick = async () => {
+    if (!current()) return;
     try {
       const r = await api('/api/admin/growth', {
         method: 'PUT',
-        body: {
-          access_gate_enabled: $('#growth-gate-enabled').checked,
-          new_user_plan: $('#growth-new-plan').value,
-          trial_days: Number($('#growth-trial-days').value),
-          feedback_required: Number($('#growth-fb-required').value),
-          share_required: Number($('#growth-share-required').value),
-          share_url: $('#growth-share-url').value.trim(),
-          public_base_url: $('#growth-public-base').value.trim(),
-        },
+        body: Object.assign(
+          gateEnv ? {} : { access_gate_enabled: $('#growth-gate-enabled').checked },
+          {
+            new_user_plan: $('#growth-new-plan').value === 'trial' ? 'trial' : 'test',
+            trial_days: Number($('#growth-trial-days').value),
+            feedback_required: Number($('#growth-fb-required').value),
+            share_required: Number($('#growth-share-required').value),
+            share_url: $('#growth-share-url').value.trim(),
+            public_base_url: $('#growth-public-base').value.trim(),
+          }
+        ),
       });
+      if (token !== state.token) return;
       toast('设置已保存', 'success');
-      viewAdmin();
-    } catch (e) { toast(e.message, 'error'); }
+      refresh();
+    } catch (e) { if (current()) toast(e.message, 'error'); }
   };
+  const introBody = $('#intro-body');
+  const editing = () => current() && $('#intro-body') === introBody;
   $$('#main [data-md-insert]').forEach((b) => {
-    b.onclick = () => insertMarkdownAtCursor($('#intro-body'), b.dataset.mdInsert);
+    b.onclick = () => { if (editing()) insertMarkdownAtCursor(introBody, b.dataset.mdInsert); };
   });
   $('#btn-intro-save').onclick = async () => {
+    if (!editing()) return;
     const btn = $('#btn-intro-save');
     btn.disabled = true;
     try {
@@ -5358,26 +5769,27 @@ async function viewAdmin() {
           title: $('#intro-title').value.trim(),
           subtitle: $('#intro-subtitle').value.trim(),
           cover: $('#intro-cover').value.trim(),
-          body: $('#intro-body').value,
+          body: introBody.value,
           cta_text: $('#intro-cta-text').value.trim(),
           cta_url: $('#intro-cta-url').value.trim(),
           share_desc: $('#intro-share-desc').value.trim(),
         },
       });
-      toast('介绍文章已保存，/intro 已更新', 'success');
-    } catch (e) { toast(e.message, 'error'); }
-    finally { btn.disabled = false; }
+      if (editing()) toast('介绍文章已保存，/intro 已更新', 'success');
+    } catch (e) { if (editing()) toast(e.message, 'error'); }
+    finally { if (editing()) btn.disabled = false; }
   };
   $('#btn-convert-test').onclick = async () => {
-    if (!(await confirmModal('把当前所有测试服账号转为普通用户，并从现在开始 3 天试用？', '转换测试服', '全部转换'))) return;
+    if (!(await confirmModal('确定将所有测试服账号转为普通用户？转换后按当前试用规则处理。', '转换测试服', '全部转换'))) return;
+    if (!current()) return;
     try {
       const r = await api('/api/admin/test-users/convert', { method: 'POST' });
-      toast(r.message || '已转换', 'success');
-      viewAdmin();
-    } catch (e) { toast(e.message, 'error'); }
+      toast(r.message || '转换完成，已按当前试用规则处理。', 'success');
+      refresh();
+    } catch (e) { if (current()) toast(e.message, 'error'); }
   };
   const decide = async (id, accept) => {
-    try { const r = await api('/api/admin/feedback/' + id + '/decision', { method: 'POST', body: { accept } }); toast(r.message, 'success'); viewAdmin(); } catch (e) { toast(e.message, 'error'); }
+    try { const r = await api('/api/admin/feedback/' + id + '/decision', { method: 'POST', body: { accept } }); toast(r.message, 'success'); refresh(); } catch (e) { if (current()) toast(e.message, 'error'); }
   };
   $$('#main [data-fb-ok]').forEach((b) => { b.onclick = () => decide(b.dataset.fbOk, true); });
   $$('#main [data-fb-no]').forEach((b) => { b.onclick = () => decide(b.dataset.fbNo, false); });
@@ -5389,16 +5801,17 @@ async function viewAdmin() {
           body: { status: b.dataset.ticketStatus },
         });
         toast(r.message || '已更新', 'success');
-        viewAdmin();
-      } catch (e) { toast(e.message, 'error'); }
+        refresh();
+      } catch (e) { if (current()) toast(e.message, 'error'); }
     };
   });
   const exportTickets = $('#btn-export-tickets');
   if (exportTickets) {
     exportTickets.onclick = () => {
+      if (!current()) return;
       const md = sup.items.map((t) =>
         '---\n\n# ' + t.id + ' · ' + t.title + '\n\n' +
-        '- 提交人：' + (t.username || '') + '\n- 分类：' + t.category + '\n- 严重程度：' + t.severity + '\n' +
+        '- 提交人：' + businessUsername(t) + '\n- 分类：' + t.category + '\n- 严重程度：' + t.severity + '\n' +
         '- 状态：' + (t.status_label || t.status) + '\n- 时间：' + (t.created_at || '') + '\n\n' +
         (t.organized_md || '') + '\n\n## 用户原话\n\n' + (t.raw_text || '') + '\n').join('\n');
       const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
@@ -5414,24 +5827,29 @@ async function viewAdmin() {
   $('#btn-code-create').onclick = async () => {
     try {
       const r = await api('/api/admin/codes', { method: 'POST', body: { kind: $('#code-kind').value, value: Number($('#code-value').value), max_uses: Number($('#code-uses').value), note: $('#code-note').value, expires_days: 90 } });
+      if (!current()) return;
       $('#code-created').innerHTML = '<div class="notice green" style="margin-top:8px">兑换码：<span class="mono">' + esc(r.code.code) + '</span> <button class="btn small" id="btn-copy-code">复制</button></div>';
-      $('#btn-copy-code').onclick = () => copyText(r.code.code);
-    } catch (e) { toast(e.message, 'error'); }
+      $('#btn-copy-code').onclick = () => { if (current()) copyText(r.code.code); };
+    } catch (e) { if (current()) toast(e.message, 'error'); }
   };
   $('#btn-grant').onclick = async () => {
+    const box = $('#grant-msg');
     try {
       const r = await api('/api/admin/users/' + $('#grant-uid').value + '/grant', { method: 'POST', body: { days: Number($('#grant-days').value), discount_percent: Number($('#grant-disc').value) } });
-      $('#grant-msg').innerHTML = '<div class="notice green" style="margin-top:8px">' + esc(r.message) + '</div>';
+      if (!current()) return;
+      box.innerHTML = '<div class="notice green" style="margin-top:8px">' + esc(r.message) + '</div>';
       toast('已发放', 'success');
-    } catch (e) { $('#grant-msg').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>'; }
+    } catch (e) { if (current()) box.innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>'; }
   };
+  const el = $('#admin-users');
   api('/api/admin/users').then((r) => {
-    const el = $('#admin-users');
-    if (!el) return;
-    const planName = (u) => u.is_admin ? '管理员' : u.plan === 'test' ? '测试服' : u.plan === 'trial' ? '试用' :
+    if (!current() || !el) return;
+    const users = (r.users || []).filter((u) => !isAdmin(u) && u.id !== state.user.id);
+    if (!users.length) { el.innerHTML = '<div class="empty">暂无普通用户</div>'; return; }
+    const planName = (u) => u.plan === 'test' ? '测试服' : u.plan === 'trial' ? '试用' :
       u.plan === 'forever' ? '永久免费' : (u.is_active ? '套餐' : '已到期');
     el.innerHTML = '<table class="data"><thead><tr><th>ID</th><th>用户名</th><th>身份</th><th>到期</th><th>减免</th><th></th></tr></thead><tbody>' +
-      r.users.map((u) => '<tr><td>' + u.id + '</td><td>' + esc(u.username) + '</td><td>' + esc(planName(u)) +
+      users.map((u) => '<tr><td>' + u.id + '</td><td>' + esc(u.username) + '</td><td>' + esc(planName(u)) +
         '</td><td>' + esc(String(u.plan_expires_at || '—').slice(0, 10)) +
         '</td><td>' + (u.discount_percent || 0) + '%</td><td>' +
         (u.plan === 'test' ? '<button class="btn small" data-to-normal="' + u.id + '">转普通用户</button>' : '') +
@@ -5441,12 +5859,14 @@ async function viewAdmin() {
       b.onclick = async () => {
         try {
           const r = await api('/api/admin/users/' + b.dataset.toNormal + '/to-normal', { method: 'POST' });
-          toast(r.message || '已转为普通用户', 'success');
-          viewAdmin();
-        } catch (e) { toast(e.message, 'error'); }
+          toast(r.message || '已转为普通用户，按当前试用规则处理。', 'success');
+          refresh();
+        } catch (e) { if (current()) toast(e.message, 'error'); }
       };
     });
-  }).catch(() => {});
+  }).catch(() => {
+    if (current() && el) el.innerHTML = '<div class="empty">用户列表加载失败，请刷新重试</div>';
+  });
 }
 
 /* ============================================================ 文件拖入考情分析 */
@@ -5550,6 +5970,7 @@ const VIEWS = {
   key: viewKey,
   account: viewAccount,
   billing: viewBilling,
+  feedback: viewFeedback,
   admin: viewAdmin,
 };
 
@@ -5572,13 +5993,14 @@ async function init() {
     if (saved && $('#reg-ref')) $('#reg-ref').value = saved;
   }
   if (state.token) {
+    const token = state.token;
     try {
       const r = await api('/api/auth/me');
       state.user = r.user;
       showApp();
       return;
     } catch (e) {
-      logoutLocal();
+      if (token === state.token) logoutLocal();
       return;
     }
   }

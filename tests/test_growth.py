@@ -17,6 +17,7 @@ def _register(client, username, **extra):
     r = client.post("/api/auth/register", json=payload)
     assert r.status_code == 200, r.text
     data = r.json()
+    assert data["user"]["is_admin"] is False
     return data["token"], data["user"]
 
 
@@ -24,16 +25,8 @@ def _auth(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def _admin(client):
-    token, user = _register(client, "growth_admin_" + uuid.uuid4().hex[:6])
-    with connect() as conn:
-        conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (user["id"],))
-        conn.commit()
-    return token, user
-
-
-def test_trial_test_accounts_and_lock(client):
-    admin_token, _ = _admin(client)
+def test_trial_test_accounts_and_lock(client, admin_login):
+    admin_token, _ = admin_login("growth_admin")
     tester_token, tester = _register(client, "growth_tester_" + uuid.uuid4().hex[:6])
     assert tester["plan"] == "test" and tester["is_active"] is True
 
@@ -57,8 +50,8 @@ def test_trial_test_accounts_and_lock(client):
     assert r.json()["growth"]["is_active"] is False
 
 
-def test_feedback_and_share_can_unlock_forever(client):
-    admin_token, _ = _admin(client)
+def test_feedback_and_share_can_unlock_forever(client, admin_login):
+    admin_token, _ = admin_login("growth_admin")
     original = client.get("/api/admin/growth", headers=_auth(admin_token)).json()["growth"]
 
     # 3 条反馈被管理员采纳 → 永久免费

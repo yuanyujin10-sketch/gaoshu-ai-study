@@ -3,8 +3,7 @@ import io
 import json
 import uuid
 
-from app.config import LOCAL_SETUP_PATH
-from app.main import app
+from app import config
 
 
 def _register(client, username):
@@ -21,6 +20,7 @@ def _register(client, username):
     )
     assert r.status_code == 200, r.text
     data = r.json()
+    assert data["user"]["is_admin"] is False
     return data["token"], data["user"]
 
 
@@ -43,7 +43,7 @@ def _save_key(client, token):
     assert r.status_code == 200, r.text
 
 
-def test_ai_paths_material_solve_ask_plan_script(client, monkeypatch):
+def test_ai_paths_material_solve_ask_plan_script(client, monkeypatch, admin_login):
     token, _ = _register(client, "aipath")
     _save_key(client, token)
 
@@ -128,12 +128,9 @@ def test_ai_paths_material_solve_ask_plan_script(client, monkeypatch):
     assert r.json()["ai_used"] is True and "复习计划" in r.json()["content"]
 
     # 5) 速成课视频脚本（仅创作者/管理员可用）
-    from app.db import connect
-
-    with connect() as conn:
-        conn.execute("UPDATE users SET is_admin = 1 WHERE username = 'aipath'")
-        conn.commit()
-    r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "video"})
+    admin, _ = admin_login("video_creator")
+    _save_key(client, admin)
+    r = client.post("/api/lectures/g01/script", headers=_auth(admin), json={"mode": "video"})
     assert r.status_code == 200
     assert r.json()["ai_used"] is True and "视频分镜" in r.json()["content"]
 
@@ -174,11 +171,6 @@ def test_ask_with_selection_context_and_history(client, monkeypatch):
 
 def test_video_script_creator_only(client):
     token, _ = _register(client, "regular_video_user")
-    from app.db import connect
-
-    with connect() as conn:
-        conn.execute("UPDATE users SET is_admin = 0 WHERE username = 'regular_video_user'")
-        conn.commit()
     # 普通用户：AI 讲解本讲可用
     r = client.post("/api/lectures/g01/script", headers=_auth(token), json={"mode": "explain"})
     assert r.status_code == 200
@@ -225,7 +217,7 @@ def test_solve_image_with_vision_model(client, monkeypatch):
 
 def test_local_setup_import(client):
     token, _ = _register(client, "localuser")
-    LOCAL_SETUP_PATH.write_text(
+    config.LOCAL_SETUP_PATH.write_text(
         json.dumps(
             {
                 "provider": "dsh",
@@ -241,4 +233,4 @@ def test_local_setup_import(client):
     assert r.status_code == 200 and r.json()["found"] is True
     r = client.post("/api/account/key/import-local", headers=_auth(token))
     assert r.status_code == 200 and r.json()["ok"] is True
-    assert not LOCAL_SETUP_PATH.exists()
+    assert not config.LOCAL_SETUP_PATH.exists()

@@ -48,6 +48,18 @@ def access_gate_enabled() -> bool:
     return bool(settings().get("access_gate_enabled", True))
 
 
+def access_gate_source() -> str:
+    """当前门槛开关的实际来源：环境变量优先于页面保存的配置。"""
+    return "env" if os.environ.get("GAOSHU_ACCESS_GATE") is not None else "settings"
+
+
+def effective_access_gate() -> dict:
+    return {
+        "access_gate_enabled": access_gate_enabled(),
+        "access_gate_source": access_gate_source(),
+    }
+
+
 def gate_share_required() -> int:
     try:
         n = int(settings().get("share_required", 3) or 3)
@@ -74,9 +86,19 @@ def initial_plan() -> tuple[str, str | None]:
     return "trial", add_days_iso(trial_days())
 
 
+class AdminActionNotAllowed(PermissionError):
+    """管理员专用的拒绝异常：管理员不参与普通用户的分享/问卷等增值任务。"""
+
+
+def is_admin_role(row) -> bool:
+    """只有经审核的专用角色 is_admin=1 才是管理员；plan=admin 不提供任何放行。"""
+    d = dict(row) if not isinstance(row, dict) else row
+    return d.get("is_admin") == 1
+
+
 def is_active_row(row) -> bool:
     d = dict(row) if not isinstance(row, dict) else row
-    if d.get("is_admin") or d.get("plan") in ("test", "forever"):
+    if is_admin_role(d) or d.get("plan") in ("test", "forever"):
         return True
     exp = parse_iso(d.get("plan_expires_at"))
     return bool(exp and exp > now())
@@ -98,6 +120,8 @@ def share_count(conn, user_id: int) -> int:
 
 
 def eligible(conn, user_id: int) -> bool:
+    if not conn.execute("SELECT 1 FROM users WHERE id = ? AND is_admin = 0", (user_id,)).fetchone():
+        return False
     g = settings()
     need_fb = max(1, int(g.get("feedback_required", 3) or 3))
     need_share = gate_share_required()
@@ -116,7 +140,10 @@ def survey_questions() -> list[dict]:
 
 
 def complete_survey(conn, user_id: int, answers: dict) -> dict:
-    """校验并保存简单问卷；用户答完不可用空值绕过。"""
+    """校验并保存简单问卷；管理员不可提交，用户答完不可用空值绕过。"""
+    row = conn.execute("SELECT is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row or row["is_admin"] != 0:
+        raise AdminActionNotAllowed("管理员账号无需填写使用前问卷")
     if not isinstance(answers, dict):
         raise ValueError("问卷答案格式不正确")
     clean: dict[str, str] = {}
@@ -143,7 +170,7 @@ def complete_survey(conn, user_id: int, answers: dict) -> dict:
 
 
 def gate_completed(user: dict) -> bool:
-    if not access_gate_enabled() or user.get("is_admin"):
+    if not access_gate_enabled() or is_admin_role(user):
         return True
     with connect() as conn:
         done_survey = survey_done(conn, user["id"])
@@ -160,12 +187,16 @@ def gate_status(user_id: int) -> dict:
         done_survey = survey_done(conn, user_id)
     row_d = dict(row)
     enabled = access_gate_enabled()
-    is_admin = bool(row_d.get("is_admin"))
+    is_admin = is_admin_role(row_d)
+    if is_admin:
+        # 管理员免做分享与问卷：不暴露历史邀请链接或旧进度。
+        shares = 0
+        done_survey = False
     required = enabled and not is_admin
     need_share = gate_share_required()
     share_link = ""
     public_base = (settings().get("public_base_url") or "").strip().rstrip("/")
-    code = row_d.get("referral_code") or ""
+    code = "" if is_admin else (row_d.get("referral_code") or "")
     if code:
         share_link = (public_base + "/s/" + code) if public_base else ("/s/" + code)
     return {
@@ -185,15 +216,12 @@ def gate_status(user_id: int) -> dict:
 
 
 def grant_forever(conn, user_id: int) -> bool:
-    row = conn.execute("SELECT plan, is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not row:
-        return False
-    if row["is_admin"] or row["plan"] == "forever":
-        return False
-    conn.execute(
-        "UPDATE users SET plan = 'forever', plan_expires_at = NULL WHERE id = ?", (user_id,)
+    cur = conn.execute(
+        "UPDATE users SET plan = 'forever', plan_expires_at = NULL "
+        "WHERE id = ? AND is_admin = 0 AND plan <> 'forever'",
+        (user_id,),
     )
-    return True
+    return bool(cur.rowcount)
 
 
 def maybe_grant(conn, user_id: int) -> bool:
@@ -205,8 +233,9 @@ def maybe_grant(conn, user_id: int) -> bool:
 def record_share_visit(conn, user_id: int, visitor_token: str) -> bool:
     """记录一次独立访客；同一个访客重复打开不重复计数。返回是否新增。"""
     cur = conn.execute(
-        "INSERT OR IGNORE INTO share_visits (user_id, visitor_token, created_at) VALUES (?, ?, ?)",
-        (user_id, visitor_token, now_iso()),
+        "INSERT OR IGNORE INTO share_visits (user_id, visitor_token, created_at) "
+        "SELECT id, ?, ? FROM users WHERE id = ? AND is_admin = 0",
+        (visitor_token, now_iso(), user_id),
     )
     if cur.rowcount:
         maybe_grant(conn, user_id)
@@ -216,35 +245,41 @@ def record_share_visit(conn, user_id: int, visitor_token: str) -> bool:
 
 def convert_to_normal(conn, user_id: int) -> bool:
     """测试服 → 普通用户：从现在开始 3 天试用；已达标则直接永久免费。"""
-    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not row or row["is_admin"] or row["plan"] != "test":
-        return False
-    conn.execute(
-        "UPDATE users SET plan = 'trial', plan_expires_at = ? WHERE id = ?",
+    cur = conn.execute(
+        "UPDATE users SET plan = 'trial', plan_expires_at = ? "
+        "WHERE id = ? AND is_admin = 0 AND plan = 'test'",
         (add_days_iso(trial_days()), user_id),
     )
+    if not cur.rowcount:
+        return False
     maybe_grant(conn, user_id)
     return True
 
 
 def status(user_id: int) -> dict:
     with connect() as conn:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        row = conn.execute(
+            "SELECT id, plan, plan_expires_at, is_admin, referral_code FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
         if not row:
             return {}
         fb = feedback_count(conn, user_id)
         shares = share_count(conn, user_id)
     g = settings()
     plan = row["plan"]
-    code = row["referral_code"]
+    admin = is_admin_role(row)
+    if admin:
+        shares = 0
+    code = None if admin else row["referral_code"]
     public_base = (g.get("public_base_url") or "").strip().rstrip("/")
     return {
         "plan": plan,
         "plan_expires_at": row["plan_expires_at"],
         "is_active": is_active_row(row),
-        "is_admin": bool(row["is_admin"]),
-        "is_test": plan == "test",
-        "is_forever": plan == "forever",
+        "is_admin": admin,
+        "is_test": not admin and plan == "test",
+        "is_forever": not admin and plan == "forever",
         "trial_days": trial_days(),
         "feedback_required": int(g.get("feedback_required", 3) or 3),
         "share_required": gate_share_required(),
@@ -252,6 +287,6 @@ def status(user_id: int) -> dict:
         "share_visits": shares,
         "share_url_configured": bool((g.get("share_url") or "").strip()),
         "share_code": code,
-        "share_link": (public_base + "/s/" + code) if public_base else ("/s/" + code),
+        "share_link": ((public_base + "/s/" + code) if public_base else ("/s/" + code)) if code else None,
         "public_base_url": public_base,
     }

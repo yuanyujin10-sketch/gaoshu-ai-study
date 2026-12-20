@@ -15,6 +15,13 @@ class SurveyIn(BaseModel):
     answers: dict
 
 
+def _admin_not_allowed() -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail={"code": "admin_not_allowed", "message": "管理员账号无需填写使用前问卷"},
+    )
+
+
 @router.get("/status")
 def status(user: dict = Depends(current_user)):
     return growth.gate_status(user["id"])
@@ -22,9 +29,13 @@ def status(user: dict = Depends(current_user)):
 
 @router.post("/survey")
 def survey(payload: SurveyIn, user: dict = Depends(current_user)):
+    if growth.is_admin_role(user):
+        raise _admin_not_allowed()
     with connect() as conn:
         try:
             growth.complete_survey(conn, user["id"], payload.answers)
+        except growth.AdminActionNotAllowed as e:
+            raise _admin_not_allowed() from e
         except ValueError as e:
             raise HTTPException(400, detail={"code": "bad_survey", "message": str(e)}) from e
         conn.commit()

@@ -139,7 +139,9 @@ def all_events(limit: int = 200, days: int | None = None, user_id: int | None = 
     limit = max(1, min(1000, limit))
     clauses = []
     params: list = []
-    if user_id:
+    if user_id is not None:
+        if not 0 < user_id < 2**63:
+            return []
         clauses.append("a.user_id = ?")
         params.append(user_id)
     if kind:
@@ -154,7 +156,7 @@ def all_events(limit: int = 200, days: int | None = None, user_id: int | None = 
     with connect() as conn:
         rows = conn.execute(
             "SELECT a.id, a.user_id, a.kind, a.action, a.detail, a.page, a.created_at, u.username "
-            "FROM activity_logs a JOIN users u ON u.id = a.user_id "
+            "FROM activity_logs a JOIN users u ON u.id = a.user_id AND u.is_admin = 0 "
             f"{where} ORDER BY a.id DESC LIMIT ?",
             params,
         ).fetchall()
@@ -165,7 +167,9 @@ def all_ai_recent(limit: int = 200, user_id: int | None = None, mode: str = "") 
     limit = max(1, min(1000, limit))
     clauses = []
     params: list = []
-    if user_id:
+    if user_id is not None:
+        if not 0 < user_id < 2**63:
+            return []
         clauses.append("m.user_id = ?")
         params.append(user_id)
     if mode:
@@ -176,7 +180,7 @@ def all_ai_recent(limit: int = 200, user_id: int | None = None, mode: str = "") 
     with connect() as conn:
         rows = conn.execute(
             "SELECT m.id, m.user_id, m.session_id, m.mode, m.role, m.content, m.created_at, u.username "
-            "FROM ai_messages m JOIN users u ON u.id = m.user_id "
+            "FROM ai_messages m JOIN users u ON u.id = m.user_id AND u.is_admin = 0 "
             f"{where} ORDER BY m.id DESC LIMIT ?",
             params,
         ).fetchall()

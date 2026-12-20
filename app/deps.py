@@ -3,7 +3,7 @@ from fastapi import Depends, Header, HTTPException
 
 from . import growth
 from .billing import is_active
-from .db import connect
+from .db import connect, session_role_allowed
 from .security import sha256_hex
 from .utils import now_iso
 
@@ -18,6 +18,7 @@ def current_user(authorization: str | None = Header(default=None)) -> dict:
     token = authorization.split(" ", 1)[1].strip()
     token_hash = sha256_hex(token)
     with connect() as conn:
+        conn.execute("BEGIN")
         row = conn.execute(
             """
             SELECT u.*, s.token_hash AS session_token_hash, s.device_id AS session_device_id,
@@ -27,6 +28,8 @@ def current_user(authorization: str | None = Header(default=None)) -> dict:
             """,
             (token_hash,),
         ).fetchone()
+        if row and not session_role_allowed(conn, row["is_admin"]):
+            row = None
     if not row or (row["session_expires_at"] or "") <= now_iso():
         raise _auth_error(
             "session_expired",
@@ -36,7 +39,7 @@ def current_user(authorization: str | None = Header(default=None)) -> dict:
 
 
 def admin_user(user: dict = Depends(current_user)) -> dict:
-    if not user.get("is_admin"):
+    if user.get("is_admin") != 1:
         raise _auth_error("forbidden", "需要管理员权限", status=403)
     return user
 
@@ -73,7 +76,7 @@ def public_user(row) -> dict:
         "plan": d.get("plan"),
         "plan_expires_at": d.get("plan_expires_at"),
         "discount_percent": d.get("discount_percent", 0),
-        "referral_code": d.get("referral_code"),
+        "referral_code": None if d.get("is_admin") else d.get("referral_code"),
         "created_at": d.get("created_at"),
         "active_device_name": d.get("active_device_name"),
         "is_active": is_active(d),

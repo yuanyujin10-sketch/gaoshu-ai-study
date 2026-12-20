@@ -5,9 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import billing, growth
+from ..business_records import FEEDBACK, INVITED, ORDERS
 from ..config import load_pricing
 from ..db import connect
-from ..deps import current_user, public_user
+from ..deps import current_user
 from ..utils import now_iso
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
@@ -26,24 +27,40 @@ class FeedbackIn(BaseModel):
     content: str
 
 
-def _plan(plan_id: str) -> dict | None:
-    return next((p for p in load_pricing()["plans"] if p.get("id") == plan_id), None)
+def _plans(pricing: dict) -> list[dict]:
+    return [p for p in pricing["plans"] if p.get("id") != "admin"]
+
+
+def _start_purchase(conn, user_id: int):
+    # 角色检查、建单或消费兑换码在同一个写事务内，避免旧会话绕过。
+    conn.execute("BEGIN IMMEDIATE")
+    row = conn.execute(
+        "SELECT discount_percent FROM users WHERE id = ? AND is_admin = 0", (user_id,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(403, detail={"code": "admin_billing", "message": "此账号无需购买或兑换"})
+    return row
 
 
 @router.get("/plans")
 def plans(user: dict = Depends(current_user)):
     with connect() as conn:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+        row = conn.execute(
+            "SELECT plan, plan_expires_at, discount_percent, referral_code, is_admin "
+            "FROM users WHERE id = ?", (user["id"],)
+        ).fetchone()
     u = dict(row)
+    pricing = load_pricing()
     return {
-        "plans": load_pricing()["plans"],
-        "discount": load_pricing()["discount"],
+        "plans": _plans(pricing),
+        "discount": pricing["discount"],
         "growth": growth.status(user["id"]),
         "user": {
             "plan": u["plan"],
             "plan_expires_at": u["plan_expires_at"],
             "discount_percent": u["discount_percent"],
-            "referral_code": u["referral_code"],
+            "is_admin": bool(u["is_admin"]),
+            "referral_code": None if u["is_admin"] else u["referral_code"],
             "is_active": billing.is_active(u),
         },
     }
@@ -51,11 +68,11 @@ def plans(user: dict = Depends(current_user)):
 
 @router.post("/order")
 def create_order(payload: OrderIn, user: dict = Depends(current_user)):
-    plan = _plan(payload.plan_id)
-    if not plan:
-        raise HTTPException(404, detail={"code": "no_plan", "message": "套餐不存在"})
     with connect() as conn:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+        row = _start_purchase(conn, user["id"])
+        plan = next((p for p in _plans(load_pricing()) if p.get("id") == payload.plan_id), None)
+        if not plan:
+            raise HTTPException(404, detail={"code": "no_plan", "message": "套餐不存在"})
         discount, final = billing.compute_order_price(dict(row), int(plan["price_cents"]))
         cur = conn.execute(
             "INSERT INTO orders (user_id, plan_id, plan_name, days, list_cents, discount_percent, "
@@ -78,7 +95,7 @@ def create_order(payload: OrderIn, user: dict = Depends(current_user)):
             message = f"已开通「{plan['name']}」{plan['days']} 天"
             payment_note = None
         else:
-            order = dict(conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone())
+            order = dict(conn.execute(ORDERS + " WHERE r.id = ?", (order_id,)).fetchone())
             message = "订单已创建"
             payment_note = (
                 "内测阶段尚未接入在线支付：请把订单号发给管理员完成支付，"
@@ -92,17 +109,18 @@ def create_order(payload: OrderIn, user: dict = Depends(current_user)):
 def my_orders(user: dict = Depends(current_user)):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 50", (user["id"],)
+            ORDERS + " WHERE r.user_id = ? ORDER BY r.id DESC LIMIT 50", (user["id"],)
         ).fetchall()
     return {"orders": [dict(r) for r in rows]}
 
 
 @router.post("/redeem")
 def redeem(payload: RedeemIn, user: dict = Depends(current_user)):
-    code = payload.code.strip().upper()
-    if not code:
-        raise HTTPException(400, detail={"code": "bad_code", "message": "请输入兑换码"})
     with connect() as conn:
+        _start_purchase(conn, user["id"])
+        code = payload.code.strip().upper()
+        if not code:
+            raise HTTPException(400, detail={"code": "bad_code", "message": "请输入兑换码"})
         c = conn.execute("SELECT * FROM redeem_codes WHERE code = ?", (code,)).fetchone()
         if not c:
             raise HTTPException(404, detail={"code": "no_code", "message": "兑换码不存在"})
@@ -135,17 +153,18 @@ def redeem(payload: RedeemIn, user: dict = Depends(current_user)):
 @router.get("/referral")
 def referral(user: dict = Depends(current_user)):
     with connect() as conn:
-        me = conn.execute("SELECT referral_code FROM users WHERE id = ?", (user["id"],)).fetchone()
-        rows = conn.execute(
-            "SELECT r.status, r.created_at, r.rewarded_at, u.username "
-            "FROM referrals r JOIN users u ON u.id = r.referee_id "
-            "WHERE r.referrer_id = ? ORDER BY r.id DESC",
-            (user["id"],),
-        ).fetchall()
+        me = conn.execute(
+            "SELECT CASE WHEN is_admin = 0 THEN referral_code END AS referral_code "
+            "FROM users WHERE id = ?", (user["id"],)
+        ).fetchone()
+        rows = conn.execute(INVITED, (user["id"],)).fetchall()
     return {
         "referral_code": me["referral_code"],
         "invited": [dict(r) for r in rows],
-        "reward_percent": load_pricing()["discount"].get("referral_reward_percent", 0),
+        "reward_percent": (
+            load_pricing()["discount"].get("referral_reward_percent", 0)
+            if me["referral_code"] is not None else None
+        ),
     }
 
 
@@ -162,6 +181,8 @@ def submit_feedback(payload: FeedbackIn, user: dict = Depends(current_user)):
             (user["id"], content, now_iso()),
         )
         conn.commit()
+    if user.get("is_admin"):
+        return {"ok": True, "message": "感谢反馈，已提交。"}
     pct = load_pricing()["discount"].get("suggestion_reward_percent", 0)
     required = int((load_pricing().get("growth") or {}).get("feedback_required", 3) or 3)
     return {
@@ -174,6 +195,6 @@ def submit_feedback(payload: FeedbackIn, user: dict = Depends(current_user)):
 def my_feedback(user: dict = Depends(current_user)):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM feedback WHERE user_id = ? ORDER BY id DESC LIMIT 50", (user["id"],)
+            FEEDBACK + " WHERE r.user_id = ? ORDER BY r.id DESC LIMIT 50", (user["id"],)
         ).fetchall()
     return {"items": [dict(r) for r in rows]}

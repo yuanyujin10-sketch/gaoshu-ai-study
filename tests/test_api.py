@@ -16,6 +16,7 @@ def _register(client, username, **extra):
     r = client.post("/api/auth/register", json=payload)
     assert r.status_code == 200, r.text
     data = r.json()
+    assert data["user"]["is_admin"] is False
     return data["token"], payload["device_id"], data["user"]
 
 
@@ -31,7 +32,14 @@ def test_health_and_taxonomy(client):
     data = r.json()
     assert len(data["chapters"]) == 7
     assert any(c["title"].startswith("第一章") for c in data["chapters"])
-    assert len(data["lectures"]) == 10
+    lectures = data["lectures"]
+    assert client.get("/api/lectures", headers=_auth(token)).json()["lectures"] == lectures
+    assert [lec["id"] for lec in lectures] == [
+        "g01", "g02", "g04", "g05", "g06", "g07", "g08", "g09", "g10", "g11",
+    ]
+    assert data["stats"]["lectures"] == len(lectures) == 10
+    assert all(lec["section_count"] == len(lec["sections"]) for lec in lectures)
+    assert data["stats"]["lecture_topics"] == sum(lec["section_count"] for lec in lectures) == 137
     point_id = data["chapters"][0]["sections"][0]["id"]
     assert data.get("pdf_page_count", 0) > 0
     assert data["chapters"][0]["sections"][0]["pdf_page_start"]
@@ -48,6 +56,36 @@ def test_health_and_taxonomy(client):
     r = client.get(f"/api/points/{point_id}/scan", headers=_auth(token), params={"kind": "textbook"})
     assert r.status_code == 200, r.text
     assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_lecture_boundaries_and_references(client):
+    token, _, _ = _register(client, "lectureuser")
+    headers = _auth(token)
+    for lecture_id in ("g03", "g12"):
+        url = f"/api/lectures/{lecture_id}"
+        r = client.get(url, headers=headers)
+        assert r.status_code == 404 and r.json()["detail"]["code"] == "no_lecture"
+        script = client.post(f"{url}/script", headers=headers, json={"mode": "explain"}).json()
+        assert script["content"] == "" and script["ai_used"] is False
+        related = client.get("/api/bank/topic", headers=headers, params={"lecture_id": lecture_id}).json()
+        assert related["cards"] == [] and related["total"] == 0
+
+    # 被移除的标题仍是原稿的分界；既不能吞掉上一讲末段，也不能拼入通知或结束语。
+    for lecture_id, last, excluded in (
+        ("g02", "结论：可去间断点", "本课程的配套电子讲义位于置顶评论处"),
+        ("g11", "微分算子法", "课程到此结束"),
+    ):
+        detail = client.get(f"/api/lectures/{lecture_id}", headers=headers).json()
+        assert last in detail["content"] and last in detail["sections"][-1]["content"]
+        assert excluded not in detail["content"]
+        assert all(excluded not in section["content"] for section in detail["sections"])
+
+    # 第三讲仍沿用原稿 g04 和零基小节序号。
+    assert client.get("/api/lectures/g04", headers=headers).json()["title"].startswith("第三讲：导数与微分")
+    params = {"lecture_id": "g04", "topic_index": 0}
+    related = client.get("/api/bank/topic", headers=headers, params=params).json()
+    assert related["section_ids"] == ["ch2-s4", "ch2-s3"]
+    assert related["total"] == 34 and related["cards"][0]["id"] == "tb-0082"
 
 
 def test_single_device_login(client):
@@ -175,32 +213,59 @@ def test_material_upload_offline(client):
     assert r.status_code == 400
 
 
-def test_preflight_checks(client):
+def test_preflight_checks(client, monkeypatch):
+    monkeypatch.setattr("app.preflight._office_status", lambda: ("warn", "离线测试不探测本机 Office"))
     token, _, _ = _register(client, "preflightuser")
     r = client.post("/api/preflight", headers=_auth(token), json={"deep": False})
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["items"]
+    assert data["deep"] is False and data["items"]
+    assert sum(data["summary"].values()) == len(data["items"])
     ids = {it["id"] for it in data["items"]}
     assert {"account", "api_key", "bank", "kb", "ocr", "pdf_generation"} <= ids
     assert next(it for it in data["items"] if it["id"] == "account")["status"] == "ok"
     assert next(it for it in data["items"] if it["id"] == "api_key")["status"] == "fail"
+    assert next(it for it in data["items"] if it["id"] == "data_dir")["status"] == "ok"
 
 
-def test_billing_referral_feedback_codes(client):
-    # 测试环境里直接注册一个账号并设为管理员（生产环境第一个注册的账号是管理员）
-    from app.db import connect
+def test_voice_route_uses_only_isolated_model_and_synthetic_audio(client, tmp_path, monkeypatch):
+    import sys
+    import wave
+    from types import SimpleNamespace
 
-    _register(client, "admin_flow")
-    with connect() as conn:
-        conn.execute("UPDATE users SET is_admin = 1 WHERE username = 'admin_flow'")
-        conn.commit()
-    r = client.post(
-        "/api/auth/login",
-        json={"username": "admin_flow", "password": "pass1234", "device_id": str(uuid.uuid4()), "force": True},
-    )
-    admin_token = r.json()["token"]
-    assert r.json()["user"]["is_admin"] is True
+    from app.routers import voice
+
+    assert voice._model_dir() == tmp_path / "voice-model"
+    token, _, _ = _register(client, "voice_student")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(bytes(320))
+    files = {"audio": ("silence.wav", buf.getvalue(), "audio/wav")}
+    path = "/api/voice/transcribe"
+    assert client.post(path, files=files).status_code == 401
+    monkeypatch.setitem(sys.modules, "vosk", None)
+    unavailable = client.post(path, headers=_auth(token), files=files)
+    assert unavailable.status_code == 503 and unavailable.json()["detail"]["code"] == "voice_unavailable"
+
+    class FakeRecognizer:
+        def __init__(self, model, rate):
+            assert model is voice._MODEL and rate == 16000
+
+        def AcceptWaveform(self, frames):
+            assert frames == bytes(320)
+
+        def FinalResult(self):
+            return '{"text": "测 试"}'
+
+    monkeypatch.setattr(voice, "_MODEL", object())
+    monkeypatch.setitem(sys.modules, "vosk", SimpleNamespace(KaldiRecognizer=FakeRecognizer))
+    r = client.post(path, headers=_auth(token), files=files)
+    assert r.status_code == 200 and r.json() == {"text": "测试"}
+
+
+def test_billing_referral_feedback_codes(client, admin_login):
+    admin_token, _ = admin_login("admin_flow")
 
     token, _, user = _register(client, "buyer")
     plans = client.get("/api/billing/plans", headers=_auth(token)).json()["plans"]
