@@ -1,0 +1,1257 @@
+{
+  "tags": [
+    {
+      "id": "domain-of-function",
+      "name": "函数定义域",
+      "section_ids": [
+        "ch1-s1"
+      ],
+      "keywords": [
+        "定义域",
+        "取值范围",
+        "分母不为零",
+        "偶次根式",
+        "对数真数"
+      ],
+      "desc": "由函数解析式确定自变量取值范围及求复合函数的定义域。"
+    },
+    {
+      "id": "function-properties",
+      "name": "函数的基本性质",
+      "section_ids": [
+        "ch1-s1"
+      ],
+      "keywords": [
+        "奇偶性",
+        "单调性",
+        "周期性",
+        "有界性",
+        "奇函数",
+        "偶函数"
+      ],
+      "desc": "判断和利用函数的奇偶性、单调性、周期性与有界性。"
+    },
+    {
+      "id": "composite-inverse-function",
+      "name": "复合函数与反函数",
+      "section_ids": [
+        "ch1-s1"
+      ],
+      "keywords": [
+        "复合函数",
+        "反函数",
+        "函数分解",
+        "中间变量",
+        "反函数求法"
+      ],
+      "desc": "复合函数的分解与反函数的求法及其性质。"
+    },
+    {
+      "id": "piecewise-function",
+      "name": "分段函数",
+      "section_ids": [
+        "ch1-s1",
+        "ch1-s8",
+        "ch2-s1"
+      ],
+      "keywords": [
+        "分段函数",
+        "分段点",
+        "分界点",
+        "分段表达式"
+      ],
+      "desc": "分段函数的讨论，包括分段点处的极限、连续性与可导性。"
+    },
+    {
+      "id": "sequence-limit-definition",
+      "name": "数列极限的ε-N定义",
+      "section_ids": [
+        "ch1-s2"
+      ],
+      "keywords": [
+        "数列极限",
+        "ε-N",
+        "任意正数",
+        "存在正整数",
+        "极限定义"
+      ],
+      "desc": "用ε-N语言表述并验证数列极限。"
+    },
+    {
+      "id": "function-limit-definition",
+      "name": "函数极限的ε-δ定义",
+      "section_ids": [
+        "ch1-s3"
+      ],
+      "keywords": [
+        "函数极限",
+        "ε-δ",
+        "δ邻域",
+        "极限定义",
+        "任意正数"
+      ],
+      "desc": "用ε-δ语言表述并验证函数的极限。"
+    },
+    {
+      "id": "one-sided-limit",
+      "name": "左右极限",
+      "section_ids": [
+        "ch1-s3",
+        "ch1-s8"
+      ],
+      "keywords": [
+        "左极限",
+        "右极限",
+        "单侧极限",
+        "左右极限相等"
+      ],
+      "desc": "单侧极限的计算及由左右极限判断极限存在与连续。"
+    },
+    {
+      "id": "infinitesimal-infinity",
+      "name": "无穷小与无穷大",
+      "section_ids": [
+        "ch1-s4"
+      ],
+      "keywords": [
+        "无穷小",
+        "无穷大",
+        "无穷小量",
+        "无穷大量",
+        "倒数关系"
+      ],
+      "desc": "无穷小与无穷大的概念、相互关系与运算性质。"
+    },
+    {
+      "id": "limit-arithmetic-rules",
+      "name": "极限的四则运算法则",
+      "section_ids": [
+        "ch1-s5"
+      ],
+      "keywords": [
+        "和的极限",
+        "乘积的极限",
+        "商的极限",
+        "极限运算法则",
+        "四则运算"
+      ],
+      "desc": "利用极限的四则运算法则与复合运算法则求极限。"
+    },
+    {
+      "id": "squeeze-theorem",
+      "name": "夹逼准则",
+      "section_ids": [
+        "ch1-s6"
+      ],
+      "keywords": [
+        "夹逼",
+        "迫敛",
+        "两边夹",
+        "夹逼定理",
+        "放缩"
+      ],
+      "desc": "用夹逼准则放缩估计的方法证明极限存在并求值。"
+    },
+    {
+      "id": "monotone-bounded-criterion",
+      "name": "单调有界准则",
+      "section_ids": [
+        "ch1-s6"
+      ],
+      "keywords": [
+        "单调有界",
+        "单调递增",
+        "有界",
+        "收敛准则",
+        "递推数列"
+      ],
+      "desc": "用单调有界准则证明递推数列的收敛性。"
+    },
+    {
+      "id": "two-important-limits",
+      "name": "两个重要极限",
+      "section_ids": [
+        "ch1-s6"
+      ],
+      "keywords": [
+        "重要极限",
+        "sinx/x",
+        "1+1/x",
+        "自然对数底e",
+        "1^∞型"
+      ],
+      "desc": "两个重要极限的结构识别及其变形应用。"
+    },
+    {
+      "id": "equivalent-infinitesimal",
+      "name": "等价无穷小替换",
+      "section_ids": [
+        "ch1-s7"
+      ],
+      "keywords": [
+        "等价无穷小",
+        "替换",
+        "等价代换",
+        "sinx~x",
+        "~"
+      ],
+      "desc": "常用等价无穷小及其在乘除运算中的替换。"
+    },
+    {
+      "id": "infinitesimal-order",
+      "name": "无穷小的阶的比较",
+      "section_ids": [
+        "ch1-s7"
+      ],
+      "keywords": [
+        "高阶无穷小",
+        "低阶无穷小",
+        "同阶无穷小",
+        "k阶无穷小",
+        "无穷小比较"
+      ],
+      "desc": "比较无穷小的阶并确定其阶数。"
+    },
+    {
+      "id": "continuity-of-function",
+      "name": "函数连续性的判定",
+      "section_ids": [
+        "ch1-s8"
+      ],
+      "keywords": [
+        "连续",
+        "连续性",
+        "连续的定义",
+        "左连续",
+        "右连续"
+      ],
+      "desc": "按定义判断函数在一点及区间上的连续性。"
+    },
+    {
+      "id": "discontinuity-classification",
+      "name": "间断点及分类",
+      "section_ids": [
+        "ch1-s8"
+      ],
+      "keywords": [
+        "间断点",
+        "跳跃间断点",
+        "可去间断点",
+        "无穷间断点",
+        "振荡间断点",
+        "第一类间断点"
+      ],
+      "desc": "找出间断点并按第一类、第二类加以分类。"
+    },
+    {
+      "id": "elementary-continuity",
+      "name": "初等函数的连续性",
+      "section_ids": [
+        "ch1-s9"
+      ],
+      "keywords": [
+        "初等函数",
+        "连续函数运算",
+        "复合函数连续性",
+        "反函数连续性",
+        "幂指函数"
+      ],
+      "desc": "连续函数的运算性质与初等函数在其定义区间内的连续性。"
+    },
+    {
+      "id": "closed-interval-continuity",
+      "name": "闭区间上连续函数性质",
+      "section_ids": [
+        "ch1-s10"
+      ],
+      "keywords": [
+        "零点定理",
+        "介值定理",
+        "最值定理",
+        "有界性定理",
+        "闭区间",
+        "根的存在性"
+      ],
+      "desc": "闭区间连续函数的有界性、最值、介值与零点定理的应用。"
+    },
+    {
+      "id": "limit-indeterminate-form",
+      "name": "未定式极限",
+      "section_ids": [
+        "ch1-s5",
+        "ch1-s6",
+        "ch1-s7",
+        "ch3-s2"
+      ],
+      "keywords": [
+        "未定式",
+        "0·∞",
+        "∞-∞",
+        "1^∞",
+        "0^0",
+        "∞^0"
+      ],
+      "desc": "各种未定式极限的转化与求法。"
+    },
+    {
+      "id": "limit-existence",
+      "name": "极限存在性判定",
+      "section_ids": [
+        "ch1-s2",
+        "ch1-s3"
+      ],
+      "keywords": [
+        "极限存在",
+        "收敛",
+        "发散",
+        "存在与否",
+        "子列"
+      ],
+      "desc": "判定数列或函数极限是否存在，包括非存在情形。"
+    },
+    {
+      "id": "limit-computation",
+      "name": "极限计算方法综合",
+      "section_ids": [
+        "ch1-s5",
+        "ch1-s6",
+        "ch1-s7",
+        "ch3-s2"
+      ],
+      "keywords": [
+        "求极限",
+        "极限计算",
+        "化简",
+        "有理化",
+        "通分"
+      ],
+      "desc": "综合运用化简、有理化、通分等方法计算极限。"
+    },
+    {
+      "id": "derivative-definition",
+      "name": "导数的定义",
+      "section_ids": [
+        "ch2-s1"
+      ],
+      "keywords": [
+        "导数定义",
+        "导数",
+        "差商",
+        "极限形式",
+        "f'(x0)"
+      ],
+      "desc": "用导数定义式求导数或讨论某点处的可导性。"
+    },
+    {
+      "id": "one-sided-derivative",
+      "name": "左右导数与可导性",
+      "section_ids": [
+        "ch2-s1",
+        "ch1-s8"
+      ],
+      "keywords": [
+        "左导数",
+        "右导数",
+        "可导",
+        "可导与连续",
+        "单侧导数"
+      ],
+      "desc": "用左右导数判断可导性及可导与连续的关系。"
+    },
+    {
+      "id": "derivative-geometry",
+      "name": "导数的几何意义",
+      "section_ids": [
+        "ch2-s1"
+      ],
+      "keywords": [
+        "切线",
+        "法线",
+        "切线方程",
+        "斜率",
+        "切点"
+      ],
+      "desc": "用导数求曲线的切线与法线方程。"
+    },
+    {
+      "id": "derivative-rules",
+      "name": "函数求导法则",
+      "section_ids": [
+        "ch2-s2"
+      ],
+      "keywords": [
+        "求导法则",
+        "四则求导",
+        "链式法则",
+        "复合函数求导",
+        "基本求导公式"
+      ],
+      "desc": "基本求导公式及四则、复合函数链式求导法则。"
+    },
+    {
+      "id": "logarithmic-differentiation",
+      "name": "对数求导法",
+      "section_ids": [
+        "ch2-s2",
+        "ch2-s4"
+      ],
+      "keywords": [
+        "对数求导",
+        "幂指函数求导",
+        "连乘",
+        "取对数"
+      ],
+      "desc": "对数求导法处理幂指函数与连乘连除型函数。"
+    },
+    {
+      "id": "higher-order-derivative",
+      "name": "高阶导数",
+      "section_ids": [
+        "ch2-s3",
+        "ch2-s2"
+      ],
+      "keywords": [
+        "高阶导数",
+        "二阶导数",
+        "n阶导数",
+        "莱布尼茨公式"
+      ],
+      "desc": "高阶导数的计算、莱布尼茨公式与n阶导数归纳。"
+    },
+    {
+      "id": "implicit-differentiation",
+      "name": "隐函数求导",
+      "section_ids": [
+        "ch2-s4",
+        "ch2-s3"
+      ],
+      "keywords": [
+        "隐函数",
+        "隐函数求导",
+        "方程两边求导",
+        "隐函数二阶导"
+      ],
+      "desc": "隐函数的一阶、二阶导数求法。"
+    },
+    {
+      "id": "parametric-derivative",
+      "name": "参数方程求导",
+      "section_ids": [
+        "ch2-s4",
+        "ch2-s3"
+      ],
+      "keywords": [
+        "参数方程",
+        "参数方程求导",
+        "dy/dx",
+        "二阶导数参数式",
+        "t为参数"
+      ],
+      "desc": "参数方程确定函数的显式求导公式与二阶导数。"
+    },
+    {
+      "id": "related-rates",
+      "name": "相关变化率",
+      "section_ids": [
+        "ch2-s4"
+      ],
+      "keywords": [
+        "相关变化率",
+        "变化率",
+        "dv/dt",
+        "随时间变化",
+        "链式联系"
+      ],
+      "desc": "用链式法则处理两个或多个相关变量随时间的变化率。"
+    },
+    {
+      "id": "differential",
+      "name": "微分与线性近似",
+      "section_ids": [
+        "ch2-s5"
+      ],
+      "keywords": [
+        "微分",
+        "dy",
+        "线性近似",
+        "近似计算",
+        "微分形式不变性"
+      ],
+      "desc": "微分的概念、计算、形式不变性与线性近似应用。"
+    },
+    {
+      "id": "rolle-theorem",
+      "name": "罗尔定理",
+      "section_ids": [
+        "ch3-s1"
+      ],
+      "keywords": [
+        "罗尔定理",
+        "f(a)=f(b)",
+        "ξ",
+        "零点",
+        "辅助函数"
+      ],
+      "desc": "罗尔定理的条件、结论及辅助函数的构造。"
+    },
+    {
+      "id": "lagrange-mvt",
+      "name": "拉格朗日中值定理",
+      "section_ids": [
+        "ch3-s1"
+      ],
+      "keywords": [
+        "拉格朗日中值定理",
+        "中值定理",
+        "f(b)-f(a)",
+        "有限增量"
+      ],
+      "desc": "拉格朗日中值定理的验证及其证明应用。"
+    },
+    {
+      "id": "cauchy-mvt",
+      "name": "柯西中值定理",
+      "section_ids": [
+        "ch3-s1"
+      ],
+      "keywords": [
+        "柯西中值定理",
+        "参数形式",
+        "g'(ξ)",
+        "两函数"
+      ],
+      "desc": "柯西中值定理的条件、结论与应用。"
+    },
+    {
+      "id": "mvt-proof",
+      "name": "中值定理证明题",
+      "section_ids": [
+        "ch3-s1",
+        "ch3-s3"
+      ],
+      "keywords": [
+        "证明",
+        "存在ξ",
+        "构造辅助函数",
+        "不等式证明",
+        "中值定理应用"
+      ],
+      "desc": "构造辅助函数并用中值定理证明等式或不等式。"
+    },
+    {
+      "id": "lhopital-rule",
+      "name": "洛必达法则",
+      "section_ids": [
+        "ch3-s2",
+        "ch1-s7"
+      ],
+      "keywords": [
+        "洛必达",
+        "0/0",
+        "∞/∞",
+        "未定式",
+        "求导求极限"
+      ],
+      "desc": "洛必达法则求各种未定式极限及其适用条件。"
+    },
+    {
+      "id": "taylor-formula",
+      "name": "泰勒公式与麦克劳林公式",
+      "section_ids": [
+        "ch3-s3"
+      ],
+      "keywords": [
+        "泰勒公式",
+        "麦克劳林",
+        "皮亚诺余项",
+        "拉格朗日余项",
+        "展开式"
+      ],
+      "desc": "函数在一点处的泰勒展开与常用麦克劳林展开式。"
+    },
+    {
+      "id": "taylor-limit",
+      "name": "泰勒公式求极限",
+      "section_ids": [
+        "ch3-s3",
+        "ch1-s7"
+      ],
+      "keywords": [
+        "泰勒求极限",
+        "展开到",
+        "阶数",
+        "余项估计"
+      ],
+      "desc": "用泰勒展开确定主部并求极限或判断无穷小阶数。"
+    },
+    {
+      "id": "monotonicity",
+      "name": "函数的单调性判定",
+      "section_ids": [
+        "ch3-s4",
+        "ch3-s6"
+      ],
+      "keywords": [
+        "单调增加",
+        "单调减少",
+        "单调区间",
+        "f'(x)>0",
+        "单调性"
+      ],
+      "desc": "用一阶导数的符号判断单调性与单调区间。"
+    },
+    {
+      "id": "concavity-inflection",
+      "name": "凹凸性与拐点",
+      "section_ids": [
+        "ch3-s4",
+        "ch3-s6"
+      ],
+      "keywords": [
+        "凹凸",
+        "凹",
+        "凸",
+        "拐点",
+        "二阶导数判别",
+        "凹凸区间"
+      ],
+      "desc": "用二阶导数判定曲线凹凸性并求拐点。"
+    },
+    {
+      "id": "extreme-value",
+      "name": "函数的极值",
+      "section_ids": [
+        "ch3-s5"
+      ],
+      "keywords": [
+        "极值",
+        "极大值",
+        "极小值",
+        "驻点",
+        "极值判别法"
+      ],
+      "desc": "求驻点与不可导点并判别极值。"
+    },
+    {
+      "id": "max-min-problem",
+      "name": "最大值最小值问题",
+      "section_ids": [
+        "ch3-s5"
+      ],
+      "keywords": [
+        "最大值",
+        "最小值",
+        "最值",
+        "闭区间最值",
+        "实际问题最值"
+      ],
+      "desc": "求闭区间上最值及实际问题的最大最小值。"
+    },
+    {
+      "id": "curve-sketching",
+      "name": "函数图形描绘与渐近线",
+      "section_ids": [
+        "ch3-s6"
+      ],
+      "keywords": [
+        "渐近线",
+        "水平渐近线",
+        "垂直渐近线",
+        "斜渐近线",
+        "函数图形",
+        "作图"
+      ],
+      "desc": "渐近线的求法与利用导数描绘函数图形。"
+    },
+    {
+      "id": "curvature",
+      "name": "曲率与曲率半径",
+      "section_ids": [
+        "ch3-s7"
+      ],
+      "keywords": [
+        "曲率",
+        "曲率半径",
+        "曲率圆",
+        "曲率中心",
+        "弧微分"
+      ],
+      "desc": "曲率、曲率半径与曲率圆的计算。"
+    },
+    {
+      "id": "approximate-root",
+      "name": "方程近似解",
+      "section_ids": [
+        "ch3-s8"
+      ],
+      "keywords": [
+        "近似解",
+        "牛顿切线法",
+        "二分法",
+        "迭代",
+        "近似根"
+      ],
+      "desc": "用二分法、牛顿切线法求方程近似根。"
+    },
+    {
+      "id": "antiderivative",
+      "name": "原函数与不定积分概念",
+      "section_ids": [
+        "ch4-s1"
+      ],
+      "keywords": [
+        "原函数",
+        "不定积分",
+        "积分常数",
+        "任意常数",
+        "C"
+      ],
+      "desc": "原函数与不定积分的概念及积分常数的含义。"
+    },
+    {
+      "id": "indefinite-integral-basic",
+      "name": "不定积分基本公式与性质",
+      "section_ids": [
+        "ch4-s1"
+      ],
+      "keywords": [
+        "基本积分公式",
+        "积分性质",
+        "线性性质",
+        "分项积分",
+        "幂函数积分"
+      ],
+      "desc": "基本积分公式表与不定积分的线性性质。"
+    },
+    {
+      "id": "substitution-first-kind",
+      "name": "第一类换元法（凑微分）",
+      "section_ids": [
+        "ch4-s2"
+      ],
+      "keywords": [
+        "凑微分",
+        "第一类换元",
+        "换元",
+        "微分形式",
+        "d(φ(x))"
+      ],
+      "desc": "利用凑微分形式作第一类换元积分。"
+    },
+    {
+      "id": "substitution-second-kind",
+      "name": "第二类换元法",
+      "section_ids": [
+        "ch4-s2"
+      ],
+      "keywords": [
+        "第二类换元",
+        "三角代换",
+        "根式代换",
+        "倒代换",
+        "x=a·sint"
+      ],
+      "desc": "用三角代换、根式代换、倒代换消去根式求积分。"
+    },
+    {
+      "id": "integration-by-parts",
+      "name": "分部积分法",
+      "section_ids": [
+        "ch4-s3",
+        "ch5-s3"
+      ],
+      "keywords": [
+        "分部积分",
+        "u dv",
+        "反对幂指三",
+        "循环积分",
+        "∫u dv"
+      ],
+      "desc": "分部积分公式及u、dv的选取原则。"
+    },
+    {
+      "id": "rational-integral",
+      "name": "有理函数积分",
+      "section_ids": [
+        "ch4-s4"
+      ],
+      "keywords": [
+        "有理函数",
+        "部分分式",
+        "真分式",
+        "待定系数",
+        "有理分式积分"
+      ],
+      "desc": "用部分分式分解求有理函数的积分。"
+    },
+    {
+      "id": "trigonometric-integral",
+      "name": "三角有理式与无理函数积分",
+      "section_ids": [
+        "ch4-s4"
+      ],
+      "keywords": [
+        "三角有理式",
+        "万能公式",
+        "正余弦有理式",
+        "无理函数积分",
+        "根式有理化"
+      ],
+      "desc": "三角有理式与简单无理函数的积分处理。"
+    },
+    {
+      "id": "integration-skills",
+      "name": "不定积分综合技巧",
+      "section_ids": [
+        "ch4-s2",
+        "ch4-s3",
+        "ch4-s4"
+      ],
+      "keywords": [
+        "积分技巧",
+        "综合",
+        "拆分",
+        "恒等变形",
+        "积分法"
+      ],
+      "desc": "综合运用换元、分部与恒等变形求不定积分。"
+    },
+    {
+      "id": "integral-table",
+      "name": "积分表的使用",
+      "section_ids": [
+        "ch4-s5"
+      ],
+      "keywords": [
+        "积分表",
+        "查表",
+        "递推公式",
+        "积分表公式"
+      ],
+      "desc": "查积分表求积分及积分表递推公式的使用。"
+    },
+    {
+      "id": "definite-integral-definition",
+      "name": "定积分的概念与几何意义",
+      "section_ids": [
+        "ch5-s1"
+      ],
+      "keywords": [
+        "定积分",
+        "黎曼和",
+        "分割求和取极限",
+        "曲边梯形面积",
+        "积分上限"
+      ],
+      "desc": "定积分的定义、可积性与几何意义。"
+    },
+    {
+      "id": "definite-integral-properties",
+      "name": "定积分的性质",
+      "section_ids": [
+        "ch5-s1"
+      ],
+      "keywords": [
+        "定积分性质",
+        "区间可加性",
+        "比较定理",
+        "估值定理",
+        "积分中值定理"
+      ],
+      "desc": "定积分的线性、可加、比较、估值与中值定理。"
+    },
+    {
+      "id": "integral-with-variable-limit",
+      "name": "积分上限函数与求导",
+      "section_ids": [
+        "ch5-s2"
+      ],
+      "keywords": [
+        "变上限积分",
+        "积分上限函数",
+        "变限积分求导",
+        "Φ'(x)",
+        "积分上限"
+      ],
+      "desc": "变上限积分函数的求导公式及其应用。"
+    },
+    {
+      "id": "newton-leibniz",
+      "name": "牛顿-莱布尼茨公式",
+      "section_ids": [
+        "ch5-s2"
+      ],
+      "keywords": [
+        "牛顿-莱布尼茨公式",
+        "微积分基本公式",
+        "原函数代入",
+        "F(b)-F(a)"
+      ],
+      "desc": "用微积分基本公式计算定积分。"
+    },
+    {
+      "id": "definite-integral-substitution",
+      "name": "定积分的换元法",
+      "section_ids": [
+        "ch5-s3"
+      ],
+      "keywords": [
+        "定积分换元",
+        "换限",
+        "上下限变换",
+        "三角代换定积分"
+      ],
+      "desc": "定积分换元时同步变换积分上下限。"
+    },
+    {
+      "id": "definite-integral-parts",
+      "name": "定积分的分部积分法",
+      "section_ids": [
+        "ch5-s3"
+      ],
+      "keywords": [
+        "定积分分部积分",
+        "边界项",
+        "u dv定积分",
+        "代入上下限"
+      ],
+      "desc": "定积分分部积分公式及边界项处理。"
+    },
+    {
+      "id": "symmetry-integral",
+      "name": "对称区间上的积分",
+      "section_ids": [
+        "ch5-s3"
+      ],
+      "keywords": [
+        "对称区间",
+        "奇偶函数",
+        "奇函数积分",
+        "周期函数积分",
+        "偶倍奇零"
+      ],
+      "desc": "利用区间对称性、奇偶性与周期性简化定积分。"
+    },
+    {
+      "id": "improper-integral",
+      "name": "反常积分",
+      "section_ids": [
+        "ch5-s4"
+      ],
+      "keywords": [
+        "反常积分",
+        "无穷限积分",
+        "瑕积分",
+        "瑕点",
+        "广义积分"
+      ],
+      "desc": "无穷限反常积分与无界函数反常积分的计算。"
+    },
+    {
+      "id": "improper-convergence",
+      "name": "反常积分审敛法",
+      "section_ids": [
+        "ch5-s5"
+      ],
+      "keywords": [
+        "审敛法",
+        "收敛",
+        "发散",
+        "比较审敛",
+        "p积分",
+        "绝对收敛"
+      ],
+      "desc": "比较审敛法、极限审敛法判断反常积分收敛性。"
+    },
+    {
+      "id": "gamma-function",
+      "name": "Γ函数",
+      "section_ids": [
+        "ch5-s5"
+      ],
+      "keywords": [
+        "Γ函数",
+        "伽马函数",
+        "Γ(1/2)",
+        "递推公式",
+        "x^{n-1}e^{-x}"
+      ],
+      "desc": "Γ函数的定义、递推公式与常用值。"
+    },
+    {
+      "id": "variable-limit-integral-application",
+      "name": "变限积分综合题",
+      "section_ids": [
+        "ch5-s2",
+        "ch4-s2"
+      ],
+      "keywords": [
+        "变限积分",
+        "积分方程",
+        "极限与变限积分",
+        "综合"
+      ],
+      "desc": "含变限积分的极限、方程与综合计算问题。"
+    },
+    {
+      "id": "element-method",
+      "name": "定积分的元素法",
+      "section_ids": [
+        "ch6-s1",
+        "ch6-s2",
+        "ch6-s3"
+      ],
+      "keywords": [
+        "元素法",
+        "微元法",
+        "微元",
+        "dA",
+        "dV"
+      ],
+      "desc": "用元素法（微元法）建立积分表达式的思路。"
+    },
+    {
+      "id": "plane-area",
+      "name": "平面图形面积",
+      "section_ids": [
+        "ch6-s2"
+      ],
+      "keywords": [
+        "面积",
+        "平面图形面积",
+        "两曲线间面积",
+        "曲边梯形",
+        "面积公式"
+      ],
+      "desc": "直角坐标系下平面图形面积的计算。"
+    },
+    {
+      "id": "polar-parametric-application",
+      "name": "极坐标与参数方程应用",
+      "section_ids": [
+        "ch6-s2",
+        "ch2-s4"
+      ],
+      "keywords": [
+        "极坐标",
+        "参数方程",
+        "极坐标曲线",
+        "扇形面积",
+        "曲线围成面积"
+      ],
+      "desc": "极坐标方程与参数方程给出的曲线所围面积与相关量。"
+    },
+    {
+      "id": "volume-of-revolution",
+      "name": "旋转体体积",
+      "section_ids": [
+        "ch6-s2"
+      ],
+      "keywords": [
+        "旋转体",
+        "体积",
+        "绕x轴旋转",
+        "绕y轴旋转",
+        "柱壳法"
+      ],
+      "desc": "用定积分求旋转体体积（圆盘法、柱壳法）。"
+    },
+    {
+      "id": "arc-length",
+      "name": "平面曲线弧长",
+      "section_ids": [
+        "ch6-s2"
+      ],
+      "keywords": [
+        "弧长",
+        "曲线弧长",
+        "弧微分",
+        "参数方程弧长",
+        "极坐标弧长"
+      ],
+      "desc": "直角、参数与极坐标形式曲线弧长的计算。"
+    },
+    {
+      "id": "physics-application",
+      "name": "定积分的物理应用",
+      "section_ids": [
+        "ch6-s3"
+      ],
+      "keywords": [
+        "变力作功",
+        "水压力",
+        "引力",
+        "抽水作功",
+        "物理应用"
+      ],
+      "desc": "变力作功、液体压力、引力等物理量的积分计算。"
+    },
+    {
+      "id": "ode-basic-concept",
+      "name": "微分方程基本概念",
+      "section_ids": [
+        "ch7-s1"
+      ],
+      "keywords": [
+        "微分方程",
+        "阶",
+        "通解",
+        "特解",
+        "初始条件",
+        "定解条件"
+      ],
+      "desc": "微分方程的阶、解、通解、特解与初值条件等概念。"
+    },
+    {
+      "id": "separable-ode",
+      "name": "可分离变量方程",
+      "section_ids": [
+        "ch7-s2"
+      ],
+      "keywords": [
+        "可分离变量",
+        "分离变量",
+        "变量分离",
+        "dy/dx=f(x)g(y)"
+      ],
+      "desc": "分离变量后两边积分求通解。"
+    },
+    {
+      "id": "ode-modeling",
+      "name": "微分方程建模应用",
+      "section_ids": [
+        "ch7-s1",
+        "ch7-s2",
+        "ch7-s3",
+        "ch7-s4"
+      ],
+      "keywords": [
+        "应用题",
+        "建模",
+        "实际问题",
+        "变化规律",
+        "混合问题",
+        "增长模型"
+      ],
+      "desc": "由实际问题建立并求解一阶微分方程模型。"
+    },
+    {
+      "id": "homogeneous-ode",
+      "name": "齐次方程",
+      "section_ids": [
+        "ch7-s3"
+      ],
+      "keywords": [
+        "齐次方程",
+        "y/x",
+        "u=y/x",
+        "齐次微分方程"
+      ],
+      "desc": "用代换u=y/x把齐次方程化为可分离变量方程。"
+    },
+    {
+      "id": "first-order-linear-ode",
+      "name": "一阶线性微分方程",
+      "section_ids": [
+        "ch7-s4"
+      ],
+      "keywords": [
+        "一阶线性",
+        "常数变易法",
+        "积分因子",
+        "y'+P(x)y=Q(x)",
+        "通解公式"
+      ],
+      "desc": "一阶线性微分方程的通解公式与常数变易法。"
+    },
+    {
+      "id": "reducible-order",
+      "name": "可降阶的高阶方程",
+      "section_ids": [
+        "ch7-s5"
+      ],
+      "keywords": [
+        "可降阶",
+        "缺y",
+        "缺x",
+        "降阶",
+        "p=y'"
+      ],
+      "desc": "三种可降阶高阶方程的代换降阶解法。"
+    },
+    {
+      "id": "linear-ode-structure",
+      "name": "高阶线性方程解的结构",
+      "section_ids": [
+        "ch7-s6"
+      ],
+      "keywords": [
+        "线性微分方程",
+        "解的结构",
+        "线性无关",
+        "齐次通解",
+        "非齐次特解",
+        "叠加原理"
+      ],
+      "desc": "齐次与非齐次线性方程解的结构及叠加原理。"
+    },
+    {
+      "id": "const-coeff-homogeneous",
+      "name": "常系数齐次线性方程",
+      "section_ids": [
+        "ch7-s7"
+      ],
+      "keywords": [
+        "特征方程",
+        "特征根",
+        "常系数齐次",
+        "重根",
+        "共轭复根"
+      ],
+      "desc": "用特征方程与特征根写常系数齐次线性方程通解。"
+    },
+    {
+      "id": "const-coeff-nonhomogeneous",
+      "name": "常系数非齐次线性方程",
+      "section_ids": [
+        "ch7-s8"
+      ],
+      "keywords": [
+        "特解",
+        "待定系数法",
+        "非齐次",
+        "自由项",
+        "共振"
+      ],
+      "desc": "用待定系数法求两类自由项对应的特解。"
+    },
+    {
+      "id": "euler-equation",
+      "name": "欧拉方程",
+      "section_ids": [
+        "ch7-s9"
+      ],
+      "keywords": [
+        "欧拉方程",
+        "变量代换",
+        "x=e^t",
+        "x^k·y^{(k)}"
+      ],
+      "desc": "用x=e^t代换把欧拉方程化为常系数线性方程。"
+    },
+    {
+      "id": "ode-system",
+      "name": "常系数线性微分方程组",
+      "section_ids": [
+        "ch7-s10"
+      ],
+      "keywords": [
+        "微分方程组",
+        "消元法",
+        "方程组解法",
+        "联立方程"
+      ],
+      "desc": "用消元法或特征方程法解常系数线性微分方程组。"
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+# Node
+node_modules/
+.pnp/
+.pnp.js
+
+# 构建产物
+dist/
+build/
+out/
+desktop/bin/
+desktop/obj/
+wv2data/
+desktop/wv2data/
+*.exe
+
+# 缓存与临时文件
+*.log
+*.log.*
+*.log-*
+*.log[0-9]*
+*.tmp
+*.bak
+tmp/
+temp/
+
+# 环境与密钥
+.env*
+!/.env.example
+secrets.*
+*.pem
+*.pfx
+*.p12
+*.token
+credentials.json
+
+# 运行数据（数据库、生成的索引、密钥、本机助手配置）不提交
+data/
+backups/
+install-receipts/
+reports/
+*.db
+*.db-*
+*.db3
+*.db3-*
+*.sqlite*
+*.key
+apikey_setup.json
+
+# 模型/大文件（需要共享请放网盘或 Release）
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+~$*

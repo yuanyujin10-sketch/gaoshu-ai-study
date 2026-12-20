@@ -1,0 +1,75 @@
+:root {
+  --brand: #3b5bfd;
+  --ink: #1b2333;
+  --muted: #667085;
+  --line: #e8ecf6;
+  --bg: #f4f6fb;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: radial-gradient(900px 460px at 50% -120px, #e8edff 0, rgba(244, 246, 251, 0) 65%), var(--bg);
+  color: var(--ink);
+  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  line-height: 1.8;
+}
+a { color: var(--brand); }
+.top {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  max-width: 900px; margin: 0 auto; padding: 18px 20px;
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; }
+.mark {
+  width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+  color: #fff; background: linear-gradient(135deg, #3b5bfd, #7c5cff); font-size: 21px;
+}
+.login { color: var(--muted); text-decoration: none; font-size: 13px; border: 1px solid var(--line); background: #fff; padding: 7px 14px; border-radius: 999px; }
+.login:hover { color: var(--brand); border-color: #c7d2fe; }
+.wrap { max-width: 900px; margin: 0 auto; padding: 12px 20px 54px; }
+.hero { text-align: center; padding: 36px 10px 20px; }
+.eyebrow { color: var(--brand); font-size: 13px; font-weight: 700; letter-spacing: .16em; margin-bottom: 12px; }
+.hero h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.18; margin: 0 0 16px; letter-spacing: -.02em; }
+.hero .sub { max-width: 680px; margin: 0 auto; color: #56617a; font-size: 16px; }
+.actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 26px; }
+.btn { display: inline-block; text-decoration: none; font-weight: 600; border-radius: 10px; padding: 11px 20px; font-size: 14px; border: 1px solid transparent; }
+.btn.primary { background: linear-gradient(135deg, #3b5bfd, #6d54ff); color: #fff; box-shadow: 0 10px 24px rgba(59, 91, 253, .24); }
+.btn.primary:hover { filter: brightness(1.05); }
+.btn.ghost { color: var(--ink); background: #fff; border-color: var(--line); }
+.btn.ghost:hover { border-color: #c7d2fe; color: var(--brand); }
+.cover { display: block; width: 100%; max-width: 760px; max-height: 380px; object-fit: cover; margin: 28px auto 0; border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 16px 45px rgba(30, 45, 90, .1); }
+.article {
+  margin: 30px auto 0; max-width: 780px; background: #fff; border: 1px solid var(--line);
+  border-radius: 18px; padding: 28px 32px; box-shadow: 0 14px 40px rgba(30, 45, 90, .07);
+}
+.article h2 { font-size: 22px; margin: 0 0 12px; }
+.article h2 + p { margin-top: 0; }
+.article h2:not(:first-child) { margin-top: 28px; }
+.article h3 { font-size: 18px; margin: 22px 0 8px; }
+.article p { margin: 10px 0; }
+.article ul, .article ol { padding-left: 24px; margin: 10px 0; }
+.article li { margin: 6px 0; }
+.article blockquote { margin: 14px 0; padding: 8px 14px; border-left: 3px solid #b9c6f5; background: #f4f7ff; color: #3d4763; }
+.article code { background: #f2f4fb; border-radius: 5px; padding: 1px 5px; font-size: .92em; }
+.article pre { background: #0f172a; color: #e6e9f5; padding: 14px; border-radius: 10px; overflow: auto; }
+.article pre code { background: transparent; padding: 0; }
+.article img { max-width: 100%; border-radius: 10px; display: block; margin: 14px auto; }
+.article a { color: var(--brand); }
+.get { max-width: 780px; margin: 30px auto 0; padding: 28px 32px; text-align: center; background: #fff; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 14px 40px rgba(30, 45, 90, .07); }
+.get h2 { font-size: 24px; margin: 0 0 8px; }
+.get p { color: var(--muted); margin: 0 0 16px; }
+.get .actions { margin-top: 0; }
+.get .contact { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); color: #47506b; font-size: 14px; white-space: pre-wrap; }
+.get .small { font-size: 12.5px; margin: 16px 0 0; }
+.bottom-cta { text-align: center; padding: 44px 14px 28px; }
+.bottom-cta h2 { font-size: 24px; margin: 0 0 8px; }
+.bottom-cta p { color: var(--muted); margin: 0 0 18px; }
+footer { text-align: center; color: #98a2b3; font-size: 12px; padding: 8px 0 0; }
+@media (max-width: 680px) {
+  .top { padding: 14px; }
+  .wrap { padding: 6px 13px 40px; }
+  .hero { padding: 24px 4px 10px; }
+  .hero .sub { font-size: 14.5px; }
+  .article { padding: 22px 18px; border-radius: 14px; }
+  .get { padding: 22px 18px; border-radius: 14px; }
+  .cover { border-radius: 12px; }
+}
