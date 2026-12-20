@@ -73,6 +73,7 @@
 
 - 小主机（Tailscale `100.84.198.61`）上：同步本项目 → `python -m pip install -r requirements.txt` → `python -m uvicorn app.main:app --host 0.0.0.0 --port 8000`
 - 用 Tailscale 地址访问 `http://100.84.198.61:8000`（仅私有 tailnet 可见；不要直接裸露公网，密码明文传输需加 HTTPS/反代）
+- **问卷/表格格式预览**：已做公开页面 `/share-form-preview`（腾讯文档/飞书风格的表格问卷），另有 `docs\使用前问卷-腾讯文档飞书模板.csv` 和 `docs\使用前问卷-回复表头.csv`，可导入腾讯文档/飞书。预览页只做格式展示，提交不会写库。
 - **分享链接要发给没有 Tailscale 的同学**：`/s/{邀请码}` 必须由同学能访问到的地址提供。需要给小主机 8000 端口做公网/内网穿透反代，或在后台设置一个可访问的 `public_base_url`；只在 Tailscale 内可访问时，同学打开不了链接，分享任务无法计数。分享后会跳到后台配置的「问卷/产品介绍」固定链接。
 - 数据都在 `data/`，备份这个目录；`data/secret.key` 丢失后已存的 API Key 无法解密（重新填即可），用户密码仍可登录
 - 详细说明见 [docs/实现说明.md](docs/实现说明.md)

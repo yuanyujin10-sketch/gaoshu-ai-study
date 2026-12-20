@@ -1052,6 +1052,12 @@ function showAccessGate(g) {
   const root = $('#modal-root');
   if (!root) return;
   const link = gateShareUrl(g);
+  const localOnly = (() => {
+    try {
+      const host = new URL(link).hostname;
+      return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+    } catch (e) { return false; }
+  })();
   const shareDone = !!g.share_done;
   const surveyDone = !!g.survey_done;
   const required = Number(g.share_required || 3);
@@ -1075,6 +1081,7 @@ function showAccessGate(g) {
             (g.share_url_configured ? '链接会打开管理员设置的小红书/视频/介绍页。' : '链接会打开软件介绍页。') + '</p>' +
           '<div class="gate-progress"><strong>' + Number(g.share_visits || 0) + ' / ' + required + '</strong> 位已打开' +
             (shareDone ? ' <span class="tag green">已完成</span>' : '') + '</div>' +
+          (localOnly ? '<div class="notice">当前是本地预览地址（127.0.0.1），只能在自己电脑打开，发给别人会打不开。管理员需要在「管理后台 → 分享设置 → 公网地址」配置公网域名；也可以先看 <a href="/share-form-preview" target="_blank" rel="noopener">公开问卷格式预览</a>。</div>' : '') +
           '<input id="gate-share-link" readonly value="' + esc(link) + '">' +
           '<div class="chips">' +
             '<button class="btn small primary" id="gate-copy-link" type="button">复制分享链接</button>' +

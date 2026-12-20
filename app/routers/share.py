@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import secrets
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from .. import growth
 from ..config import load_pricing
@@ -44,6 +45,13 @@ def share_redirect(code: str, request: Request):
             samesite="lax",
         )
     return response
+
+
+@router.get("/share-form-preview", response_class=HTMLResponse)
+def share_form_preview():
+    """公开问卷格式预览（不接提交、不写库）。"""
+    file = Path(__file__).resolve().parents[1] / "static" / "share-form-preview.html"
+    return FileResponse(file, media_type="text/html; charset=utf-8")
 
 
 @router.get("/intro", response_class=HTMLResponse)

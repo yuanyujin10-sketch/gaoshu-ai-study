@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>高数 AI 学习包 · 使用前问卷</title>
+<style>
+  :root {
+    --green: #00a870;
+    --green-dark: #00875a;
+    --green-soft: #eaf8f2;
+    --ink: #1f2329;
+    --muted: #646a73;
+    --line: #e5e6eb;
+    --soft: #f5f6f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--soft);
+    color: var(--ink);
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    line-height: 1.65;
+  }
+  button, input, textarea { font: inherit; }
+  .topbar {
+    height: 56px;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 22px;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+  .top-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--green); color: #fff;
+    display: grid; place-items: center;
+    font-weight: 800; font-size: 20px;
+  }
+  .brand { font-weight: 700; font-size: 15px; }
+  .doc-tag {
+    color: var(--green-dark); background: var(--green-soft);
+    border-radius: 5px; padding: 2px 8px; font-size: 12px;
+    white-space: nowrap;
+  }
+  .top-right { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; }
+  .top-right button {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 6px; padding: 6px 13px; cursor: pointer;
+  }
+  .top-right button:hover { border-color: var(--green); color: var(--green-dark); }
+  .shell {
+    max-width: 1280px; margin: 24px auto 50px; padding: 0 20px;
+    display: grid; grid-template-columns: 160px minmax(0, 1fr) 250px;
+    gap: 18px;
+  }
+  .rail {
+    align-self: start; padding-top: 8px; color: var(--muted);
+    font-size: 13px;
+  }
+  .rail-title { font-weight: 700; color: var(--ink); margin-bottom: 10px; }
+  .rail a {
+    display: block; color: var(--muted); text-decoration: none;
+    padding: 7px 9px; border-radius: 6px; margin-bottom: 2px;
+  }
+  .rail a.active { color: var(--green-dark); background: var(--green-soft); font-weight: 600; }
+  .rail .progress-box {
+    margin-top: 18px; background: #fff; border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px;
+  }
+  .rail .progress-box strong { display: block; font-size: 20px; color: var(--green); }
+  .paper {
+    background: #fff; border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(31, 35, 41, .06);
+    padding: 34px 38px 32px;
+    min-width: 0;
+  }
+  .crumb { color: var(--muted); font-size: 12.5px; margin-bottom: 12px; }
+  .doc-head { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+  .doc-head h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: -.5px; }
+  .doc-head p { margin: 0; color: var(--muted); }
+  .preview-badge {
+    display: inline-block; margin-top: 12px; color: #7a4a07;
+    background: #fff7e6; border: 1px solid #ffe2b8; border-radius: 999px;
+    font-size: 12px; padding: 3px 10px;
+  }
+  .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin-top: 4px; }
+  .tabs a {
+    text-decoration: none; color: var(--muted); padding: 12px 0 10px;
+    font-size: 14px; border-bottom: 2px solid transparent;
+  }
+  .tabs a.active { color: var(--green-dark); border-color: var(--green); font-weight: 600; }
+  .intro-note {
+    margin: 18px 0; padding: 12px 14px; border-radius: 8px;
+    background: #f7fbf9; border: 1px solid #d9f1e7; color: #315b4b;
+    font-size: 13px;
+  }
+  .form-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .form-table th {
+    font-size: 12.5px; color: var(--muted); font-weight: 600;
+    text-align: left; padding: 0 0 10px; border-bottom: 1px solid var(--line);
+  }
+  .form-table th:first-child, .form-table td:first-child { width: 40px; }
+  .form-table th:nth-child(2) { width: 32%; }
+  .form-table td {
+    border-bottom: 1px solid var(--line); vertical-align: top;
+    padding: 18px 12px 18px 0;
+  }
+  .form-table td:first-child { color: #a4aab5; font-size: 12px; padding-left: 2px; }
+  .form-table td.q { padding-right: 20px; font-weight: 600; font-size: 14px; }
+  .form-table td.q small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px; }
+  .required { color: #e5484d; margin-left: 2px; }
+  .options { display: flex; flex-wrap: wrap; gap: 8px; }
+  .opt {
+    position: relative; cursor: pointer; font-size: 13px;
+  }
+  .opt input { position: absolute; opacity: 0; pointer-events: none; }
+  .opt span {
+    display: inline-block; padding: 6px 12px; border-radius: 7px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    white-space: nowrap;
+  }
+  .opt:hover span { border-color: #a9dfc9; }
+  .opt input:checked + span {
+    color: var(--green-dark); background: var(--green-soft);
+    border-color: var(--green); font-weight: 600;
+  }
+  textarea {
+    width: 100%; min-height: 82px; resize: vertical;
+    border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px;
+    outline: none; background: #fff;
+  }
+  textarea:focus { border-color: var(--green); box-shadow: 0 0 0 2px rgba(0,168,112,.1); }
+  .submit-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
+  .submit-row .left { color: var(--muted); font-size: 12.5px; }
+  .submit-row .right { display: flex; gap: 8px; }
+  .btn {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 7px; padding: 9px 18px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--green); color: var(--green-dark); }
+  .btn.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: var(--green-dark); color: #fff; }
+  .success {
+    display: none; margin-top: 18px; padding: 20px 22px; border-radius: 10px;
+    border: 1px solid #bfe9d4; background: #effaf5; color: #125c43;
+  }
+  .success strong { display: block; font-size: 17px; margin-bottom: 4px; }
+  .about {
+    margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--line);
+  }
+  .about h2 { font-size: 17px; margin: 0 0 10px; }
+  .about-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; color: var(--muted); font-size: 13px; }
+  .about-grid div { padding: 7px 0; border-bottom: 1px dashed #edf0f4; }
+  .side { align-self: start; display: flex; flex-direction: column; gap: 14px; }
+  .side-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .side-card h3 { font-size: 14px; margin: 0 0 8px; }
+  .side-card p { margin: 0; color: var(--muted); font-size: 12.5px; }
+  .feature { color: var(--muted); font-size: 12.5px; padding: 5px 0; border-bottom: 1px dashed #edf0f4; }
+  .feature:last-child { border-bottom: 0; }
+  .side-card .enter { display: inline-block; margin-top: 10px; text-decoration: none; color: var(--green-dark); font-weight: 600; font-size: 13px; }
+  .copy-msg { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .error { display: none; color: #c0392b; font-size: 13px; margin-top: 10px; }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; margin-top: 14px; }
+    .rail { display: none; }
+    .side { order: -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .paper { padding: 24px 18px; }
+    .doc-head h1 { font-size: 25px; }
+    .side { grid-template-columns: 1fr; }
+    .form-table thead { display: none; }
+    .form-table, .form-table tbody, .form-table tr, .form-table td { display: block; width: 100%; }
+    .form-table tr { border-bottom: 1px solid var(--line); padding: 14px 0; }
+    .form-table td { border: 0; padding: 0; }
+    .form-table td.q { margin-bottom: 10px; }
+    .form-table td:first-child { margin-bottom: 5px; }
+    .topbar { padding: 0 14px; }
+    .top-right .hint { display: none; }
+    .about-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="top-left">
+    <div class="logo">∫</div>
+    <span class="brand">高数 AI 学习包</span>
+    <span class="doc-tag">在线问卷</span>
+  </div>
+  <div class="top-right">
+    <span class="hint">匿名填写 · 约 1 分钟</span>
+    <button type="button" id="share-btn">分享</button>
+  </div>
+</header>
+
+<main class="shell">
+  <aside class="rail">
+    <div class="rail-title">问卷目录</div>
+    <a class="active" href="#form">使用前问卷</a>
+    <a href="#about">软件介绍</a>
+    <a href="/intro">打开软件</a>
+    <div class="progress-box">
+      <div style="font-size:12px;color:#646a73">填写进度</div>
+      <strong id="progress-text">0 / 3</strong>
+      <div style="font-size:12px">必答题</div>
+    </div>
+  </aside>
+
+  <section class="paper">
+    <div class="doc-head">
+      <div class="crumb">高数 AI 学习包 / 使用前问卷</div>
+      <h1>使用前问卷</h1>
+      <p>用一分钟告诉我们你的高数学习阶段。答案只用于改进软件，不会影响软件使用。</p>
+      <span class="preview-badge">格式预览 · 提交不会写入后台</span>
+    </div>
+
+    <nav class="tabs">
+      <a class="active" href="#form">问卷</a>
+      <a href="#about">软件介绍</a>
+      <a href="/intro">产品页</a>
+    </nav>
+
+    <div class="intro-note">
+      这份问卷可以放在腾讯文档、飞书表单，或直接用浏览器作为公开页面。下面用“表格”的方式把题目和填写区放在一起。
+    </div>
+
+    <form id="survey-form" novalidate>
+      <table class="form-table">
+        <thead>
+          <tr><th>#</th><th>题目</th><th>填写</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>01</td>
+            <td class="q">你是从哪里知道这个软件的？<span class="required">*</span><small>单选</small></td>
+            <td>
+              <div class="options">
+                <label class="opt"><input type="radio" name="source" value="小红书"><span>小红书</span></label>
+                <label class="opt"><input type="radio" name="source" value="视频平台"><span>视频平台</span></label>
+                <label class="opt"><input type="radio" name="source" value="朋友推荐"><span>朋友推荐</span></label>
+                <label class="opt"><input type="radio" name="source" value="其他"><span>其他</span></label>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td>02</td>
+            <td class="q">你主要用它准备什么？<span class="required">*</span><small>单选</small></td>
+            <td>
+              <div class="options">
+                <label class="opt"><input type="radio" name="purpose" value="期末"><span>期末</span></label>
+                <label class="opt"><input type="radio" name="purpose" value="考研"><span>考研</span></label>
+                <label class="opt"><input type="radio" name="purpose" value="专升本"><span>专升本</span></label>
+                <label class="opt"><input type="radio" name="purpose" value="其他"><span>其他</span></label>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td>03</td>
+            <td class="q">你是期末临时抱佛脚，还是用于长期高数学习？<span class="required">*</span><small>单选</small></td>
+            <td>
+              <div class="options">
+                <label class="opt"><input type="radio" name="usage_mode" value="期末临时抱佛脚"><span>期末临时抱佛脚</span></label>
+                <label class="opt"><input type="radio" name="usage_mode" value="长期高数学习"><span>长期高数学习</span></label>
+                <label class="opt"><input type="radio" name="usage_mode" value="两者都有"><span>两者都有</span></label>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td>04</td>
+            <td class="q">你最希望它改进什么？<small>选填，一句话就行</small></td>
+            <td><textarea name="improve" placeholder="例如：希望增加某个章节的速成课，或者题库能按学校教材筛选…"></textarea></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="error" id="error"></div>
+      <div class="submit-row">
+        <div class="left">带 <span class="required">*</span> 的为必答题</div>
+        <div class="right">
+          <button class="btn" type="button" id="reset-btn">重新填写</button>
+          <button class="btn primary" type="submit">提交问卷</button>
+        </div>
+      </div>
+    </form>
+
+    <div class="success" id="success">
+      <strong>格式预览：已模拟提交</strong>
+      实际接入腾讯文档 / 飞书表单，或接入我们自己的公开页面后，这里会显示提交成功并进入下一步。
+    </div>
+
+    <div class="about" id="about">
+      <h2>关于高数 AI 学习包</h2>
+      <div class="about-grid">
+        <div>📚 课本 / 速成课：按章节查，配原书页图与知识点。</div>
+        <div>🗂️ 题库：教材例题、课后习题，可上传自己的资料切题。</div>
+        <div>🎯 考情分析 / 复习计划：按范围和考情生成复习路线。</div>
+        <div>📝 模拟卷：按考点和知识点权重抽题生成。</div>
+        <div>🤖 AI 老师：讲题、思路、步骤和易错点。</div>
+        <div>💬 AI 客服：软件使用、反馈和问题整理。</div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="side-card">
+      <h3>填写进度</h3>
+      <p>3 道必答题，约 1 分钟。选填题可以留空。</p>
+    </div>
+    <div class="side-card">
+      <h3>软件入口</h3>
+      <div class="feature">课本 · 速成课</div>
+      <div class="feature">题库 · 抽题训练</div>
+      <div class="feature">智能生成复习计划</div>
+      <div class="feature">模拟卷 · AI 老师 / 客服</div>
+      <a class="enter" href="/">打开高数 AI 学习包 →</a>
+    </div>
+    <div class="side-card">
+      <h3>公开链接说明</h3>
+      <p>这份预览页本身是公开页面格式；真正发给同学时，需要把它部署到小主机的公网地址，或把题目复制到腾讯文档 / 飞书表单。</p>
+      <div class="copy-msg" id="copy-msg"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+(function () {
+  var form = document.getElementById('survey-form');
+  var progress = document.getElementById('progress-text');
+  var error = document.getElementById('error');
+  var success = document.getElementById('success');
+  var required = ['source', 'purpose', 'usage_mode'];
+  function answered() {
+    return required.filter(function (name) {
+      return !!form.querySelector('input[name="' + name + '"]:checked');
+    }).length;
+  }
+  function updateProgress() {
+    progress.textContent = answered() + ' / 3';
+  }
+  form.addEventListener('change', updateProgress);
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    error.style.display = 'none';
+    success.style.display = 'none';
+    var missing = required.filter(function (name) {
+      return !form.querySelector('input[name="' + name + '"]:checked');
+    });
+    if (missing.length) {
+      error.textContent = '还有必答题没有选择，请把 3 道必答题填完。';
+      error.style.display = 'block';
+      return;
+    }
+    success.style.display = 'block';
+    success.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  document.getElementById('reset-btn').onclick = function () {
+    form.reset();
+    success.style.display = 'none';
+    error.style.display = 'none';
+    updateProgress();
+  };
+  document.getElementById('share-btn').onclick = function () {
+    var url = location.href;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        document.getElementById('copy-msg').textContent = '预览页链接已复制。正式对外前请换成公网地址。';
+      }).catch(function () {});
+    }
+  };
+  updateProgress();
+})();
+</script>
+</body>
+</html>
