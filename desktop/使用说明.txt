@@ -1,7 +1,7 @@
-高数 AI 学习包（Windows 桌面版）
+﻿高数 AI 学习包（Windows 桌面版）
 
-1. 本机调试：双击 GaoshuAI.exe。本机服务已启动时直接连接 http://127.0.0.1:8000/；没启动时桌面版会尝试自动启动本目录上层的本地服务（需要本机有 Python）。
-2. 用户版：把 desktop-config.json 的 url 改成小主机公网地址（例如 https://你的地址/），auto_start_local 改为 false。首次启动若本地不可达，也会弹出窗口让你填写服务器地址。
+1. 双击 GaoshuAI.exe。当前版本连接小主机公网地址 https://desktop-4u08jsn.tail838a79.ts.net/ ，不需要本机启动 Python 服务。
+2. 如果连接失败，请检查网络，或修改同目录 desktop-config.json 里的 url。
 3. 自带 .NET 运行时；WebView2 缺失时会引导安装同目录的 MicrosoftEdgeWebView2Setup.exe。
 4. 首次启动会自动在桌面创建「高数 AI 学习包」快捷方式；如果没有创建成功，可双击同目录的「创建桌面快捷方式.cmd」。
 5. 语音输入在桌面版直接使用 Windows 原生中文语音识别（需要麦克风权限）。
