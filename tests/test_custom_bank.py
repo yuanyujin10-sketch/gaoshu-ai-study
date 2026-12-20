@@ -53,6 +53,14 @@ def test_tag_catalog_covers_all_sections():
     assert len(tagging.list_tags()) >= 60
 
 
+def test_private_use_punctuation_normalization():
+    from app import custom_bank
+
+    cleaned = custom_bank._clean_text("1\uf02e 当x→0时")
+    assert cleaned == "1. 当x→0时"
+    assert custom_bank._question_start(cleaned)
+
+
 def test_custom_upload_and_tags(client):
     token = _register(client, "custombank" + str(int(uuid.uuid4().int))[:8])
     headers = _auth(token)

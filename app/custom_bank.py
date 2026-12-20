@@ -1,6 +1,7 @@
 """用户自定义题库：上传 PDF/图片 -> OCR/文字定位 -> 智能切题截图 -> 分类打标签。"""
 from __future__ import annotations
 
+import base64
 import io
 import json
 import re
@@ -22,6 +23,39 @@ MAX_CUSTOM_ITEMS = 120
 # 题号行：1. / 1、 / 1． / 第1题 / 例1
 _QSTART_RE = re.compile(r"^\s*(?:第\s*\d{1,3}\s*题|例\s*\d{1,3}|\d{1,3}\s*[.、．])\s*")
 _ANSWER_HEAD_RE = re.compile(r"^\s*(参考答案(?:与解析)?|答案(?:与解析)?|解析)\s*[:：]?\s*$")
+
+# PDF 里某些字体把 . , ; ( ) 等存成私用区字符；不先归一化，题号会识别不到
+_PUA_TRANSLATION = str.maketrans(
+    {
+        "\uf02e": ".",
+        "\uf02c": ",",
+        "\uf03b": ";",
+        "\uf028": "(",
+        "\uf029": ")",
+        "\uf05b": "[",
+        "\uf05d": "]",
+        "\uf02d": "-",
+        "\uf03d": "=",
+        "\uf03c": "<",
+        "\uf03e": ">",
+        "\uf02f": "/",
+        "\uf02b": "+",
+        "\uf0b7": "·",
+        "\uf0b4": "×",
+        "\uf0a3": "≤",
+        "\uf0b3": "≥",
+        "\uf0b9": "≠",
+        "\uf0bb": "≈",
+        "\uf0a5": "∞",
+        "\uf0ae": "→",
+        "\uf0a7": "§",
+    }
+)
+
+
+def _clean_text(text: str) -> str:
+    t = (text or "").translate(_PUA_TRANSLATION)
+    return re.sub(r"[\ue000-\uf8ff]", "", t)
 
 
 class CustomBankError(RuntimeError):
@@ -240,7 +274,7 @@ def _line_entries_from_pdf(page, scale: float) -> list[dict]:
         if block.get("type") != 0:
             continue
         for line in block.get("lines") or []:
-            text = "".join(str(s.get("text") or "") for s in (line.get("spans") or [])).strip()
+            text = _clean_text("".join(str(s.get("text") or "") for s in (line.get("spans") or []))).strip()
             if not text:
                 continue
             bbox = line.get("bbox") or (0, 0, 0, 0)
@@ -269,7 +303,7 @@ def _line_entries_from_ocr(img) -> list[dict]:
     for item in result or []:
         if not isinstance(item, (list, tuple)) or len(item) < 2:
             continue
-        box, text = item[0], str(item[1] or "").strip()
+        box, text = item[0], _clean_text(str(item[1] or "")).strip()
         if not text:
             continue
         try:
@@ -371,7 +405,79 @@ def _items_from_page(img: Image.Image, lines: list[dict], page_no: int, last: di
     return new_items, last, skip_answers
 
 
-def _slice_pdf(data: bytes) -> list[dict]:
+def _vision_question_ranges(img: Image.Image, cfg: dict | None) -> list[dict]:
+    """多模态兜底：让视觉模型返回每题的纵向范围（0-1 归一化坐标）。"""
+    if not cfg or not (cfg.get("vision_model") or cfg.get("model")):
+        return []
+    try:
+        from . import llm
+
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=85)
+        data_url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        prompt = (
+            "请识别这张高数试卷页面，按题号给出每道题在页面中的纵向范围。"
+            "y0/y1 用 0-1 归一化坐标（页面顶部为 0，底部为 1），必须包含题目和选项。"
+            "每题输出：number、first（题目开头前20字）、text（题干/选项前200字）、y0、y1。"
+            '输出 JSON：{"questions":[{"number":"1","first":"...","text":"...","y0":0.0,"y1":0.0}]}。'
+            "只输出 JSON，不要解释；没有题目就返回空数组。"
+        )
+        answer = llm.call_vision(
+            cfg,
+            data_url,
+            prompt,
+            system="你是严谨的试卷版面识别助手，只输出合法 JSON。",
+            model=cfg.get("vision_model"),
+            timeout=100.0,
+        )
+        obj = llm.parse_json_block(answer)
+    except Exception:  # noqa: BLE001
+        return []
+    if not isinstance(obj, dict):
+        return []
+    out = []
+    for q in obj.get("questions") or []:
+        if not isinstance(q, dict):
+            continue
+        try:
+            y0 = float(q.get("y0"))
+            y1 = float(q.get("y1"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= y0 < y1 <= 1.01):
+            continue
+        out.append(
+            {
+                "number": str(q.get("number") or ""),
+                "first": _clean_text(str(q.get("first") or "")),
+                "text": _clean_text(str(q.get("text") or "")),
+                "y0": max(0.0, min(1.0, y0)),
+                "y1": max(0.0, min(1.0, y1)),
+            }
+        )
+    out.sort(key=lambda x: x["y0"])
+    return out
+
+
+def _items_from_vision(img: Image.Image, ranges: list[dict], lines: list[dict], page_no: int) -> list[dict]:
+    h = img.height
+    items: list[dict] = []
+    for q in ranges:
+        y0 = max(0, int(q["y0"] * h) - 6)
+        y1 = min(h, int(q["y1"] * h) + 6)
+        if y1 - y0 < 24:
+            continue
+        item = {"page_no": page_no, "image": None, "text": ""}
+        _append_region(item, img, y0, y1, lines)
+        if item["image"] is None:
+            continue
+        if not (item.get("text") or "").strip():
+            item["text"] = (q.get("text") or q.get("first") or "").strip()
+        items.append(item)
+    return items
+
+
+def _slice_pdf(data: bytes, cfg: dict | None = None) -> list[dict]:
     try:
         import pymupdf
     except Exception as e:  # noqa: BLE001
@@ -397,6 +503,15 @@ def _slice_pdf(data: bytes) -> list[dict]:
             page_text = "".join(l["text"] for l in lines)
             if len(page_text.strip()) < 12:
                 lines = _line_entries_from_ocr(img)
+            starts = sum(1 for l in lines if _question_start(l["text"]))
+            if cfg and starts < 2 and len(lines) >= 6:
+                ranges = _vision_question_ranges(img, cfg)
+                if len(ranges) >= 2:
+                    new_items = _items_from_vision(img, ranges, lines, page_no)
+                    if new_items:
+                        items.extend(new_items)
+                        last = new_items[-1]
+                        continue
             new_items, last, skip_answers = _items_from_page(img, lines, page_no, last, skip_answers)
             items.extend(new_items)
     finally:
@@ -404,23 +519,29 @@ def _slice_pdf(data: bytes) -> list[dict]:
     return items
 
 
-def _slice_image(data: bytes) -> list[dict]:
+def _slice_image(data: bytes, cfg: dict | None = None) -> list[dict]:
     try:
         img = Image.open(io.BytesIO(data)).convert("RGB")
     except Exception as e:  # noqa: BLE001
         raise CustomBankError(f"图片无法打开：{e}") from e
-    # 大图适当放大/保持；OCR 用原图
     lines = _line_entries_from_ocr(img)
+    starts = sum(1 for l in lines if _question_start(l["text"]))
+    if cfg and starts < 2 and len(lines) >= 6:
+        ranges = _vision_question_ranges(img, cfg)
+        if len(ranges) >= 2:
+            items = _items_from_vision(img, ranges, lines, 1)
+            if items:
+                return items
     items, _last, _skip = _items_from_page(img, lines, 1, None, False)
     return items
 
 
-def slice_source(filename: str, data: bytes) -> list[dict]:
+def slice_source(filename: str, data: bytes, cfg: dict | None = None) -> list[dict]:
     ext = Path(filename).suffix.lower()
     if ext == ".pdf":
-        return _slice_pdf(data)
+        return _slice_pdf(data, cfg)
     if ext in IMAGE_EXTS:
-        return _slice_image(data)
+        return _slice_image(data, cfg)
     raise CustomBankError("自定义题库目前支持 PDF、PNG、JPG、JPEG、WEBP、BMP；Word/PPT 请先另存为 PDF 再上传")
 
 
@@ -471,7 +592,7 @@ def _classification(user_id: int, items: list[dict], cfg: dict | None) -> list[d
 
 def finish_upload(user_id: int, source_id: int, filename: str, data: bytes, cfg: dict | None) -> dict:
     try:
-        items = slice_source(filename, data)
+        items = slice_source(filename, data, cfg)
         if not items:
             raise CustomBankError("没有识别出题目，请确认上传的是题目 PDF/图片，或图片清晰度足够")
         items = _classification(user_id, items, cfg)
