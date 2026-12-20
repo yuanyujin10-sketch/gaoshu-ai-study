@@ -25,6 +25,13 @@ SURVEY_QUESTIONS = [
         "required": True,
     },
     {
+        "id": "usage_mode",
+        "label": "你是期末临时抱佛脚，还是用于长期高数学习？",
+        "type": "choice",
+        "options": ["期末临时抱佛脚", "长期高数学习", "两者都有"],
+        "required": True,
+    },
+    {
         "id": "improve",
         "label": "你最希望它改进什么？",
         "type": "text",

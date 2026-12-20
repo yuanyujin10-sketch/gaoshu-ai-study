@@ -46,6 +46,10 @@ def test_access_gate_requires_share_and_survey(client, monkeypatch):
     assert status["share_required"] == 3
     assert status["survey_done"] is False
     assert status["survey_questions"]
+    assert any(
+        q["id"] == "usage_mode" and "期末临时抱佛脚" in (q.get("options") or [])
+        for q in status["survey_questions"]
+    )
 
     # 只填问卷还不能解锁
     answers = {q["id"]: (q.get("options") or ["很好"])[0] for q in status["survey_questions"]}
