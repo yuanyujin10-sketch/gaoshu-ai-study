@@ -215,6 +215,7 @@ internal static class Program
     {
         var candidates = new List<string>
         {
+            Path.Combine(root, "python", "python.exe"),
             Path.Combine(root, ".venv", "Scripts", "python.exe"),
             Environment.GetEnvironmentVariable("GAOSHU_PYTHON") ?? "",
             @"D:\Pythonn\python.exe",
@@ -259,6 +260,11 @@ internal static class Program
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
+            // 本地版自带运行时：跳过在线版的分享/问卷门槛，禁止使用用户级全局包。
+            psi.Environment["GAOSHU_ACCESS_GATE"] = "0";
+            psi.Environment["GAOSHU_LOCAL_MODE"] = "1";
+            psi.Environment["PYTHONNOUSERSITE"] = "1";
+            psi.Environment["PYTHONUTF8"] = "1";
             psi.ArgumentList.Add("-m");
             psi.ArgumentList.Add("uvicorn");
             psi.ArgumentList.Add("app.main:app");

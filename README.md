@@ -13,12 +13,21 @@
 4. 注册账号（**第一个注册的账号自动成为管理员**）。注册后会自动弹出「粘贴 DeepSeek API Key」的引导：**只填一个 Key 就能用**——软件自动把文字模型和视觉模型都设为 `deepseek-flash`（一个 Key 同时支持对话和拍照搜题）；不想配也可以先点「先跳过」。
 5. 以后想换服务商/模型：左下角「设置 → 我的 API Key」→「快速配置」或展开「高级设置」（OpenAI 兼容）。没有 Key 的话，可先双击 `一键配置API.cmd`（前置助手），再回网页点「一键导入」。
 
-### Windows 桌面版
+### Windows 本地版（开发中）
+
+- 目标：用户下载后在本地独立运行，题库/知识库/教材随包安装，用户数据与 API Key 保存在本机，不依赖小主机。
+- 当前最小可用便携版：`dist\高数AI学习包-Windows本地版.zip`，解压后运行 `GaoshuAI\GaoshuAI.exe`。
+- 包内自带 Python 运行时、后端和题库资源；桌面外壳自动启动 `127.0.0.1:8000`，并通过 `GAOSHU_ACCESS_GATE=0` 跳过在线分享/问卷门槛。
+- 当前尚未做安装器、自动登录、小主机账号同步；在线版保持现状。
+- 详细架构、已验项和已知限制见 [docs/本地版.md](docs/本地版.md)。
+
+### Windows 桌面版（远程入口 / 调试）
 
 - 调试本机：先启动 `start.cmd`（或直接运行更新后的 `GaoshuAI.exe`，它会尝试自动启动上层目录的本地服务），然后运行 `dist\desktop\GaoshuAI.exe`。
 - 首次启动会自动在桌面创建「高数 AI 学习包」快捷方式；如果没有创建成功，可双击同目录的 `创建桌面快捷方式.cmd`。
 - 打包/更新：运行 `build-desktop.cmd`，生成 `dist\desktop`；再运行 `update.cmd` 会同时安装依赖并更新桌面版。
 - 分发用户版：把 `dist\desktop` 压成 zip 下载；把 `desktop-config.json` 改成小主机公网地址并设 `"auto_start_local": false`。首次启动若本地不可达也会提示填写服务器地址。
+- 本地版构建：以 `requirements-local.txt` 安装后端依赖到包内 Python，复制 `app`、`data` 初始资源、`AI炼化`、`教材`，再用 `dotnet publish` 生成桌面外壳，配置 `desktop-config.json` 为 `http://127.0.0.1:8000/` 且 `auto_start_local: true`。详细步骤见 [docs/本地版.md](docs/本地版.md)。
 - 自带 .NET 运行时；WebView2 运行时缺失时会用同目录的 `MicrosoftEdgeWebView2Setup.exe` 引导安装。离线语音模型约 42MB，可用 `python tools\download_voice_model.py` 下载到 `data\voice-model\`。
 
 > 未配置 API Key 时：课本、速成课阅读、资料分析的离线关键词兜底、模拟卷生成（原题拼装 + PDF）、**AI 客服的离线帮助**仍可用；AI 讲解、精准分析、解题步骤需要 Key。
