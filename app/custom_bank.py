@@ -6,6 +6,7 @@ import io
 import json
 import re
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image
@@ -55,6 +56,9 @@ _PUA_TRANSLATION = str.maketrans(
 
 def _clean_text(text: str) -> str:
     t = (text or "").translate(_PUA_TRANSLATION)
+    # JSON 里 \frac / \beta 等被当成控制字符转义时，尽量恢复成 LaTeX 文本
+    t = (t.replace("\x0c", "\\f").replace("\x08", "\\b")
+         .replace("\x0b", "\\v").replace("\x07", "\\a"))
     return re.sub(r"[\ue000-\uf8ff]", "", t)
 
 
@@ -150,7 +154,7 @@ def card_from_row(row) -> dict:
         "incomplete": True,
         "text_ok": False,
         "stem": d.get("text") or "",
-        "solution": "",
+        "solution": d.get("solution") or "",
         "combined": False,
         "tags": tags,
         "created_at": d.get("created_at"),
@@ -499,10 +503,16 @@ def _slice_pdf(data: bytes, cfg: dict | None = None) -> list[dict]:
                 img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
             except Exception:  # noqa: BLE001
                 continue
-            lines = _line_entries_from_pdf(page, scale)
-            page_text = "".join(l["text"] for l in lines)
-            if len(page_text.strip()) < 12:
-                lines = _line_entries_from_ocr(img)
+            text_lines = _line_entries_from_pdf(page, scale)
+            page_text = "".join(l["text"] for l in text_lines)
+            # 无论有没有文字层都跑一遍 OCR：数字版可拿文字层兜底，扫描版/乱码页用 OCR
+            ocr_lines = _line_entries_from_ocr(img)
+            text_starts = sum(1 for l in text_lines if _question_start(l["text"]))
+            ocr_starts = sum(1 for l in ocr_lines if _question_start(l["text"]))
+            if ocr_lines and (len(page_text.strip()) < 12 or ocr_starts > text_starts):
+                lines = ocr_lines
+            else:
+                lines = text_lines
             starts = sum(1 for l in lines if _question_start(l["text"]))
             if cfg and starts < 2 and len(lines) >= 6:
                 ranges = _vision_question_ranges(img, cfg)
@@ -545,48 +555,109 @@ def slice_source(filename: str, data: bytes, cfg: dict | None = None) -> list[di
     raise CustomBankError("自定义题库目前支持 PDF、PNG、JPG、JPEG、WEBP、BMP；Word/PPT 请先另存为 PDF 再上传")
 
 
-# ---------------------------------------------------------------- AI 分类与落库
-def _classification(user_id: int, items: list[dict], cfg: dict | None) -> list[dict]:
-    local = []
-    for i, item in enumerate(items, 1):
+# ---------------------------------------------------------------- AI 识题、解题、打标签与落库
+_NON_QUESTION_RE = re.compile(
+    r"(试卷适用范围|试卷基本信息|考试形式与题型|考试说明|答题时间|满分\s*\d|评卷人|答题卡|"
+    r"课程通知|结课|本试卷|注意事项|评分标准|题号.{0,30}(总分|得分))"
+)
+
+
+def _looks_non_question(text: str, title: str = "") -> bool:
+    t = f"{title}\n{text or ''}"
+    if len((text or "").strip()) < 5:
+        return True
+    return bool(_NON_QUESTION_RE.search(t))
+
+
+def _vision_annotate(cfg: dict, image: Image.Image, sections: str, catalog: str) -> dict | None:
+    from . import llm
+
+    if image is None:
+        return None
+    try:
+        buf = io.BytesIO()
+        image.save(buf, format="JPEG", quality=88)
+        data_url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        prompt = (
+            "你是高数教研员。请看这张从用户题库切出来的题目截图，并完成：\n"
+            "1. 判断它是否是一整道高数题；若它是试卷标题、考试说明、评分表、答题卡、目录、答案页、空白页，"
+            "输出 is_question=false。\n"
+            "2. 如果是一道题，识别完整题干和选项（question_text），并解出这道题，给出简洁但正确的答案和关键步骤（solution）。\n"
+            "3. 从下面知识点卡中选 2-4 个最准确的 tag_ids；从下面小节中选一个 section_id。\n"
+            "4. 给题目一个 8-20 字主题 title。\n"
+            '只输出 JSON：{"is_question":true,"title":"...","question_text":"...","solution":"...",'
+            '"section_id":"ch1-s7","tag_ids":["equivalent-infinitesimal"]}\n\n'
+            "【小节】\n" + sections + "\n\n【知识点卡】\n" + catalog
+        )
+        answer = llm.call_vision(
+            cfg,
+            data_url,
+            prompt,
+            system="你是严谨的高数教研员，只输出合法 JSON。",
+            model=cfg.get("vision_model"),
+            timeout=100.0,
+        )
+        obj = llm.parse_json_block(answer)
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(obj, dict):
+        return None
+    return {
+        "is_question": bool(obj.get("is_question")),
+        "title": str(obj.get("title") or "").strip()[:40],
+        "question_text": _clean_text(str(obj.get("question_text") or "")).strip(),
+        "solution": _clean_text(str(obj.get("solution") or "")).strip(),
+        "section_id": str(obj.get("section_id") or "").strip(),
+        "raw_tags": obj.get("tag_ids") if isinstance(obj.get("tag_ids"), list) else [],
+    }
+
+
+def _local_classification(items: list[dict]) -> list[dict]:
+    for item in items:
         sid = tagging.local_section(item.get("text") or "")
         tags = tagging.tags_for_card({"stem": item.get("text") or "", "section_id": sid})
         title = (item.get("text") or "").strip().splitlines()[0][:40] if (item.get("text") or "").strip() else ""
-        local.append({"section_id": sid, "tags": tags, "title": title})
-    if cfg:
-        try:
-            from . import llm
+        item["classification"] = {"section_id": sid, "tags": tags, "title": title}
+    return items
 
-            for start in range(0, len(items), 12):
-                batch = items[start : start + 12]
-                ai_items = [{"index": start + j + 1, "text": (x.get("text") or "")[:900]} for j, x in enumerate(batch)]
-                got = tagging.ai_classify(cfg, ai_items)
-                for j, x in enumerate(batch):
-                    idx = start + j + 1
-                    if idx in got:
-                        local[idx - 1] = {
-                            "section_id": got[idx]["section_id"],
-                            "tags": got[idx]["tags"],
-                            "title": got[idx].get("title") or local[idx - 1]["title"],
-                        }
-        except Exception:  # noqa: BLE001
-            pass
-    for i, item in enumerate(items):
-        if not local[i].get("section_id"):
-            sections = tagging.TAGS_BY_SECTION
-            # local 分类可能失败时，从题目标签反推第一个常见小节
-            for tag in local[i].get("tags") or []:
-                tag_info = tagging.TAG_BY_ID.get(tag.get("id"))
-                if tag_info and tag_info.get("section_ids"):
-                    local[i]["section_id"] = tag_info["section_ids"][0]
-                    break
-            if not local[i].get("section_id"):
-                # 最后兜底：保留无分类，但标签仍存在
-                sid = ""
-                local[i]["section_id"] = sid
-            if not local[i].get("tags"):
-                local[i]["tags"] = [{"id": "uncategorized", "name": "未分类"}]
-        item["classification"] = local[i]
+
+def _annotate_items(items: list[dict], cfg: dict | None) -> list[dict]:
+    """逐题：先用 OCR/视觉文字做本地兜底，再让 AI 看题图识题、解题、选知识点卡。"""
+    _local_classification(items)
+    if not cfg:
+        for item in items:
+            if _looks_non_question(item.get("text") or "", (item.get("classification") or {}).get("title") or ""):
+                item["_skip"] = True
+        return items
+    sections = "\n".join(
+        f"{s['id']} {s['title']}" for ch in kb.load_kb()["chapters"] for s in ch["sections"]
+    )
+    catalog = tagging.compact_catalog()
+
+    def work(item: dict) -> dict:
+        local = item.get("classification") or {}
+        if _looks_non_question(item.get("text") or "", local.get("title") or ""):
+            return {"_skip": True}
+        res = _vision_annotate(cfg, item.get("image"), sections, catalog)
+        if not res:
+            return {}
+        if not res.get("is_question"):
+            return {"_skip": True}
+        sid = res.get("section_id") or ""
+        if not kb.find_section(sid):
+            sid = local.get("section_id") or tagging.local_section(res.get("question_text") or item.get("text") or "")
+        tags = tagging.normalize_ai_tags(res.get("raw_tags") or [], sid) if sid else local.get("tags") or []
+        title = res.get("title") or local.get("title") or ""
+        item["text"] = (res.get("question_text") or item.get("text") or "").strip()
+        item["solution"] = res.get("solution") or ""
+        item["classification"] = {"section_id": sid, "tags": tags, "title": title}
+        return {}
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(work, items))
+    for item, result in zip(items, results):
+        if result.get("_skip"):
+            item["_skip"] = True
     return items
 
 
@@ -595,7 +666,10 @@ def finish_upload(user_id: int, source_id: int, filename: str, data: bytes, cfg:
         items = slice_source(filename, data, cfg)
         if not items:
             raise CustomBankError("没有识别出题目，请确认上传的是题目 PDF/图片，或图片清晰度足够")
-        items = _classification(user_id, items, cfg)
+        items = _annotate_items(items, cfg)
+        items = [x for x in items if not x.get("_skip")]
+        if not items:
+            raise CustomBankError("没有识别出有效题目（试卷标题/说明/评分表已过滤）；请确认上传的是题目 PDF/图片")
         cards = []
         with connect() as conn:
             for idx, item in enumerate(items, 1):
@@ -611,8 +685,8 @@ def finish_upload(user_id: int, source_id: int, filename: str, data: bytes, cfg:
                 title = cls.get("title") or ((item.get("text") or "").strip().splitlines()[0][:40] if item.get("text") else "")
                 conn.execute(
                     "INSERT INTO custom_cards "
-                    "(id, source_id, user_id, seq, page_no, image_filename, title, text, section_id, tags_json, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "(id, source_id, user_id, seq, page_no, image_filename, title, text, solution, section_id, tags_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         card_id,
                         source_id,
@@ -622,6 +696,7 @@ def finish_upload(user_id: int, source_id: int, filename: str, data: bytes, cfg:
                         image_filename,
                         title,
                         (item.get("text") or "")[:8000],
+                        (item.get("solution") or "")[:8000],
                         sid,
                         json.dumps(tags, ensure_ascii=False),
                         now_iso(),

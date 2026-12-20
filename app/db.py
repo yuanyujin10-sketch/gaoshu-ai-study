@@ -154,6 +154,7 @@ CREATE TABLE IF NOT EXISTS custom_cards (
   image_filename TEXT NOT NULL,
   title TEXT,
   text TEXT,
+  solution TEXT,
   section_id TEXT,
   tags_json TEXT,
   created_at TEXT NOT NULL
@@ -186,3 +187,6 @@ def init_db() -> None:
             conn.execute("ALTER TABLE study_plans ADD COLUMN section_ids TEXT")
         if "material_ids" not in cols:
             conn.execute("ALTER TABLE study_plans ADD COLUMN material_ids TEXT")
+        cc_cols = {row[1] for row in conn.execute("PRAGMA table_info(custom_cards)")}
+        if "solution" not in cc_cols:
+            conn.execute("ALTER TABLE custom_cards ADD COLUMN solution TEXT")

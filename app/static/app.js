@@ -1098,10 +1098,13 @@ function qcardHtml(card) {
       '</div>' +
       '<div class="chips" style="margin-top:6px">' +
         (!card.custom ? '<button class="btn small ghost" type="button" data-qpage="' + esc(card.id) + '">查看完整原书页</button>' :
-          '<span class="muted small">AI 自动切出的自定义题卡</span>') +
+          '<span class="muted small">AI 识别切出的自定义题卡</span>') +
       '</div>' +
-      '<details class="qcard-sol"><summary>查看文字线索（不完整，仅用于搜索）</summary><div class="md">' +
-        mdToHtml((card.stem || '') + (card.solution ? '\n\n' + card.solution : '')) + '</div></details>';
+      (card.custom
+        ? '<details class="qcard-sol"><summary>查看 AI 识别题干</summary><div class="md">' + mdToHtml(card.stem || '') + '</div></details>' +
+          (card.solution ? '<details class="qcard-sol"><summary>查看 AI 解答</summary><div class="md">' + mdToHtml(card.solution) + '</div></details>' : '')
+        : '<details class="qcard-sol"><summary>查看文字线索（不完整，仅用于搜索）</summary><div class="md">' +
+          mdToHtml((card.stem || '') + (card.solution ? '\n\n' + card.solution : '')) + '</div></details>');
   } else {
     body = '<div class="md qcard-stem">' + mdToHtml(card.stem || '') + '</div>' +
       (card.solution ? '<details class="qcard-sol"><summary>查看解答 / 原书讲解</summary><div class="md">' + mdToHtml(card.solution) + '</div></details>' : '') +

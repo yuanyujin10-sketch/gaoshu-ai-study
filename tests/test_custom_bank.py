@@ -61,6 +61,14 @@ def test_private_use_punctuation_normalization():
     assert custom_bank._question_start(cleaned)
 
 
+def test_non_question_instructions_are_filtered():
+    from app import custom_bank
+
+    assert custom_bank._looks_non_question("1.本试卷适用于24级文科统招班各专业学生使用。", "试卷适用范围说明")
+    assert custom_bank._looks_non_question("考试采用闭卷形式。", "考试形式与题型说明")
+    assert not custom_bank._looks_non_question("当 x→0 时，下列各项中正确的是（ ）。", "等价无穷小判断")
+
+
 def test_custom_upload_and_tags(client):
     token = _register(client, "custombank" + str(int(uuid.uuid4().int))[:8])
     headers = _auth(token)

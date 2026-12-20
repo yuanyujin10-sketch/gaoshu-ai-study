@@ -181,6 +181,10 @@ def local_section(text: str) -> str:
     return str(top[0]["section_id"]) if top else ""
 
 
+def compact_catalog() -> str:
+    return _compact_catalog()
+
+
 def _compact_catalog() -> str:
     lines = []
     for t in TAGS:
