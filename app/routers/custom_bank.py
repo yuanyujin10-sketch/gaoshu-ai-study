@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
 from .. import config, custom_bank, llm
@@ -46,6 +47,14 @@ async def upload(file: UploadFile = File(...), user: dict = Depends(active_user)
         raise _err("process_failed", f"处理失败：{e}")
     rows = [s for s in custom_bank.list_sources(user["id"]) if s["id"] == source_id]
     return {"ok": True, "source": rows[0] if rows else {"id": source_id, "filename": filename, **result}, "cards": result.get("cards", 0)}
+
+
+@router.get("/sources/{source_id}/page/{page_no}")
+def source_page(source_id: int, page_no: int, user: dict = Depends(active_user)):
+    data, mime = custom_bank.source_page_image(user["id"], source_id, max(1, page_no))
+    if not data:
+        raise _err("no_original", "原文件页图不可用：这份题库没有保存原文件，或页码不存在", 404)
+    return Response(content=data, media_type=mime or "image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.delete("/sources/{source_id}")

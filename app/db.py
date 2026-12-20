@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS custom_sources (
   error TEXT,
   card_count INTEGER NOT NULL DEFAULT 0,
   page_count INTEGER NOT NULL DEFAULT 0,
+  original_path TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_custom_sources_user ON custom_sources(user_id, id);
@@ -151,6 +152,8 @@ CREATE TABLE IF NOT EXISTS custom_cards (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   seq INTEGER NOT NULL DEFAULT 0,
   page_no INTEGER,
+  page_y0 REAL,
+  page_y1 REAL,
   image_filename TEXT NOT NULL,
   title TEXT,
   text TEXT,
@@ -190,3 +193,10 @@ def init_db() -> None:
         cc_cols = {row[1] for row in conn.execute("PRAGMA table_info(custom_cards)")}
         if "solution" not in cc_cols:
             conn.execute("ALTER TABLE custom_cards ADD COLUMN solution TEXT")
+        if "page_y0" not in cc_cols:
+            conn.execute("ALTER TABLE custom_cards ADD COLUMN page_y0 REAL")
+        if "page_y1" not in cc_cols:
+            conn.execute("ALTER TABLE custom_cards ADD COLUMN page_y1 REAL")
+        cs_cols = {row[1] for row in conn.execute("PRAGMA table_info(custom_sources)")}
+        if "original_path" not in cs_cols:
+            conn.execute("ALTER TABLE custom_sources ADD COLUMN original_path TEXT")

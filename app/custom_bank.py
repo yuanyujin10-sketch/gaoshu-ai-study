@@ -16,6 +16,7 @@ from .db import connect
 from .utils import now_iso
 
 CUSTOM_DIR = config.DATA_DIR / "custom_cards"
+ORIGINAL_DIR = config.DATA_DIR / "custom_uploads"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 SUPPORTED_EXTS = {".pdf"} | IMAGE_EXTS
 MAX_CUSTOM_PAGES = max(1, int(getattr(config, "MAX_OCR_PAGES", 30) or 30))
@@ -77,6 +78,60 @@ def image_path(user_id: int, image_filename: str) -> Path:
     return _image_dir(user_id) / image_filename
 
 
+def original_path(user_id: int, source_id: int, ext: str = ".pdf") -> Path:
+    d = ORIGINAL_DIR / str(user_id)
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{source_id}{ext.lower()}"
+
+
+def save_original(user_id: int, source_id: int, filename: str, data: bytes) -> str:
+    ext = Path(filename).suffix.lower() or ".bin"
+    p = original_path(user_id, source_id, ext)
+    p.write_bytes(data)
+    rel = f"{user_id}/{p.name}"
+    with connect() as conn:
+        conn.execute("UPDATE custom_sources SET original_path = ? WHERE id = ? AND user_id = ?", (rel, source_id, user_id))
+        conn.commit()
+    return rel
+
+
+def source_page_image(user_id: int, source_id: int, page_no: int) -> tuple[bytes | None, str]:
+    """原始上传文件第 page_no 页的图片（PDF 渲染 / 图片直接返回）。"""
+    with connect() as conn:
+        src = conn.execute(
+            "SELECT * FROM custom_sources WHERE id = ? AND user_id = ?", (source_id, user_id)
+        ).fetchone()
+    if not src or not src["original_path"]:
+        return None, ""
+    p = ORIGINAL_DIR / src["original_path"]
+    if not p.exists():
+        return None, ""
+    ext = p.suffix.lower()
+    if ext in IMAGE_EXTS:
+        if page_no != 1:
+            return None, ""
+        mime = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".bmp": "image/bmp"}.get(ext, "image/png")
+        return p.read_bytes(), mime
+    if ext != ".pdf":
+        return None, ""
+    try:
+        import pymupdf
+    except Exception:  # noqa: BLE001
+        return None, ""
+    try:
+        doc = pymupdf.open(str(p))
+        if page_no < 1 or page_no > len(doc):
+            doc.close()
+            return None, ""
+        page = doc[page_no - 1]
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(1.7, 1.7), alpha=False)
+        data = pix.tobytes("png")
+        doc.close()
+        return data, "image/png"
+    except Exception:  # noqa: BLE001
+        return None, ""
+
+
 def create_source(user_id: int, filename: str, page_count: int = 0) -> int:
     with connect() as conn:
         cur = conn.execute(
@@ -97,6 +152,7 @@ def _source_dict(row) -> dict:
         "error": d.get("error"),
         "card_count": d.get("card_count", 0),
         "page_count": d.get("page_count", 0),
+        "has_original": bool(d.get("original_path")),
         "created_at": d["created_at"],
     }
 
@@ -156,6 +212,11 @@ def card_from_row(row) -> dict:
         "stem": d.get("text") or "",
         "solution": d.get("solution") or "",
         "combined": False,
+        "source_id": d.get("source_id"),
+        "page_y0": d.get("page_y0"),
+        "page_y1": d.get("page_y1"),
+        "source_pages": d.get("source_pages") or 0,
+        "has_original": bool(d.get("original_path")),
         "tags": tags,
         "created_at": d.get("created_at"),
     }
@@ -164,7 +225,7 @@ def card_from_row(row) -> dict:
 def get_card(user_id: int, card_id: str) -> dict | None:
     with connect() as conn:
         row = conn.execute(
-            "SELECT cc.*, cs.filename FROM custom_cards cc "
+            "SELECT cc.*, cs.filename, cs.original_path, cs.page_count AS source_pages FROM custom_cards cc "
             "JOIN custom_sources cs ON cs.id = cc.source_id "
             "WHERE cc.id = ? AND cc.user_id = ?",
             (card_id, user_id),
@@ -187,7 +248,7 @@ def list_cards(
         return [], 0
     with connect() as conn:
         rows = conn.execute(
-            "SELECT cc.*, cs.filename FROM custom_cards cc "
+            "SELECT cc.*, cs.filename, cs.original_path, cs.page_count AS source_pages FROM custom_cards cc "
             "JOIN custom_sources cs ON cs.id = cc.source_id "
             "WHERE cc.user_id = ? ORDER BY cc.source_id DESC, cc.seq ASC",
             (user_id,),
@@ -218,10 +279,11 @@ def list_cards(
 def delete_source(user_id: int, source_id: int) -> bool:
     with connect() as conn:
         row = conn.execute(
-            "SELECT id FROM custom_sources WHERE id = ? AND user_id = ?", (source_id, user_id)
+            "SELECT id, original_path FROM custom_sources WHERE id = ? AND user_id = ?", (source_id, user_id)
         ).fetchone()
         if not row:
             return False
+        original = row["original_path"]
         images = [
             r["image_filename"]
             for r in conn.execute(
@@ -234,6 +296,11 @@ def delete_source(user_id: int, source_id: int) -> bool:
     for name in images:
         try:
             image_path(user_id, name).unlink(missing_ok=True)
+        except OSError:
+            pass
+    if original:
+        try:
+            (ORIGINAL_DIR / original).unlink(missing_ok=True)
         except OSError:
             pass
     return True
@@ -407,7 +474,7 @@ def _items_from_page(img: Image.Image, lines: list[dict], page_no: int, last: di
         if last is not None:
             _append_region(last, img, 0, img.height, lines)
         elif len(whole_text.strip()) >= 20:
-            item = {"page_no": page_no, "image": None, "text": ""}
+            item = {"page_no": page_no, "page_y0": 0.0, "page_y1": 1.0, "image": None, "text": ""}
             _append_region(item, img, 0, img.height, lines)
             if item["image"] is not None:
                 new_items.append(item)
@@ -425,10 +492,11 @@ def _items_from_page(img: Image.Image, lines: list[dict], page_no: int, last: di
 
     for pos, li in enumerate(starts):
         y0 = tops[pos]
-        y1 = tops[pos + 1] if pos + 1 < len(starts) else img.height
+        # 下边界只取下一题题号行上方，不再用下一题的“公式上沿”，避免把本项公式/选项切掉
+        y1 = max(y0, lines[starts[pos + 1]]["y0"] - 8) if pos + 1 < len(starts) else img.height
         if y1 - y0 < 24:
             continue
-        item = {"page_no": page_no, "image": None, "text": ""}
+        item = {"page_no": page_no, "page_y0": y0 / max(1, img.height), "page_y1": y1 / max(1, img.height), "image": None, "text": ""}
         _append_region(item, img, y0, y1, lines)
         if item["image"] is not None:
             new_items.append(item)
@@ -500,7 +568,7 @@ def _items_from_vision(img: Image.Image, ranges: list[dict], lines: list[dict], 
         y1 = min(h, int(q["y1"] * h) + 6)
         if y1 - y0 < 24:
             continue
-        item = {"page_no": page_no, "image": None, "text": ""}
+        item = {"page_no": page_no, "page_y0": y0 / max(1, h), "page_y1": y1 / max(1, h), "image": None, "text": ""}
         _append_region(item, img, y0, y1, lines)
         if item["image"] is None:
             continue
@@ -573,6 +641,23 @@ def _slice_image(data: bytes, cfg: dict | None = None) -> list[dict]:
                 return items
     items, _last, _skip = _items_from_page(img, lines, 1, None, False)
     return items
+
+
+def source_file_page_count(filename: str, data: bytes) -> int:
+    ext = Path(filename).suffix.lower()
+    if ext in IMAGE_EXTS:
+        return 1
+    if ext == ".pdf":
+        try:
+            import pymupdf
+
+            doc = pymupdf.open(stream=data, filetype="pdf")
+            n = len(doc)
+            doc.close()
+            return n
+        except Exception:  # noqa: BLE001
+            return 0
+    return 0
 
 
 def slice_source(filename: str, data: bytes, cfg: dict | None = None) -> list[dict]:
@@ -697,6 +782,8 @@ def _annotate_items(items: list[dict], cfg: dict | None) -> list[dict]:
 
 def finish_upload(user_id: int, source_id: int, filename: str, data: bytes, cfg: dict | None) -> dict:
     try:
+        save_original(user_id, source_id, filename, data)
+        total_pages = source_file_page_count(filename, data)
         items = slice_source(filename, data, cfg)
         if not items:
             raise CustomBankError("没有识别出题目，请确认上传的是题目 PDF/图片，或图片清晰度足够")
@@ -719,14 +806,16 @@ def finish_upload(user_id: int, source_id: int, filename: str, data: bytes, cfg:
                 title = cls.get("title") or ((item.get("text") or "").strip().splitlines()[0][:40] if item.get("text") else "")
                 conn.execute(
                     "INSERT INTO custom_cards "
-                    "(id, source_id, user_id, seq, page_no, image_filename, title, text, solution, section_id, tags_json, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "(id, source_id, user_id, seq, page_no, page_y0, page_y1, image_filename, title, text, solution, section_id, tags_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         card_id,
                         source_id,
                         user_id,
                         idx,
                         int(item.get("page_no") or 0),
+                        item.get("page_y0"),
+                        item.get("page_y1"),
                         image_filename,
                         title,
                         (item.get("text") or "")[:8000],
@@ -737,7 +826,7 @@ def finish_upload(user_id: int, source_id: int, filename: str, data: bytes, cfg:
                     ),
                 )
                 cards.append(card_id)
-            page_count = max([int(x.get("page_no") or 0) for x in items] or [0])
+            page_count = total_pages or max([int(x.get("page_no") or 0) for x in items] or [0])
             conn.execute(
                 "UPDATE custom_sources SET status = 'done', error = NULL, card_count = ?, page_count = ? WHERE id = ?",
                 (len(cards), page_count, source_id),

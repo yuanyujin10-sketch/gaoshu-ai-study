@@ -119,7 +119,11 @@ def test_custom_upload_and_tags(client):
     assert quiz.json()["mode"] == "image_full"
 
     sources = client.get("/api/custom-bank/sources", headers=headers).json()
-    assert any(s["id"] == source_id and s["status"] == "done" for s in sources["items"])
+    assert any(s["id"] == source_id and s["status"] == "done" and s["has_original"] for s in sources["items"])
+    assert card["page_y0"] is not None and card["page_y1"] is not None
+    page = client.get(f"/api/custom-bank/sources/{source_id}/page/1", headers=headers)
+    assert page.status_code == 200, page.text
+    assert page.headers["content-type"].startswith("image/")
 
     deleted = client.delete(f"/api/custom-bank/sources/{source_id}", headers=headers)
     assert deleted.status_code == 200

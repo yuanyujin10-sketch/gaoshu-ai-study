@@ -1194,7 +1194,8 @@ function qcardHtml(card) {
       '</div>' +
       '<div class="chips" style="margin-top:6px">' +
         (!card.custom ? '<button class="btn small ghost" type="button" data-qpage="' + esc(card.id) + '">查看完整原书页</button>' :
-          '<span class="muted small">AI 识别切出的自定义题卡</span>') +
+          '<span class="muted small">AI 识别切出的自定义题卡</span>' +
+          (card.has_original ? '<button class="btn small ghost" type="button" data-qsource="' + esc(card.id) + '">查看原文件位置</button>' : '')) +
       '</div>' +
       (card.custom
         ? '<details class="qcard-sol"><summary>查看 AI 识别题干</summary><div class="md">' + mdToHtml(card.stem || '') + '</div></details>' +
@@ -1232,6 +1233,82 @@ function qcardHtml(card) {
     '</div>' + locLine + tagsLine + body + '</article>';
 }
 
+function openSourceLocator(card) {
+  const root = $('#modal-root');
+  if (!root) return;
+  const total = Math.max(1, Number(card.source_pages || 0) || 1);
+  let page = Math.max(1, Math.min(total, Number(card.pdf_page || card.page_no || 1)));
+  const cardPage = Number(card.pdf_page || card.page_no || 1);
+  let url = '';
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide source-modal">' +
+      '<h3>原文件位置</h3>' +
+      '<p class="muted small">' + esc(card.source_name || '自定义题库') + ' · 高亮框是当前题卡在原始页面中的位置</p>' +
+      '<div class="source-toolbar">' +
+        '<button class="btn small" id="source-prev" type="button">← 上一页</button>' +
+        '<span class="tag" id="source-page-label"></span>' +
+        '<button class="btn small" id="source-next" type="button">下一页 →</button>' +
+        '<span class="muted small" id="source-msg"></span>' +
+      '</div>' +
+      '<div class="source-view" id="source-view">' +
+        '<div class="source-page" id="source-page">' +
+          '<img id="source-img" alt="原文件页图">' +
+          '<div class="source-hl hidden" id="source-hl"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn" id="source-close" type="button">关闭</button></div>' +
+    '</div></div>';
+  const img = $('#source-img');
+  const view = $('#source-view');
+  const hl = $('#source-hl');
+  const label = $('#source-page-label');
+  const msg = $('#source-msg');
+  const close = () => {
+    if (url) URL.revokeObjectURL(url);
+    root.innerHTML = '';
+  };
+  const paint = () => {
+    label.textContent = '第 ' + page + ' / ' + total + ' 页';
+    const prev = $('#source-prev'); const next = $('#source-next');
+    if (prev) prev.disabled = page <= 1;
+    if (next) next.disabled = page >= total;
+  };
+  const load = async (next) => {
+    page = Math.max(1, Math.min(total, next));
+    paint();
+    msg.textContent = '正在加载原文件页…';
+    if (url) URL.revokeObjectURL(url);
+    url = '';
+    try {
+      url = await fetchAuthBlobUrl('/api/custom-bank/sources/' + Number(card.source_id) + '/page/' + page);
+      img.onload = () => {
+        msg.textContent = '';
+        if (page === cardPage && card.page_y0 != null && card.page_y1 != null) {
+          const y0 = Math.max(0, Math.min(1, Number(card.page_y0)));
+          const y1 = Math.max(y0, Math.min(1, Number(card.page_y1)));
+          hl.style.top = (y0 * 100) + '%';
+          hl.style.height = Math.max(1.5, (y1 - y0) * 100) + '%';
+          hl.classList.remove('hidden');
+          requestAnimationFrame(() => {
+            view.scrollTop = Math.max(0, hl.offsetTop - view.clientHeight / 3);
+          });
+        } else {
+          hl.classList.add('hidden');
+        }
+      };
+      img.onerror = () => { msg.textContent = '这一页图片加载失败'; };
+      img.src = url;
+    } catch (e) {
+      msg.textContent = e.message || '原文件页不可用';
+      hl.classList.add('hidden');
+    }
+  };
+  $('#source-prev').onclick = () => load(page - 1);
+  $('#source-next').onclick = () => load(page + 1);
+  $('#source-close').onclick = close;
+  load(page);
+}
+
 function bindQCardActions(root) {
   if (!root) return;
   $$('[data-qai]', root).forEach((b) => {
@@ -1244,6 +1321,14 @@ function bindQCardActions(root) {
   });
   $$('[data-qpage]', root).forEach((b) => {
     b.onclick = () => toggleQCardPage(b.dataset.qpage, root);
+  });
+  $$('[data-qsource]', root).forEach((b) => {
+    b.onclick = async () => {
+      try {
+        const card = await api('/api/bank/cards/' + encodeURIComponent(b.dataset.qsource));
+        openSourceLocator(card);
+      } catch (e) { toast(e.message, 'error'); }
+    };
   });
   $$('[data-qdrag]', root).forEach((d) => {
     d.addEventListener('dragstart', (ev) => {
