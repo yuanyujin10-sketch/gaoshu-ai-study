@@ -64,7 +64,7 @@ DEFAULT_INTRO = {
 
 QQ 群：**617896063**
 
-![高数复习 AI 助手交流群二维码](/static/intro/qq-group.png)
+![高数复习 AI 助手交流群二维码](/static/intro/qq-group.png?v=2)
 
 *扫码加入 QQ 群，获取使用帮助、反馈问题和交流复习经验。*
 """,
