@@ -1,6 +1,7 @@
 """依赖注入：当前登录用户、管理权限。"""
 from fastapi import Depends, Header, HTTPException
 
+from . import growth
 from .billing import is_active
 from .db import connect
 from .security import sha256_hex
@@ -46,6 +47,12 @@ def active_user(user: dict = Depends(current_user)) -> dict:
         raise _auth_error(
             "trial_expired",
             "试用已结束：开通套餐，或完成 3 条被采纳反馈 / 让 3 位同学打开分享链接后继续使用。",
+            status=403,
+        )
+    if not growth.gate_completed(user):
+        raise _auth_error(
+            "access_gate",
+            "使用前请先完成两个步骤：把专属链接转发给 3–5 位同学，并填写一份简单问卷。",
             status=403,
         )
     return user

@@ -170,6 +170,14 @@ CREATE TABLE IF NOT EXISTS share_visits (
   created_at TEXT NOT NULL,
   UNIQUE(user_id, visitor_token)
 );
+CREATE TABLE IF NOT EXISTS questionnaire_responses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  answers_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_questionnaire_user ON questionnaire_responses(user_id);
 """
 
 

@@ -117,6 +117,7 @@ DEFAULT_PRICING = {
         "suggestion_reward_percent": 10,
     },
     "growth": {
+        "access_gate_enabled": True,
         "trial_days": 3,
         "new_user_plan": "test",
         "feedback_required": 3,

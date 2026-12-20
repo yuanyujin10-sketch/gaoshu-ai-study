@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import ai, bank, extract, kb, llm
+from .. import ai, bank, extract, growth, kb, llm
 from ..billing import is_active
 from ..config import MAX_TEXT_CHARS, MAX_UPLOAD_MB
 from ..db import connect
@@ -131,6 +131,14 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
             detail={
                 "code": "trial_expired",
                 "message": "试用已结束：开通套餐，或完成反馈/分享任务后继续使用。",
+            },
+        )
+    if not growth.gate_completed(user):
+        raise HTTPException(
+            403,
+            detail={
+                "code": "access_gate",
+                "message": "使用 AI 老师前请先完成分享和简单问卷。",
             },
         )
     return ai.ask_builtin(

@@ -1,6 +1,8 @@
 """管理员接口：订单确认、反馈审核、兑换码、用户授权。"""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -33,6 +35,7 @@ class GrantIn(BaseModel):
 
 
 class GrowthIn(BaseModel):
+    access_gate_enabled: bool = True
     trial_days: int = 3
     new_user_plan: str = "test"
     feedback_required: int = 3
@@ -45,7 +48,7 @@ class GrowthIn(BaseModel):
 def overview():
     with connect() as conn:
         counts = {}
-        for table in ("users", "orders", "materials", "feedback", "redeem_codes"):
+        for table in ("users", "orders", "materials", "feedback", "redeem_codes", "questionnaire_responses"):
             counts[table] = conn.execute(f"SELECT COUNT(*) AS c FROM {table}").fetchone()["c"]
         counts["pending_orders"] = conn.execute(
             "SELECT COUNT(*) AS c FROM orders WHERE status = 'pending'"
@@ -102,6 +105,24 @@ def feedback_list(status: str = "all"):
                 "ORDER BY f.id DESC LIMIT 200"
             ).fetchall()
     return {"items": [dict(r) for r in rows]}
+
+
+@router.get("/surveys")
+def survey_responses():
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT q.*, u.username FROM questionnaire_responses q "
+            "JOIN users u ON u.id = q.user_id ORDER BY q.id DESC LIMIT 300"
+        ).fetchall()
+    items = []
+    for row in rows:
+        d = dict(row)
+        try:
+            d["answers"] = json.loads(d.pop("answers_json") or "{}")
+        except ValueError:
+            d["answers"] = {}
+        items.append(d)
+    return {"items": items}
 
 
 @router.post("/feedback/{feedback_id}/decision")
@@ -210,18 +231,21 @@ def set_growth(payload: GrowthIn):
         raise HTTPException(400, detail={"code": "bad_plan", "message": "新用户身份只能是 test 或 trial"})
     if not (1 <= payload.trial_days <= 30):
         raise HTTPException(400, detail={"code": "bad_days", "message": "试用天数需在 1–30 天"})
-    if not (1 <= payload.feedback_required <= 20) or not (1 <= payload.share_required <= 20):
-        raise HTTPException(400, detail={"code": "bad_required", "message": "任务数量需在 1–20"})
+    if not (1 <= payload.feedback_required <= 20):
+        raise HTTPException(400, detail={"code": "bad_required", "message": "反馈任务数量需在 1–20"})
+    if not (3 <= payload.share_required <= 5):
+        raise HTTPException(400, detail={"code": "bad_required", "message": "转发人数需在 3–5 人"})
     for field, value in (("share_url", payload.share_url), ("public_base_url", payload.public_base_url)):
         value = (value or "").strip()
         if value and not (value.startswith("http://") or value.startswith("https://")):
             raise HTTPException(400, detail={"code": "bad_url", "message": f"{field} 必须以 http:// 或 https:// 开头"})
     data = load_pricing()
     data["growth"] = {
+        "access_gate_enabled": bool(payload.access_gate_enabled),
         "trial_days": payload.trial_days,
         "new_user_plan": payload.new_user_plan,
         "feedback_required": payload.feedback_required,
-        "share_required": payload.share_required,
+        "share_required": max(3, min(5, int(payload.share_required or 3))),
         "share_url": payload.share_url.strip(),
         "public_base_url": payload.public_base_url.strip().rstrip("/"),
     }

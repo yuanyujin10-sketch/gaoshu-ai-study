@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>高数 AI 学习包</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%233b5bfd%22/><text x=%2250%22 y=%2272%22 font-size=%2266%22 text-anchor=%22middle%22 fill=%22white%22>∫</text></svg>">
-  <link rel="stylesheet" href="/static/styles.css?v=20261220-11">
+  <link rel="stylesheet" href="/static/styles.css?v=20261220-13">
   <script>
     window.MathJax = {
       tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] },
@@ -88,18 +88,13 @@
 <aside id="ai-panel" class="ai-panel hidden" aria-label="AI 老师">
   <div class="ai-panel-head">
     <div class="ai-panel-title">
-      <span class="ai-title">🤖 AI 助手</span>
+      <span class="ai-title">📚 AI 老师</span>
       <span id="ai-context" class="ai-context"></span>
     </div>
     <div class="ai-panel-actions">
-      <button id="ai-feedback-btn" class="btn small primary hidden" type="button" title="把问题整理成反馈/申诉提交给开发者">反馈 / 申诉</button>
       <button id="ai-new" class="btn small ghost" type="button" title="清空当前对话">新对话</button>
       <button id="ai-close" class="btn small ghost" type="button" title="收起面板">✕</button>
     </div>
-  </div>
-  <div class="ai-modes chips">
-    <button class="chip active" type="button" data-aimode="teacher">📚 AI 老师</button>
-    <button class="chip" type="button" data-aimode="support">💬 AI 客服</button>
   </div>
   <div id="ai-chat" class="ai-chat"></div>
   <div id="ai-quote" class="ai-quote hidden"></div>
@@ -116,10 +111,31 @@
   </div>
   <div class="ai-suggest chips" id="ai-suggest"></div>
 </aside>
+<!-- 独立 AI 客服 / 反馈面板 -->
+<button id="cs-fab" class="cs-fab hidden" type="button" title="AI 客服：使用问题 / 反馈建议">💬 AI 客服</button>
+<aside id="cs-panel" class="ai-panel cs-panel hidden" aria-label="AI 客服">
+  <div class="ai-panel-head">
+    <div class="ai-panel-title">
+      <span class="ai-title">💬 AI 客服</span>
+      <span class="ai-context">软件使用 · 反馈建议</span>
+    </div>
+    <div class="ai-panel-actions">
+      <button id="cs-feedback-btn" class="btn small primary" type="button" title="把问题整理成反馈/申诉提交给开发者">反馈 / 申诉</button>
+      <button id="cs-new" class="btn small ghost" type="button" title="清空客服对话">新对话</button>
+      <button id="cs-close" class="btn small ghost" type="button" title="收起客服面板">✕</button>
+    </div>
+  </div>
+  <div id="cs-chat" class="ai-chat"></div>
+  <div class="ai-input-row">
+    <textarea id="cs-input" placeholder="问软件怎么用、某个功能在哪里，或直接说遇到的问题…（Ctrl+Enter 发送）"></textarea>
+    <button id="cs-send" class="btn primary" type="button">发送</button>
+  </div>
+  <div class="ai-suggest chips" id="cs-suggest"></div>
+</aside>
 <button id="ai-select-btn" class="ai-select-btn hidden" type="button">引用问 AI</button>
 
 <div id="toast" class="toast hidden"></div>
 <div id="modal-root"></div>
-<script src="/static/app.js?v=20261220-11"></script>
+<script src="/static/app.js?v=20261220-13"></script>
 </body>
 </html>
