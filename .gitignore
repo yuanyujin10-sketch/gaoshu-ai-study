@@ -21,6 +21,10 @@ node_modules/
 dist/
 build/
 out/
+desktop/bin/
+desktop/obj/
+wv2data/
+desktop/wv2data/
 *.exe
 
 # 缓存与临时文件

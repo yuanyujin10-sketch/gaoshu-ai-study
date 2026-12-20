@@ -340,6 +340,288 @@ function copyText(text) {
   }
 }
 
+/* ============================================================ 全局语音输入（任何文本输入框 / 文本域 / 可编辑区） */
+let voiceTarget = null;
+let voiceListening = false;
+let voiceBusy = false;
+let voiceRecorder = null;
+let voiceStream = null;
+let voiceChunks = [];
+const nativeVoice = !!(window.chrome && window.chrome.webview);
+
+function isVoiceTarget(el) {
+  if (!el || !el.matches) return false;
+  if (el.matches('textarea')) return true;
+  if (el.matches('input[type=text], input[type=search], input[type=email], input[type=url], input[type=tel]')) return true;
+  return !!el.isContentEditable;
+}
+
+function insertVoiceText(text) {
+  if (!voiceTarget || !text) return;
+  const el = voiceTarget;
+  try {
+    if (el.isContentEditable) {
+      el.focus();
+      if (!document.execCommand('insertText', false, text)) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          range.insertNode(document.createTextNode(text));
+          range.collapse(false);
+        }
+      }
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    const start = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+    const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
+    const value = el.value || '';
+    el.value = value.slice(0, start) + text + value.slice(end);
+    el.selectionStart = el.selectionEnd = start + text.length;
+    el.focus();
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  } catch (e) { /* 忽略单个输入框插入失败 */ }
+}
+
+function setVoiceButton(text, listening) {
+  const btn = $('#voice-btn');
+  if (!btn) return;
+  btn.textContent = text;
+  btn.classList.toggle('listening', !!listening);
+}
+
+async function blobToWav16k(blob) {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) throw new Error('浏览器不支持音频处理');
+  const ctx = new Ctx();
+  let decoded;
+  try {
+    decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+  } finally {
+    try { await ctx.close(); } catch (e) { /* 忽略 */ }
+  }
+  const rate = 16000;
+  const frames = Math.max(1, Math.ceil(decoded.duration * rate));
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  let data;
+  if (Offline) {
+    const off = new Offline(1, frames, rate);
+    const src = off.createBufferSource();
+    src.buffer = decoded;
+    src.connect(off.destination);
+    src.start();
+    const rendered = await off.startRendering();
+    data = rendered.getChannelData(0);
+  } else {
+    data = decoded.getChannelData(0);
+  }
+  const buffer = new ArrayBuffer(44 + data.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + data.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, data.length * 2, true);
+  for (let i = 0; i < data.length; i++) {
+    const v = Math.max(-1, Math.min(1, data[i]));
+    view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+function startWebSpeechFallback() {
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Speech) {
+    voiceBusy = false;
+    setVoiceButton('🎤 语音输入', false);
+    toast('本机没有可用的语音识别：请确认服务器已安装本地语音模型', 'error');
+    return;
+  }
+  try {
+    const rec = new Speech();
+    rec.lang = 'zh-CN';
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    window.__voiceRecognition = rec;
+    rec.onstart = () => {
+      voiceListening = true;
+      voiceBusy = true;
+      setVoiceButton('🔴 正在听…', true);
+    };
+    rec.onresult = (ev) => {
+      const text = Array.from(ev.results || []).map((r) => (r[0] && r[0].transcript) || '').join('').trim();
+      if (text) {
+        insertVoiceText(text);
+        toast('语音已填入', 'success');
+      }
+    };
+    rec.onerror = (ev) => {
+      if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
+        toast('没有麦克风权限：请在浏览器/系统中允许本页面使用麦克风', 'error');
+      } else if (ev && ev.error === 'no-speech') {
+        toast('没有听到声音，请再说一次', 'error');
+      } else {
+        toast('语音识别失败：请下载本地语音模型，或检查麦克风/网络', 'error');
+      }
+    };
+    rec.onend = () => {
+      voiceListening = false;
+      voiceBusy = false;
+      setVoiceButton('🎤 语音输入', false);
+    };
+    rec.start();
+  } catch (e) {
+    voiceBusy = false;
+    toast('语音输入启动失败：' + (e.message || e), 'error');
+  }
+}
+
+async function startVoiceRecording() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    startWebSpeechFallback();
+    return;
+  }
+  voiceBusy = true;
+  setVoiceButton('正在准备麦克风…', true);
+  try {
+    voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    voiceChunks = [];
+    voiceRecorder = new MediaRecorder(voiceStream);
+    voiceRecorder.ondataavailable = (e) => { if (e.data && e.data.size) voiceChunks.push(e.data); };
+    voiceRecorder.onstop = async () => {
+      const stream = voiceStream;
+      voiceStream = null;
+      voiceRecorder = null;
+      try { stream && stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* 忽略 */ }
+      setVoiceButton('识别中…', true);
+      try {
+        const blob = new Blob(voiceChunks, { type: (voiceChunks[0] && voiceChunks[0].type) || 'audio/webm' });
+        if (!blob.size) { setVoiceButton('🎤 语音输入', false); voiceBusy = false; toast('没有录到声音', 'error'); return; }
+        const wav = await blobToWav16k(blob);
+        const fd = new FormData();
+        fd.append('audio', wav, 'voice.wav');
+        const r = await api('/api/voice/transcribe', { method: 'POST', body: fd });
+        const text = (r.text || '').trim();
+        if (text) {
+          insertVoiceText(text);
+          toast('语音已填入', 'success');
+          voiceBusy = false;
+          setVoiceButton('🎤 语音输入', false);
+        } else {
+          voiceBusy = false;
+          setVoiceButton('🎤 语音输入', false);
+          toast('没有识别出文字，请靠近麦克风再说一次', 'error');
+        }
+      } catch (e) {
+        voiceBusy = false;
+        if (e && (e.code === 'voice_unavailable' || e.network)) {
+          startWebSpeechFallback();
+        } else {
+          setVoiceButton('🎤 语音输入', false);
+          toast('语音识别失败：' + (e.message || e), 'error');
+        }
+      }
+    };
+    voiceRecorder.start();
+    setVoiceButton('🔴 录音中，点此结束', true);
+  } catch (e) {
+    voiceBusy = false;
+    setVoiceButton('🎤 语音输入', false);
+    if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
+      toast('没有麦克风权限：请在浏览器/系统中允许本页面使用麦克风', 'error');
+    } else if (e && e.name === 'NotFoundError') {
+      toast('没有找到麦克风设备', 'error');
+    } else {
+      toast('无法启动录音：' + (e.message || e), 'error');
+    }
+  }
+}
+
+function initVoiceInput() {
+  const btn = $('#voice-btn');
+  if (!btn) return;
+  document.addEventListener('focusin', (ev) => {
+    if (isVoiceTarget(ev.target)) voiceTarget = ev.target;
+  });
+  if (nativeVoice && !window.__nativeVoiceBound) {
+    window.__nativeVoiceBound = true;
+    window.chrome.webview.addEventListener('message', (ev) => {
+      let data = ev && ev.data;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch (e) { return; }
+      }
+      if (!data || !data.type) return;
+      if (data.type === 'voice-state') {
+        if (data.state === 'listening') {
+          voiceListening = true;
+          voiceBusy = true;
+          setVoiceButton('🔴 正在听…', true);
+        } else {
+          voiceListening = false;
+          voiceBusy = false;
+          setVoiceButton('🎤 语音输入', false);
+        }
+      } else if (data.type === 'voice-result') {
+        voiceListening = false;
+        voiceBusy = false;
+        setVoiceButton('🎤 语音输入', false);
+        const text = (data.text || '').trim();
+        if (text) {
+          insertVoiceText(text);
+          toast('语音已填入', 'success');
+        } else {
+          toast('没有识别出文字，请靠近麦克风再说一次', 'error');
+        }
+      } else if (data.type === 'voice-error') {
+        voiceListening = false;
+        voiceBusy = false;
+        setVoiceButton('🎤 语音输入', false);
+        toast('语音识别失败：' + (data.message || '请检查麦克风'), 'error');
+      }
+    });
+  }
+  btn.onclick = () => {
+    if (nativeVoice) {
+      if (voiceListening || voiceBusy) {
+        try { window.chrome.webview.postMessage({ type: 'voice-stop' }); } catch (e) { /* 忽略 */ }
+        voiceListening = false;
+        voiceBusy = false;
+        setVoiceButton('🎤 语音输入', false);
+        return;
+      }
+      if (!voiceTarget) { toast('先点一下要填写的输入框，再点语音输入', 'error'); return; }
+      voiceBusy = true;
+      setVoiceButton('正在准备麦克风…', true);
+      try { window.chrome.webview.postMessage({ type: 'voice-start' }); }
+      catch (e) { voiceBusy = false; setVoiceButton('🎤 语音输入', false); toast('桌面语音启动失败', 'error'); }
+      return;
+    }
+    if (voiceRecorder && voiceRecorder.state === 'recording') {
+      try { voiceRecorder.stop(); } catch (e) { /* 忽略 */ }
+      return;
+    }
+    if (voiceListening) {
+      try { window.__voiceRecognition && window.__voiceRecognition.stop(); } catch (e) { /* 忽略 */ }
+      return;
+    }
+    if (voiceBusy) return;
+    if (!voiceTarget) { toast('先点一下要填写的输入框，再点语音输入', 'error'); return; }
+    startVoiceRecording();
+  };
+}
+
 /* ============================================================ 状态与接口 */
 const state = {
   token: localStorage.getItem('gs_token') || '',
@@ -357,8 +639,8 @@ const state = {
   bankFilter: null,
   currentLecture: null,
   lectureDetail: null,
-  ai: { messages: [], quote: '', image: '', context: '', sending: false, mode: 'teacher', saved: {} },
-  cs: { messages: [], sending: false },
+  ai: { messages: [], quote: '', image: '', context: '', sending: false, mode: 'teacher', saved: {}, sessionId: '' },
+  cs: { messages: [], sending: false, sessionId: '' },
   quiz: null,
   account: null,
   providers: null,
@@ -384,6 +666,84 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+
+function newAISessionId() {
+  try {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  } catch (e) { /* fall through */ }
+  return 's-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+function ensureSession(holder) {
+  if (!holder.sessionId) holder.sessionId = newAISessionId();
+  return holder.sessionId;
+}
+
+function logActivity(kind, action, detail, page) {
+  if (!state.token) return;
+  api('/api/activity/event', {
+    method: 'POST',
+    body: { kind: kind || 'action', action: action || '', detail: String(detail || '').slice(0, 1000), page: page || state.view || '' },
+  }).catch(() => {});
+}
+
+async function loadAIHistories() {
+  try {
+    const [t, s] = await Promise.all([
+      api('/api/activity/ai/latest?mode=teacher'),
+      api('/api/activity/ai/latest?mode=support'),
+    ]);
+    state.ai.messages = (t.messages || []).map((m) => ({ role: m.role, content: m.content }));
+    state.ai.sessionId = t.session_id || '';
+    state.cs.messages = (s.messages || []).map((m) => ({ role: m.role, content: m.content }));
+    state.cs.sessionId = s.session_id || '';
+    if (!state.ai.sessionId) state.ai.sessionId = newAISessionId();
+    if (!state.cs.sessionId) state.cs.sessionId = newAISessionId();
+    renderAIPanel();
+    renderCSPanel();
+  } catch (e) { /* 历史加载失败不影响聊天 */ }
+}
+
+async function openAIHistory(mode) {
+  const root = $('#modal-root');
+  if (!root) return;
+  mode = mode === 'support' ? 'support' : 'teacher';
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide">' +
+      '<h3>' + (mode === 'support' ? 'AI 客服历史' : 'AI 老师历史') + '</h3>' +
+      '<p class="muted small">历史对话保存在服务器；点一条会加载到对应面板。</p>' +
+      '<div id="ai-history-list"><div class="empty"><span class="spinner"></span>加载中…</div></div>' +
+      '<div class="row"><button class="btn" id="ai-history-close" type="button">关闭</button></div>' +
+    '</div></div>';
+  const list = $('#ai-history-list');
+  $('#ai-history-close').onclick = () => { root.innerHTML = ''; };
+  try {
+    const r = await api('/api/activity/ai/sessions?mode=' + mode + '&limit=30');
+    const items = r.items || [];
+    list.innerHTML = items.length
+      ? items.map((s) => '<button class="btn" type="button" data-ai-session="' + esc(s.session_id) + '" ' +
+          'style="display:block;width:100%;text-align:left;margin-bottom:8px;white-space:normal">' +
+          '<strong>' + esc(String(s.last_at || '').slice(0, 16).replace('T', ' ')) + '</strong>' +
+          ' <span class="muted small">· ' + esc(s.message_count) + ' 条</span>' +
+          '<div class="muted small">' + esc(s.preview || '（无预览）') + '</div></button>').join('')
+      : '<div class="empty">还没有保存的对话</div>';
+    $$('#ai-history-list [data-ai-session]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          const h = await api('/api/activity/ai/history?mode=' + mode + '&session_id=' + encodeURIComponent(b.dataset.aiSession));
+          const msgs = (h.items || []).map((m) => ({ role: m.role, content: m.content }));
+          if (mode === 'support') { state.cs.messages = msgs; state.cs.sessionId = b.dataset.aiSession; }
+          else { state.ai.messages = msgs; state.ai.sessionId = b.dataset.aiSession; }
+          root.innerHTML = '';
+          if (mode === 'support') { toggleCSPanel(true); renderCSPanel(); }
+          else { toggleAIPanel(true); renderAIPanel(); }
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+  } catch (e) {
+    list.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
 
 function selectedSectionsKey() {
   // v2：右侧勾选语义改为“用户确认会考”，旧的自动勾选缓存不再继承
@@ -504,7 +864,9 @@ function setSession(token, user) {
   state.onboardingShown = false;
   state.onboardingSkipped = false;
   state.quiz = defaultQuizState();
-  state.cs = { messages: [], sending: false };
+  state.cs = { messages: [], sending: false, sessionId: '' };
+  state.ai.messages = [];
+  state.ai.sessionId = '';
   localStorage.setItem('gs_token', token);
   showApp();
 }
@@ -529,7 +891,8 @@ function logoutLocal() {
   const csPanel = $('#cs-panel');
   if (csPanel) csPanel.classList.add('hidden');
   document.body.classList.remove('cs-open');
-  if (state.cs) state.cs.messages = [];
+  if (state.cs) { state.cs.messages = []; state.cs.sessionId = ''; }
+  if (state.ai) { state.ai.messages = []; state.ai.sessionId = ''; }
   const aiSel = $('#ai-select-btn');
   if (aiSel) aiSel.classList.add('hidden');
   $('#app-view').classList.add('hidden');
@@ -608,8 +971,9 @@ function showNormalApp() {
   if (aiFab) aiFab.classList.remove('hidden');
   const csFab = $('#cs-fab');
   if (csFab) csFab.classList.remove('hidden');
-  if (EMBED) { openEmbeddedView(); return; }
+  if (EMBED) { openEmbeddedView(); loadAIHistories(); return; }
   showView('dashboard');
+  loadAIHistories();
 }
 
 /* 首次进入（没有 API Key）时：只让用户粘贴一个 DeepSeek API Key，自动配好文字+视觉两个模型 */
@@ -907,6 +1271,7 @@ const NAV = [
   { id: 'dashboard', label: '应考首页', icon: '🏠' },
   { id: 'analysis', label: '考情分析', icon: '📊' },
   { id: 'plan', label: '智能生成复习计划', icon: '🗓️' },
+  { id: 'report', label: '学习报告', icon: '📈' },
   { id: 'lectures', label: '速成课', icon: '🎬' },
   { id: 'quiz', label: '抽题模式', icon: '🎲' },
   { id: 'mock', label: '模拟卷生成', icon: '📝' },
@@ -944,6 +1309,7 @@ const VIEW_LABELS = {
   quiz: '抽题模式',
   analysis: '考情分析',
   plan: '智能生成复习计划',
+  report: '学习报告',
   lectures: '速成课',
   mock: '模拟卷生成',
   key: '我的 API Key',
@@ -960,6 +1326,7 @@ async function showView(view) {
   }
   state.view = view;
   setAIContext(VIEW_LABELS[view] || '');
+  logActivity('page', view, VIEW_LABELS[view] || view, view);
   buildSidebar();
   const main = $('#main');
   main.innerHTML = '<div class="empty"><span class="spinner"></span>加载中…</div>';
@@ -1019,6 +1386,7 @@ async function viewDashboard() {
     '<div class="card"><h3>检查通过后，从这里开始</h3><div class="chips">' +
       '<button class="btn small" data-go="analysis">考情分析</button>' +
       '<button class="btn small" data-go="plan">智能生成复习计划</button>' +
+      '<button class="btn small" data-go="report">学习报告</button>' +
       '<button class="btn small" data-go="mock">生成模拟卷</button>' +
       '<button class="btn small" data-go="points">打开课本</button>' +
       '<button class="btn small" data-go="bank">题库</button>' +
@@ -2759,6 +3127,7 @@ async function viewAnalysis() {
       hint += '；报告已保存，点开查看。';
       $('#mat-hint').textContent = hint;
       toast(failed.length ? '部分文件分析失败' : '分析完成', failed.length ? 'error' : 'success');
+      logActivity('action', 'upload_material', files.map((f) => f.name).join('、'), 'analysis');
       openMaterialReportModal(reports, { failures: failed, title: files.length > 1 ? '本次资料分析报告（' + okCount + ' 个文件）' : '资料分析报告' });
     } finally {
       btn.disabled = false;
@@ -2865,6 +3234,81 @@ async function loadPlanList() {
     });
   } catch (e) {
     el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
+
+async function viewLearningReport() {
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>学习报告</h2>' +
+      '<div class="sub">根据打开页面、学习动作和 AI 对话记录生成学习报告 / 笔记；报告可导出 Markdown</div></div></div>' +
+    '<div class="card">' +
+      '<h3>生成学习报告 / 笔记</h3>' +
+      '<p class="muted small">活动日志和 AI 对话都保存在服务器；生成时会一起交给 AI（没有配置 API Key 时使用离线模板）。</p>' +
+      '<div class="toolbar">' +
+        '<select id="report-days"><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option><option value="365">最近一年</option></select>' +
+        '<button class="btn primary" id="btn-gen-report" type="button">生成学习报告</button>' +
+        '<button class="btn" id="btn-export-report" type="button" disabled>导出 Markdown</button>' +
+      '</div>' +
+      '<div class="muted small" id="report-ai-note" style="margin-top:8px"></div>' +
+      '<div id="report-output" class="result-box" style="margin-top:10px;min-height:120px"><div class="empty">点「生成学习报告」开始</div></div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h3>最近学习日志</h3>' +
+      '<div class="chips" style="margin-bottom:8px">' +
+        '<button class="btn small" id="btn-report-ai-teacher" type="button">AI 老师历史</button>' +
+        '<button class="btn small" id="btn-report-ai-support" type="button">AI 客服历史</button>' +
+      '</div>' +
+      '<div id="activity-list"><div class="empty"><span class="spinner"></span>加载中…</div></div>' +
+    '</div>';
+  let currentMarkdown = '';
+  const out = $('#report-output');
+  const note = $('#report-ai-note');
+  const exportBtn = $('#btn-export-report');
+  $('#btn-gen-report').onclick = async () => {
+    const btn = $('#btn-gen-report');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>生成中…';
+    try {
+      const r = await api('/api/activity/report', { method: 'POST', body: { days: Number($('#report-days').value) } });
+      currentMarkdown = r.markdown || '';
+      out.innerHTML = mdToHtml(currentMarkdown) || '<div class="empty">暂无内容</div>';
+      renderMath(out);
+      exportBtn.disabled = !currentMarkdown;
+      note.textContent = (r.ai_used ? 'AI 已结合日志与对话生成' : '使用离线模板生成（配置 API Key 后可让 AI 写得更细）') +
+        ' · 活动 ' + (r.events || 0) + ' 条 · AI 消息 ' + (r.ai_messages || 0) + ' 条';
+      logActivity('report', 'view_learning_report', '最近 ' + (r.days || 7) + ' 天', 'report');
+    } catch (e) {
+      out.innerHTML = '<div class="notice red">' + esc(e.message) + '</div>';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '生成学习报告';
+    }
+  };
+  exportBtn.onclick = () => {
+    if (!currentMarkdown) return;
+    const blob = new Blob([currentMarkdown], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '学习报告-' + new Date().toISOString().slice(0, 10) + '.md';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('已导出 Markdown', 'success');
+  };
+  $('#btn-report-ai-teacher').onclick = () => openAIHistory('teacher');
+  $('#btn-report-ai-support').onclick = () => openAIHistory('support');
+  try {
+    const r = await api('/api/activity/events?limit=100&days=30');
+    const items = r.items || [];
+    const list = $('#activity-list');
+    list.innerHTML = items.length
+      ? items.map((e) => '<div class="kv"><span><span class="tag gray">' + esc(e.kind) + '</span> ' +
+          esc(e.action) + (e.detail ? ' · ' + esc(e.detail) : '') + '</span>' +
+          '<span class="muted small">' + esc(String(e.created_at || '').slice(0, 16).replace('T', ' ')) + '</span></div>').join('')
+      : '<div class="empty">暂无学习日志</div>';
+  } catch (e) {
+    $('#activity-list').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
   }
 }
 
@@ -2976,6 +3420,7 @@ function openChildModule(target, sections, lectureId, title) {
     '</div>';
   layer.querySelector('[data-child-back]').onclick = () => layer.remove();
   root.appendChild(layer);
+  logActivity('learn', 'open_' + target, title || label, state.view);
 }
 
 function openPlanAction(ids, target, lectureId) {
@@ -3049,6 +3494,7 @@ function openMaterialReportModal(items, opts = {}) {
     renderMath(box);
     bindMaterialActions(box);
   }
+  logActivity('report', 'view_material_report', title, state.view);
   const close = () => closeReportModal();
   const top = $('#report-close-top');
   const bottom = $('#report-close-bottom');
@@ -3123,6 +3569,7 @@ function openPlanReportModal(plan) {
     });
   }
   const close = () => closeReportModal();
+  logActivity('report', 'view_plan_report', plan.title || '复习计划', state.view);
   const top = $('#report-close-top');
   const bottom = $('#report-close-bottom');
   if (top) top.onclick = close;
@@ -3498,6 +3945,7 @@ async function csSend() {
         page_context: '当前页面：' + (state.view || ''),
         history,
         mode: 'support',
+        session_id: ensureSession(state.cs),
         image: '',
       },
     });
@@ -3534,7 +3982,9 @@ function initCSPanel() {
   if (!$('#cs-panel')) return;
   $('#cs-fab').onclick = () => toggleCSPanel(true);
   $('#cs-close').onclick = () => toggleCSPanel(false);
-  $('#cs-new').onclick = () => { state.cs.messages = []; renderCSPanel(); };
+  const csHistoryBtn = $('#cs-history-btn');
+  if (csHistoryBtn) csHistoryBtn.onclick = () => openAIHistory('support');
+  $('#cs-new').onclick = () => { state.cs.messages = []; state.cs.sessionId = newAISessionId(); renderCSPanel(); };
   $('#cs-send').onclick = csSend;
   const input = $('#cs-input');
   if (input) input.onkeydown = (ev) => {
@@ -3892,8 +4342,11 @@ function initAIPanel() {
   if (!$('#ai-panel')) return;
   $('#ai-fab').onclick = () => toggleAIPanel(true);
   $('#ai-close').onclick = () => toggleAIPanel(false);
+  const aiHistoryBtn = $('#ai-history-btn');
+  if (aiHistoryBtn) aiHistoryBtn.onclick = () => openAIHistory('teacher');
   $('#ai-new').onclick = () => {
     state.ai.messages = [];
+    state.ai.sessionId = newAISessionId();
     if (state.ai.saved) state.ai.saved[state.ai.mode] = [];
     state.ai.quote = '';
     state.ai.image = '';
@@ -4036,6 +4489,7 @@ async function aiSend() {
         page_context: state.ai.context || '',
         history,
         mode: 'teacher',
+        session_id: ensureSession(state.ai),
         image: image || '',
       },
     });
@@ -4583,10 +5037,11 @@ async function viewBilling() {
 
 /* ============================================================ 管理后台 */
 async function viewAdmin() {
-  const [ov, orders, fb, codes, sup, gro, surveys] = await Promise.all([
+  const [ov, orders, fb, codes, sup, gro, surveys, act, ailog] = await Promise.all([
     api('/api/admin/overview'), api('/api/admin/orders?status=pending'),
     api('/api/admin/feedback?status=pending'), api('/api/admin/codes'),
     api('/api/admin/support/tickets'), api('/api/admin/growth'), api('/api/admin/surveys'),
+    api('/api/admin/activity?limit=100&days=30'), api('/api/admin/ai-history?limit=100'),
   ]);
   const growthCfg = gro.growth || {};
   const growthCounts = gro.counts || {};
@@ -4618,6 +5073,26 @@ async function viewAdmin() {
         '<button class="btn primary" id="btn-growth-save" type="button">保存设置</button>' +
         '<button class="btn" id="btn-convert-test" type="button"' + ((growthCounts.test_users || 0) ? '' : ' disabled') + '>把测试服全部转为普通用户</button>' +
       '</div><div id="growth-msg"></div>' +
+    '</div>' +
+    '<div class="grid cols-2">' +
+      '<div class="card"><h3>用户学习日志（最近 30 天）</h3>' +
+        '<p class="muted small">记录打开的页面、学习动作、资料/计划/子窗口操作；最新在前。</p>' +
+        (act.items.length
+          ? act.items.slice(0, 60).map((e) => '<div class="kv"><span><strong>' + esc(e.username) + '</strong> · ' +
+              '<span class="tag gray">' + esc(e.kind) + '</span> ' + esc(e.action) +
+              (e.detail ? ' · ' + esc(String(e.detail).slice(0, 160)) : '') +
+              '</span><span class="muted small">' + esc(String(e.created_at || '').slice(0, 16).replace('T', ' ')) + '</span></div>').join('')
+          : '<div class="empty">暂无学习日志</div>') +
+      '</div>' +
+      '<div class="card"><h3>AI 对话日志（最近 100 条）</h3>' +
+        '<p class="muted small">AI 老师 / AI 客服的用户问题和回答都会保存；更完整的按用户报告见「学习报告」页面。</p>' +
+        (ailog.items.length
+          ? ailog.items.slice(0, 60).map((m) => '<div class="kv"><span><strong>' + esc(m.username) + '</strong> ' +
+              '<span class="tag ' + (m.mode === 'support' ? 'green' : 'amber') + '">' + (m.mode === 'support' ? '客服' : '老师') + '</span> ' +
+              (m.role === 'user' ? '问' : '答') + '：' + esc(String(m.content || '').slice(0, 220)) +
+              '</span><span class="muted small">' + esc(String(m.created_at || '').slice(0, 16).replace('T', ' ')) + '</span></div>').join('')
+          : '<div class="empty">暂无 AI 对话日志</div>') +
+      '</div>' +
     '</div>' +
     '<div class="card"><h3>待确认订单</h3>' +
       (orders.orders.length
@@ -4894,6 +5369,7 @@ const VIEWS = {
   quiz: viewQuiz,
   analysis: viewAnalysis,
   plan: viewPlan,
+  report: viewLearningReport,
   mock: viewMock,
   lectures: viewLectures,
   key: viewKey,
@@ -4907,6 +5383,7 @@ async function init() {
   bindAuth();
   initAIPanel();
   initCSPanel();
+  initVoiceInput();
   bindPlanFileDrop();
   bindBankFileDrop();
   const params = new URLSearchParams(location.search);

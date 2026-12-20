@@ -178,6 +178,29 @@ CREATE TABLE IF NOT EXISTS questionnaire_responses (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_questionnaire_user ON questionnaire_responses(user_id);
+CREATE TABLE IF NOT EXISTS activity_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT,
+  page TEXT,
+  meta_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_user_time ON activity_logs(user_id, created_at);
+CREATE TABLE IF NOT EXISTS ai_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  page_context TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_messages_user_time ON ai_messages(user_id, mode, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_messages_session ON ai_messages(user_id, mode, session_id);
 """
 
 

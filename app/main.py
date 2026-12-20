@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from . import bank, kb
 from .config import STATIC_DIR
 from .db import init_db
-from .routers import access, account, admin, auth, bank as bank_router, billing, custom_bank, mock_exam, preflight, share, study, support
+from .routers import access, account, activity as activity_router, admin, auth, bank as bank_router, billing, custom_bank, mock_exam, preflight, share, study, support, voice
 
 
 @asynccontextmanager
@@ -25,6 +25,8 @@ app = FastAPI(title="高数 AI 学习包", version="1.0.0", lifespan=lifespan)
 
 app.include_router(auth.router)
 app.include_router(access.router)
+app.include_router(activity_router.router)
+app.include_router(voice.router)
 app.include_router(account.router)
 app.include_router(study.router)
 app.include_router(mock_exam.router)

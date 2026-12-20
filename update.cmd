@@ -8,3 +8,13 @@ if errorlevel 1 (
   exit /b 1
 )
 echo 依赖已就绪。
+if exist "desktop\app.csproj" (
+  where dotnet >nul 2>nul
+  if not errorlevel 1 (
+    echo 正在更新 Windows 桌面版...
+    call "%~dp0build-desktop.cmd"
+  )
+) else (
+  echo 未找到 desktop\app.csproj，跳过桌面版构建。
+)
+exit /b 0

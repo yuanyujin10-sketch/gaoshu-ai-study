@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import ai, bank, extract, growth, kb, llm
+from .. import activity, ai, bank, extract, growth, kb, llm
 from ..billing import is_active
 from ..config import MAX_TEXT_CHARS, MAX_UPLOAD_MB
 from ..db import connect
@@ -32,6 +32,7 @@ class AskIn(BaseModel):
     page_context: str = ""
     history: list[dict] = []
     mode: str = "teacher"  # teacher=AI 老师（数学）；support=AI 客服（软件帮助）
+    session_id: str = ""
     image: str = ""  # 用户上传/拖入的图片（data URL，仅 AI 老师模式使用）
 
 
@@ -124,7 +125,9 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
             history.append({"role": role, "content": content})
     if payload.mode == "support":
         # AI 客服/帮助始终可用（付费墙下也一样），离线帮助不消耗任何额度
-        return ai.ask_support(_cfg(user), q, page_context=page_context, history=history)
+        answer = ai.ask_support(_cfg(user), q, page_context=page_context, history=history)
+        activity.log_ai_turn(user["id"], payload.session_id, "support", q, answer.get("answer") or "", page_context)
+        return answer
     if not is_active(user):
         raise HTTPException(
             403,
@@ -141,7 +144,7 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
                 "message": "使用 AI 老师前请先完成分享和简单问卷。",
             },
         )
-    return ai.ask_builtin(
+    answer = ai.ask_builtin(
         _cfg(user),
         q,
         selected_text=selected,
@@ -149,6 +152,8 @@ def ask(payload: AskIn, user: dict = Depends(current_user)):
         history=history,
         image=image,
     )
+    activity.log_ai_turn(user["id"], payload.session_id, "teacher", q, answer.get("answer") or "", page_context)
+    return answer
 
 
 # ---------------------------------------------------------------- 考情与复习计划

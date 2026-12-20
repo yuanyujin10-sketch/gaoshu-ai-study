@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import billing, growth
+from .. import activity, billing, growth
 from ..config import load_pricing, save_pricing
 from ..db import connect
 from ..deps import admin_user, public_user
@@ -105,6 +105,16 @@ def feedback_list(status: str = "all"):
                 "ORDER BY f.id DESC LIMIT 200"
             ).fetchall()
     return {"items": [dict(r) for r in rows]}
+
+
+@router.get("/activity")
+def activity_log(limit: int = 200, days: int | None = None, user_id: int | None = None, kind: str = ""):
+    return {"items": activity.all_events(limit=limit, days=days, user_id=user_id, kind=kind)}
+
+
+@router.get("/ai-history")
+def admin_ai_history(limit: int = 200, user_id: int | None = None, mode: str = ""):
+    return {"items": activity.all_ai_recent(limit=limit, user_id=user_id, mode=mode)}
 
 
 @router.get("/surveys")
