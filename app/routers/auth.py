@@ -1,6 +1,7 @@
 """账号：注册、登录（单设备）、登出、找回密码、修改密码。"""
 from __future__ import annotations
 
+import os
 import re
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -81,6 +82,43 @@ def _active_sessions(conn, user_id: int):
 
 def _revoke_all(conn, user_id: int) -> None:
     conn.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND revoked = 0", (user_id,))
+
+
+@router.post("/local")
+def local_login():
+    """Windows 本地版：自动创建/复用本机单用户并登录，不暴露给在线部署。"""
+    if os.environ.get("GAOSHU_LOCAL_MODE") != "1":
+        raise HTTPException(404, detail={"code": "not_found", "message": "本地模式未启用"})
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE username = 'local'").fetchone()
+        if row is None:
+            code = new_referral_code()
+            while conn.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
+                code = new_referral_code()
+            cur = conn.execute(
+                "INSERT INTO users (username, password_hash, email, recovery_question, recovery_answer_hash, "
+                "is_admin, referral_code, referred_by, discount_percent, plan, plan_expires_at, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    "local",
+                    hash_password(new_token()),
+                    None,
+                    None,
+                    None,
+                    1,
+                    code,
+                    None,
+                    0,
+                    "admin",
+                    None,
+                    now_iso(),
+                ),
+            )
+            user_id = cur.lastrowid
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        token = _start_session(conn, row["id"], "local-app", "本地版")
+        conn.commit()
+    return {"token": token, "user": public_user(row)}
 
 
 @router.post("/register")

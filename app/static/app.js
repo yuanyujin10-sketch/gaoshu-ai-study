@@ -5588,6 +5588,16 @@ async function init() {
       return;
     }
   }
+  // Windows 本地版：第一次打开自动建立本机单用户，无需注册/分享/问卷。
+  try {
+    const local = await api('/api/auth/local', { method: 'POST', body: {} });
+    if (local && local.token && local.user) {
+      setSession(local.token, local.user);
+      return;
+    }
+  } catch (e) {
+    // 在线部署没有本地登录接口，继续显示正常登录页。
+  }
   logoutLocal();
 }
 
