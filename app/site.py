@@ -59,12 +59,20 @@ DEFAULT_INTRO = {
 ![AI 老师与 AI 客服](/static/intro/04-ai.png)
 
 *AI 老师负责讲高数，AI 客服负责软件使用和反馈；两个面板可以同时打开、拖动和缩放。*
+
+## 加入交流群
+
+QQ 群：**617896063**
+
+![高数复习 AI 助手交流群二维码](/static/intro/qq-group.png)
+
+*扫码加入 QQ 群，获取使用帮助、反馈问题和交流复习经验。*
 """,
     "cta_text": "立即在线使用",
     "cta_url": "/",
     "download_text": "下载 Windows 桌面版",
     "download_url": "/download/windows",
-    "contact": "软件内右下角「AI 客服」→「反馈 / 申诉」",
+    "contact": "QQ 群：617896063\n软件内右下角「AI 客服」→「反馈 / 申诉」",
     "share_desc": "一个能看课、刷题、做计划、生成模拟卷和问 AI 的高数学习工具。",
 }
 
