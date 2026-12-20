@@ -347,6 +347,7 @@ const state = {
   taxonomy: null,
   view: 'dashboard',
   selectedSections: [],
+  planFocus: '',
   materialFiles: [],
   customFiles: [],
   pendingPoint: null,
@@ -382,6 +383,8 @@ function defaultQuizState() {
 }
 state.quiz = defaultQuizState();
 
+const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+
 function selectedSectionsKey() {
   // v2：右侧勾选语义改为“用户确认会考”，旧的自动勾选缓存不再继承
   return 'gs_plan_sections_v2' + (state.user && state.user.id ? '_' + state.user.id : '');
@@ -400,6 +403,21 @@ function saveSelectedSections() {
   try {
     localStorage.setItem(selectedSectionsKey(), JSON.stringify(state.selectedSections));
   } catch (e) { /* 忽略本地存储失败 */ }
+}
+
+function planFocusKey() {
+  return 'gs_plan_focus_v1' + (state.user && state.user.id ? '_' + state.user.id : '');
+}
+
+function loadPlanFocus() {
+  try {
+    state.planFocus = localStorage.getItem(planFocusKey()) || '';
+  } catch (e) { state.planFocus = ''; }
+}
+
+function savePlanFocus(value) {
+  state.planFocus = String(value || '');
+  try { localStorage.setItem(planFocusKey(), state.planFocus); } catch (e) { /* 忽略 */ }
 }
 
 function sameSectionIds(a, b) {
@@ -526,6 +544,7 @@ function showApp() {
   $('#auth-view').classList.add('hidden');
   $('#app-view').classList.remove('hidden');
   loadSelectedSections();
+  loadPlanFocus();
   const aiFab = $('#ai-fab');
   if (aiFab) aiFab.classList.add('hidden');
   const csFab = $('#cs-fab');
@@ -549,16 +568,53 @@ async function continueAfterOnboarding() {
   showNormalApp();
 }
 
+function openEmbeddedView() {
+  const params = new URLSearchParams(location.search);
+  const view = params.get('view') || 'dashboard';
+  const sid = params.get('section_id') || '';
+  const sections = (params.get('sections') || '').split(',').filter(Boolean);
+  if (sid && !sections.includes(sid)) sections.unshift(sid);
+  const lectureId = params.get('lecture_id') || '';
+  if (view === 'bank') {
+    state.bankFilter = { chapters: [], sections };
+    showView('bank');
+  } else if (view === 'quiz') {
+    state.quiz.filter.sections = sections;
+    state.quiz.filter.scope = sections.length ? 'custom' : 'all';
+    showView('quiz');
+  } else if (view === 'points') {
+    state.pendingPoint = sid;
+    showView('points');
+  } else if (view === 'lectures') {
+    state.pendingLecture = lectureId;
+    state.currentLecture = null;
+    state.lectureDetail = null;
+    showView('lectures');
+  } else if (view === 'mock') {
+    state.selectedSections = sections;
+    showView('mock');
+  } else if (view === 'analysis') {
+    showView('analysis');
+  } else if (view === 'plan') {
+    showView('plan');
+  } else {
+    showView('dashboard');
+  }
+}
+
 function showNormalApp() {
+  document.body.classList.toggle('embed-mode', EMBED);
   const aiFab = $('#ai-fab');
   if (aiFab) aiFab.classList.remove('hidden');
   const csFab = $('#cs-fab');
   if (csFab) csFab.classList.remove('hidden');
+  if (EMBED) { openEmbeddedView(); return; }
   showView('dashboard');
 }
 
 /* 首次进入（没有 API Key）时：只让用户粘贴一个 DeepSeek API Key，自动配好文字+视觉两个模型 */
 async function maybeOnboardApiKey() {
+  if (EMBED) return false;
   if (!state.token || !userHasAccess() || state.onboardingShown || state.onboardingSkipped) return false;
   state.onboardingShown = true;
   try {
@@ -849,7 +905,8 @@ function bindAuth() {
 /* ============================================================ 导航与视图调度 */
 const NAV = [
   { id: 'dashboard', label: '应考首页', icon: '🏠' },
-  { id: 'plan', label: '考情与复习计划', icon: '🗓️' },
+  { id: 'analysis', label: '考情分析', icon: '📊' },
+  { id: 'plan', label: '智能生成复习计划', icon: '🗓️' },
   { id: 'lectures', label: '速成课', icon: '🎬' },
   { id: 'quiz', label: '抽题模式', icon: '🎲' },
   { id: 'mock', label: '模拟卷生成', icon: '📝' },
@@ -885,7 +942,8 @@ const VIEW_LABELS = {
   points: '课本',
   bank: '题库',
   quiz: '抽题模式',
-  plan: '考情与复习计划',
+  analysis: '考情分析',
+  plan: '智能生成复习计划',
   lectures: '速成课',
   mock: '模拟卷生成',
   key: '我的 API Key',
@@ -923,6 +981,10 @@ function bindGotoPoint(root) {
     b.onclick = () => {
       const id = b.dataset.gotoPoint;
       if (!id) return;
+      if (hasReportModal()) {
+        goLearningModule(id, 'point');
+        return;
+      }
       closeReportModal();
       state.pendingPoint = id;
       showView('points');
@@ -955,7 +1017,8 @@ async function viewDashboard() {
     '</div>' +
     '<div id="preflight-items"><div class="empty"><span class="spinner"></span>检查中…</div></div>' +
     '<div class="card"><h3>检查通过后，从这里开始</h3><div class="chips">' +
-      '<button class="btn small" data-go="plan">考情与复习计划</button>' +
+      '<button class="btn small" data-go="analysis">考情分析</button>' +
+      '<button class="btn small" data-go="plan">智能生成复习计划</button>' +
       '<button class="btn small" data-go="mock">生成模拟卷</button>' +
       '<button class="btn small" data-go="points">打开课本</button>' +
       '<button class="btn small" data-go="bank">题库</button>' +
@@ -1080,7 +1143,7 @@ async function jumpToPoint(id) {
   const pageEl = sec.pdf_page_start ? document.getElementById('pdf-page-' + sec.pdf_page_start) : null;
   if (viewer && pageEl) viewer.scrollTop = Math.max(0, pageEl.offsetTop - 4);
   const planBtn = $('#btn-add-plan');
-  if (planBtn) planBtn.textContent = state.selectedSections.includes(id) ? '移出复习计划' : '加入复习计划';
+  if (planBtn) planBtn.textContent = state.selectedSections.includes(id) ? '移出考情分析' : '加入考情分析';
   await loadPointBank(id, sec);
 }
 
@@ -1135,7 +1198,7 @@ async function viewPoints() {
       '<div class="point-reader">' +
         '<div class="card point-reader-head">' +
           '<div><h3 id="point-reader-title">教材原书</h3><div class="muted small" id="point-reader-sub">点击左侧目录跳到对应 PDF 页；下方显示本节题卡</div></div>' +
-          '<div class="chips"><button class="btn small" id="btn-add-plan" type="button">加入复习计划</button></div>' +
+          '<div class="chips"><button class="btn small" id="btn-add-plan" type="button">加入考情分析</button></div>' +
         '</div>' +
         '<div class="card">' +
           '<div id="pdf-viewer" class="pdf-viewer">' + pagesHtml + '</div>' +
@@ -1180,8 +1243,8 @@ async function viewPoints() {
     if (!sec) return;
     toggleSection(sec.id);
     const btn = $('#btn-add-plan');
-    if (btn) btn.textContent = state.selectedSections.includes(sec.id) ? '移出复习计划' : '加入复习计划';
-    toast(state.selectedSections.includes(sec.id) ? '已加入复习计划' : '已移出复习计划');
+    if (btn) btn.textContent = state.selectedSections.includes(sec.id) ? '移出考情分析' : '加入考情分析';
+    toast(state.selectedSections.includes(sec.id) ? '已加入考情分析' : '已移出考情分析');
   };
   const initial = state.pendingPoint || (state.currentPoint && state.currentPoint.id) ||
     (sections[0] && sections[0].id);
@@ -1241,7 +1304,7 @@ async function loadPoint(id) {
       '<div><h3>' + esc(d.title) + '</h3><div class="muted small">' + esc(d.chapter_title) + '</div></div>' +
       '<div class="chips">' +
         '<button class="btn small primary" id="btn-ai-point">AI 讲解</button>' +
-        '<button class="btn small" id="btn-add-plan">' + (state.selectedSections.includes(d.id) ? '移出复习计划' : '加入复习计划') + '</button>' +
+        '<button class="btn small" id="btn-add-plan">' + (state.selectedSections.includes(d.id) ? '移出考情分析' : '加入考情分析') + '</button>' +
       '</div>' +
     '</div>' +
     '<div id="point-ai-result"></div>' +
@@ -1299,7 +1362,7 @@ async function loadPoint(id) {
   $('#btn-add-plan').onclick = () => {
     toggleSection(d.id);
     loadPoint(id);
-    toast(state.selectedSections.includes(d.id) ? '已加入复习计划' : '已移出复习计划');
+    toast(state.selectedSections.includes(d.id) ? '已加入考情分析' : '已移出考情分析');
   };
 }
 
@@ -2039,7 +2102,7 @@ async function viewQuiz() {
   const validIds = new Set(t.chapters.flatMap((ch) => ch.sections.map((s) => s.id)));
   if (!Array.isArray(q.filter.sections)) q.filter.sections = [];
   if (!q.filter.scope) q.filter.scope = 'plan';
-  // 默认范围跟随「考情与复习计划」的已选考点；手动改动后 scope 变 custom，不再被计划覆盖。
+  // 默认范围跟随「考情分析」的已选考点；手动改动后 scope 变 custom，不再被计划覆盖。
   if (q.filter.scope === 'plan') q.filter.sections = state.selectedSections.slice();
   q.filter.sections = (q.filter.sections || []).filter((sid) => validIds.has(sid));
   const selected = new Set(q.filter.sections);
@@ -2060,7 +2123,7 @@ async function viewQuiz() {
   }).join('');
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>抽题模式</h2>' +
-      '<div class="sub">可按多个章节、多个小节合并范围，或沿用考情与复习计划里勾选的考试范围；题卡打散随机抽取，先看题目再显示解析</div></div></div>' +
+      '<div class="sub">可按多个章节、多个小节合并范围，或沿用考情分析里勾选的考试范围；题卡打散随机抽取，先看题目再显示解析</div></div></div>' +
     '<div class="card">' +
       '<div class="toolbar">' +
         msHtml('quiz-source-ms', '全部来源', SOURCE_FILTER_OPTIONS) +
@@ -2112,8 +2175,8 @@ async function viewQuiz() {
       planBtn.textContent = '按考情计划勾选（' + state.selectedSections.length + '）';
       planBtn.disabled = state.selectedSections.length === 0;
       planBtn.title = state.selectedSections.length
-        ? '使用「考情与复习计划」里勾选的考点作为抽题范围'
-        : '请先到「考情与复习计划」勾选考点';
+        ? '使用「考情分析」里勾选的考点作为抽题范围'
+        : '请先到「考情分析」勾选考点';
     }
   };
   $$('#quiz-scope-list input[data-qchap]').forEach((cb) => {
@@ -2129,7 +2192,7 @@ async function viewQuiz() {
   });
   $('#btn-quiz-use-plan').onclick = () => {
     if (!state.selectedSections.length) {
-      toast('考情与复习计划里还没有勾选考点，请先到「考情与复习计划」勾选考试范围', 'error');
+      toast('考情分析里还没有勾选考点，请先到「考情分析」勾选考试范围', 'error');
       return;
     }
     const wanted = new Set(state.selectedSections);
@@ -2204,7 +2267,7 @@ async function viewMock() {
         '<div class="plan-scope-toolbar">' +
           '<button class="btn small" id="mock-all" type="button">全选</button>' +
           '<button class="btn small" id="mock-none" type="button">全不选</button>' +
-          '<button class="btn small" id="mock-from-plan" type="button">用复习计划范围</button>' +
+          '<button class="btn small" id="mock-from-plan" type="button">用考情分析范围</button>' +
           '<span class="muted small" id="mock-selected-count"></span>' +
         '</div>' +
         '<div id="mock-sections" class="mock-sections">' +
@@ -2263,13 +2326,13 @@ async function viewMock() {
   };
   $('#mock-from-plan').onclick = () => {
     if (!state.selectedSections.length) {
-      toast('考情与复习计划里没有勾选考点；请先去右侧确认会考考点', 'error');
+      toast('考情分析里没有勾选考点；请先去右侧确认会考考点', 'error');
       return;
     }
     const wanted = new Set(state.selectedSections);
     $$('#mock-sections input[data-msid]').forEach((cb) => { cb.checked = wanted.has(cb.dataset.msid); });
     countLabel();
-    toast('已带入复习计划的 ' + wanted.size + ' 个考点', 'success');
+    toast('已带入考情分析的 ' + wanted.size + ' 个考点', 'success');
   };
   $$('#mock-sections [data-mock-chapter-all]').forEach((btn) => {
     btn.onclick = () => {
@@ -2509,7 +2572,7 @@ function renderCustomQueue() {
   if (btn && !btn.disabled) btn.textContent = customUploadLabel();
 }
 
-/* ============================================================ 考情与复习计划（合并资料上传分析） */
+/* ============================================================ 考情分析（合并资料上传分析） */
 function materialUploadLabel() {
   const n = (state.materialFiles || []).length;
   return n ? '开始分析（' + n + '）' : '开始分析';
@@ -2558,12 +2621,12 @@ function renderMaterialQueue() {
   if (btn && !btn.disabled) btn.textContent = materialUploadLabel();
 }
 
-async function viewPlan() {
+async function viewAnalysis() {
   const t = await ensureTaxonomy();
   const selected = new Set(state.selectedSections);
   $('#main').innerHTML =
-    '<div class="page-head"><div><h2>考情与复习计划</h2>' +
-      '<div class="sub">上传参考资料自动分析考点，或自己选定考点，再按考情生成定向复习计划</div></div></div>' +
+    '<div class="page-head"><div><h2>考情分析</h2>' +
+      '<div class="sub">上传参考资料自动分析考点，确认会考考点并填写考情；报告分析留在本模块，生成复习计划在下一模块</div></div></div>' +
     '<div class="grid cols-2">' +
       '<div class="card">' +
         '<h3>① 上传参考资料（可选）</h3>' +
@@ -2598,18 +2661,14 @@ async function viewPlan() {
                   esc(s.id) + '" ' + (selected.has(s.id) ? 'checked' : '') + ' style="width:auto">' + esc(s.title) + '</label>').join('') +
               '</div></details>').join('') +
         '</div>' +
-        '<label style="margin-top:10px">考情 / 学校重点（可选）<textarea id="plan-focus" placeholder="例如：我们学校期末只考第一章到第三章，极限计算和导数应用是大题；导数证明较弱…"></textarea></label>' +
+        '<label style="margin-top:10px">考情 / 学校重点（可选）<textarea id="plan-focus" placeholder="例如：我们学校期末只考第一章到第三章，极限计算和导数应用是大题；导数证明较弱…">' + esc(state.planFocus || '') + '</textarea></label>' +
       '</div>' +
     '</div>' +
     '<div class="card plan-action-card">' +
-      '<div><strong>统一生成复习计划</strong><div class="muted small">左侧上传的资料报告 + 右侧已确认会考的考点 + 考情描述，一起交给 AI；未勾选的考点不会被当成“都不考”。</div></div>' +
-      '<label class="plan-use-materials"><input type="checkbox" id="plan-use-materials" checked style="width:auto"> 把左侧历史资料分析纳入本次计划</label>' +
-      '<button class="btn primary" id="btn-generate-plan" type="button">生成复习计划</button>' +
+      '<div><strong>下一步：智能生成复习计划</strong><div class="muted small">已确认会考的考点和考情会自动带到下一模块；资料分析报告继续保留在本模块的历史记录中。</div></div>' +
+      '<button class="btn primary" id="btn-go-plan" type="button">去智能生成复习计划 →</button>' +
     '</div>' +
-    '<div class="grid cols-2">' +
-      '<div class="card"><h3>我的计划</h3><div id="plan-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>' +
-      '<div class="card"><h3>历史资料分析</h3><div id="mat-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>' +
-    '</div>' +
+    '<div class="card"><h3>历史资料分析</h3><div id="mat-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>' +
     '<div id="plan-drop-overlay" class="plan-drop-overlay hidden">' +
       '<div class="plan-drop-box"><div class="plan-drop-icon">📥</div><div><strong>松开鼠标，上传并开始分析</strong>' +
       '<div class="muted small">支持一次拖多个文件；扫描版 PDF 会自动 OCR</div></div></div>' +
@@ -2708,10 +2767,45 @@ async function viewPlan() {
     }
   };
 
-  $('#btn-generate-plan').onclick = async () => {
-    const ids = $$('#main input[data-sid]:checked').map((x) => x.dataset.sid);
-    state.selectedSections = ids;
+  const focusEl = $('#plan-focus');
+  if (focusEl) focusEl.oninput = () => savePlanFocus(focusEl.value);
+  const goPlan = $('#btn-go-plan');
+  if (goPlan) goPlan.onclick = () => {
+    savePlanFocus(focusEl ? focusEl.value : state.planFocus);
     saveSelectedSections();
+    showView('plan');
+  };
+  loadMaterialList();
+}
+
+async function viewPlan() {
+  await ensureTaxonomy();
+  const selectedCount = state.selectedSections.length;
+  const focus = state.planFocus || '';
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>智能生成复习计划</h2>' +
+      '<div class="sub">把「考情分析」里的已确认考点、考情描述和历史资料分析统一交给 AI，生成可执行的复习计划</div></div></div>' +
+    '<div class="card plan-action-card">' +
+      '<div>' +
+        '<strong>本次生成范围</strong>' +
+        '<div class="muted small" style="margin-top:6px">已确认会考考点：<strong>' + selectedCount + ' 个</strong>' +
+          (focus ? '；考情：' + esc(focus.length > 160 ? focus.slice(0, 160) + '…' : focus) : '；考情：未填写') + '</div>' +
+        '<div class="muted small">未勾选考点不会被当成“都不考”；需要修改范围和考情请回「考情分析」。</div>' +
+      '</div>' +
+      '<div class="chips">' +
+        '<button class="btn small" id="btn-plan-back" type="button">← 回考情分析修改</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card plan-action-card">' +
+      '<div><strong>统一生成复习计划</strong><div class="muted small">已确认的考点 + 考情 + 历史资料分析一起交给 AI；生成后会出现在「我的计划」。</div></div>' +
+      '<label class="plan-use-materials"><input type="checkbox" id="plan-use-materials" checked style="width:auto"> 把考情分析里的历史资料报告纳入本次计划</label>' +
+      '<button class="btn primary" id="btn-generate-plan" type="button">生成复习计划</button>' +
+    '</div>' +
+    '<div class="card"><h3>我的计划</h3><div id="plan-list"><div class="empty"><span class="spinner"></span>加载中…</div></div></div>';
+  const back = $('#btn-plan-back');
+  if (back) back.onclick = () => showView('analysis');
+  $('#btn-generate-plan').onclick = async () => {
+    const ids = state.selectedSections.slice();
     const btn = $('#btn-generate-plan');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span>生成中…';
@@ -2720,7 +2814,7 @@ async function viewPlan() {
       const r = await api('/api/plans', {
         method: 'POST',
         body: {
-          focus: $('#plan-focus').value || '',
+          focus: state.planFocus || '',
           section_ids: ids,
           include_materials: useMaterials,
         },
@@ -2735,7 +2829,6 @@ async function viewPlan() {
     }
   };
   loadPlanList();
-  loadMaterialList();
 }
 
 async function loadPlanList() {
@@ -2775,7 +2868,7 @@ async function loadPlanList() {
   }
 }
 
-/* ============================================================ 资料分析结果渲染（与考情与复习计划合并） */
+/* ============================================================ 资料分析结果渲染（与考情分析合并） */
 function materialHtml(item) {
   const res = item.result || {};
   const a = res.analysis || {};
@@ -2815,6 +2908,8 @@ function bindMaterialActions(root) {
 function closeReportModal() {
   const root = $('#modal-root');
   if (root && root.querySelector('.report-modal-mask')) root.innerHTML = '';
+  const child = $('#child-modal-root');
+  if (child) child.innerHTML = '';
 }
 
 function sectionInfo(sid) {
@@ -2845,10 +2940,63 @@ function sectionReportLinks(sid) {
   '</span>';
 }
 
+function hasReportModal() {
+  const root = $('#modal-root');
+  return !!(root && root.querySelector('.report-modal-mask'));
+}
+
+function childModuleUrl(target, sections, lectureId) {
+  const p = new URLSearchParams();
+  p.set('embed', '1');
+  p.set('view', target === 'lecture' ? 'lectures' : target === 'point' ? 'points' : target);
+  if (target === 'lectures' || target === 'lecture') {
+    if (lectureId) p.set('lecture_id', lectureId);
+    if ((sections || [])[0]) p.set('section_id', sections[0]);
+  } else if ((sections || []).length === 1) {
+    p.set('section_id', sections[0]);
+  } else if ((sections || []).length > 1) {
+    p.set('sections', sections.join(','));
+  }
+  return '/?' + p.toString();
+}
+
+function openChildModule(target, sections, lectureId, title) {
+  const root = $('#child-modal-root');
+  if (!root) return;
+  const labelMap = { point: '课本', bank: '题库', quiz: '抽题训练', lecture: '速成课', lectures: '速成课', mock: '模拟卷' };
+  const label = labelMap[target] || '模块';
+  const layer = document.createElement('div');
+  layer.className = 'child-modal-mask';
+  layer.innerHTML =
+    '<div class="child-modal">' +
+      '<div class="child-modal-head"><div><strong>' + esc(title || label) + '</strong>' +
+        '<span class="muted small"> · 子窗口，关闭后回到原报告/计划</span></div>' +
+        '<button class="btn small" type="button" data-child-back>← 返回报告</button></div>' +
+      '<iframe class="child-frame" src="' + esc(childModuleUrl(target, sections, lectureId)) + '" title="' + esc(label) + '"></iframe>' +
+    '</div>';
+  layer.querySelector('[data-child-back]').onclick = () => layer.remove();
+  root.appendChild(layer);
+}
+
+function openPlanAction(ids, target, lectureId) {
+  const labelMap = { quiz: '抽题训练', bank: '题库练习', mock: '模拟卷生成', lectures: '速成课', lecture: '速成课', analysis: '考情分析' };
+  openChildModule(target, ids, lectureId || '', '本计划 · ' + (labelMap[target] || target));
+}
+
 function goLearningModule(sid, target) {
   const info = sectionInfo(sid);
-  closeReportModal();
   if (!info) { toast('找不到这个考点', 'error'); return; }
+  if (hasReportModal()) {
+    if (target === 'lecture') {
+      const lec = lectureForChapter(info.chapter_id);
+      if (!lec) { toast('这一章暂时没有对应速成课', 'error'); return; }
+      openChildModule('lectures', [sid], lec.id, '速成课 · ' + info.title);
+      return;
+    }
+    openChildModule(target, [sid], '', (target === 'point' ? '课本' : target === 'bank' ? '题库' : '抽题训练') + ' · ' + info.title);
+    return;
+  }
+  closeReportModal();
   if (target === 'point') {
     state.pendingPoint = sid;
     showView('points');
@@ -2925,6 +3073,20 @@ function openPlanReportModal(plan) {
       ' <span class="muted small">' + esc(info.chapter_title || '') + '</span></span>' +
       sectionReportLinks(sid) + '</div>';
   }).join('');
+  const firstInfo = ids.map((sid) => sectionInfo(sid)).find(Boolean);
+  const firstLec = firstInfo ? lectureForChapter(firstInfo.chapter_id) : null;
+  const actions =
+    '<div class="card" style="padding:12px 14px;margin-bottom:10px">' +
+      '<strong>执行本计划</strong>' +
+      '<div class="chips" style="margin-top:8px">' +
+        '<button class="btn small primary" type="button" data-plan-act="quiz">开始抽题训练</button>' +
+        '<button class="btn small" type="button" data-plan-act="bank">题库练习</button>' +
+        (firstLec ? '<button class="btn small" type="button" data-plan-act="lectures" data-plan-lecture="' + esc(firstLec.id) + '">看速成课</button>' : '') +
+        '<button class="btn small" type="button" data-plan-act="mock">生成模拟卷</button>' +
+        '<button class="btn small ghost" type="button" data-plan-act="analysis">回考情分析</button>' +
+      '</div>' +
+      '<div class="muted small" style="margin-top:6px">按钮会在新的一层窗口中打开；点「返回报告」回到这份计划。</div>' +
+    '</div>';
   let matCount = plan.material_ids || [];
   if (typeof matCount === 'string') {
     try { matCount = JSON.parse(matCount); } catch (e) { matCount = []; }
@@ -2938,6 +3100,7 @@ function openPlanReportModal(plan) {
     '<div class="report-section-links"><h4>本计划涉及考点</h4>' +
       (rows || '<div class="muted small">这个计划没有可跳转的考点（旧计划或未指定考点）。</div>') +
     '</div>' +
+    actions +
     (matCount.length ? '<div class="muted small" style="margin-top:8px">已纳入左侧 ' + matCount.length + ' 份资料分析报告。</div>' : '');
   root.innerHTML =
     '<div class="modal-mask report-modal-mask"><div class="modal wide report-modal">' +
@@ -2951,6 +3114,13 @@ function openPlanReportModal(plan) {
   if (box) {
     renderMath(box);
     bindReportLinks(box);
+    $$('[data-plan-act]', box).forEach((b) => {
+      b.onclick = () => {
+        const target = b.dataset.planAct;
+        if (target === 'lectures') openPlanAction(ids, 'lectures', b.dataset.planLecture || '');
+        else openPlanAction(ids, target);
+      };
+    });
   }
   const close = () => closeReportModal();
   const top = $('#report-close-top');
@@ -4629,7 +4799,7 @@ async function viewAdmin() {
   }).catch(() => {});
 }
 
-/* ============================================================ 文件拖入考情与复习计划 */
+/* ============================================================ 文件拖入考情分析 */
 function bindPlanFileDrop() {
   const setOverlay = (show) => {
     const overlay = $('#plan-drop-overlay');
@@ -4663,7 +4833,7 @@ function bindPlanFileDrop() {
     if (btn && btn.disabled) { toast('正在分析，请等当前上传完成再拖入', 'error'); return; }
     const input = $('#mat-file');
     const form = $('#mat-form');
-    if (!input || !form) { toast('当前页面不在考情与复习计划，无法接收文件', 'error'); return; }
+    if (!input || !form) { toast('当前页面不在考情分析，无法接收文件', 'error'); return; }
     const files = ev.dataTransfer && ev.dataTransfer.files ? Array.from(ev.dataTransfer.files) : [];
     if (!files.length) return;
     addMaterialFiles(files);
@@ -4722,6 +4892,7 @@ const VIEWS = {
   points: viewPoints,
   bank: viewBank,
   quiz: viewQuiz,
+  analysis: viewAnalysis,
   plan: viewPlan,
   mock: viewMock,
   lectures: viewLectures,
@@ -4732,6 +4903,7 @@ const VIEWS = {
 };
 
 async function init() {
+  if (EMBED) document.body.classList.add('embed-mode');
   bindAuth();
   initAIPanel();
   initCSPanel();
