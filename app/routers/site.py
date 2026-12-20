@@ -17,6 +17,9 @@ class IntroIn(BaseModel):
     body: str = ""
     cta_text: str = ""
     cta_url: str = "/"
+    download_text: str = ""
+    download_url: str = ""
+    contact: str = ""
     share_desc: str = ""
 
 
