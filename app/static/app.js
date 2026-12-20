@@ -3958,17 +3958,107 @@ async function csSend() {
   }
 }
 
+let panelZ = 80;
+
+function bringPanelFront(panel) {
+  panelZ = Math.min(94, Math.max(80, panelZ + 1));
+  panel.style.zIndex = String(panelZ);
+}
+
+function initPanelWindow(panel) {
+  if (!panel) return;
+  const head = panel.querySelector('.ai-panel-head');
+  const handle = panel.querySelector('.panel-resize');
+  if (!head) return;
+  const floatPanel = () => {
+    const r = panel.getBoundingClientRect();
+    panel.classList.add('floating');
+    panel.style.left = r.left + 'px';
+    panel.style.top = r.top + 'px';
+    panel.style.width = r.width + 'px';
+    panel.style.height = r.height + 'px';
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+    return r;
+  };
+  panel.addEventListener('pointerdown', () => bringPanelFront(panel), true);
+
+  head.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    if (ev.target.closest('button, a, input, textarea, select, .panel-resize')) return;
+    const r = floatPanel();
+    const sx = ev.clientX;
+    const sy = ev.clientY;
+    const left0 = r.left;
+    const top0 = r.top;
+    ev.preventDefault();
+    head.setPointerCapture(ev.pointerId);
+    const move = (e) => {
+      const left = Math.max(0, Math.min(window.innerWidth - 120, left0 + e.clientX - sx));
+      const top = Math.max(0, Math.min(window.innerHeight - 60, top0 + e.clientY - sy));
+      panel.style.left = left + 'px';
+      panel.style.top = top + 'px';
+    };
+    const up = (e) => {
+      try { head.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+      head.removeEventListener('pointermove', move);
+      head.removeEventListener('pointerup', up);
+      head.removeEventListener('pointercancel', up);
+    };
+    head.addEventListener('pointermove', move);
+    head.addEventListener('pointerup', up);
+    head.addEventListener('pointercancel', up);
+  });
+
+  if (handle) {
+    handle.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      const r = floatPanel();
+      const sx = ev.clientX;
+      const sy = ev.clientY;
+      const left0 = r.left;
+      const top0 = r.top;
+      const w0 = r.width;
+      const h0 = r.height;
+      ev.preventDefault();
+      ev.stopPropagation();
+      handle.setPointerCapture(ev.pointerId);
+      const move = (e) => {
+        let width = Math.max(320, w0 - (e.clientX - sx));
+        width = Math.min(width, window.innerWidth - 8);
+        const left = Math.max(0, Math.min(left0 + (w0 - width), window.innerWidth - width));
+        const height = Math.max(220, Math.min(window.innerHeight - top0, h0 + (e.clientY - sy)));
+        panel.style.left = left + 'px';
+        panel.style.top = top0 + 'px';
+        panel.style.width = width + 'px';
+        panel.style.height = height + 'px';
+      };
+      const up = (e) => {
+        try { handle.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+  }
+
+  head.addEventListener('dblclick', (ev) => {
+    if (ev.target.closest('button, a, input, textarea, select')) return;
+    panel.classList.remove('floating');
+    ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    toast('已恢复右侧停靠', 'success');
+  });
+}
+
 function toggleCSPanel(open) {
   const panel = $('#cs-panel');
   if (!panel) return;
   if (open === undefined) open = panel.classList.contains('hidden');
   if (open) {
-    const aiPanel = $('#ai-panel');
-    if (aiPanel) aiPanel.classList.add('hidden');
-    if (state.ai) state.ai.open = false;
-    document.body.classList.remove('ai-open');
-    const aiFab = $('#ai-fab');
-    if (aiFab && state.token) aiFab.classList.remove('hidden');
+    // 两个面板可以同时打开；各自独立停靠或拖动
     renderCSPanel();
   }
   panel.classList.toggle('hidden', !open);
@@ -3980,6 +4070,7 @@ function toggleCSPanel(open) {
 
 function initCSPanel() {
   if (!$('#cs-panel')) return;
+  initPanelWindow($('#cs-panel'));
   $('#cs-fab').onclick = () => toggleCSPanel(true);
   $('#cs-close').onclick = () => toggleCSPanel(false);
   const csHistoryBtn = $('#cs-history-btn');
@@ -3988,7 +4079,10 @@ function initCSPanel() {
   $('#cs-send').onclick = csSend;
   const input = $('#cs-input');
   if (input) input.onkeydown = (ev) => {
-    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); csSend(); }
+    if (ev.key !== 'Enter' || ev.shiftKey) return;
+    if (ev.isComposing || ev.keyCode === 229) return;
+    ev.preventDefault();
+    csSend();
   };
   $('#cs-feedback-btn').onclick = () => {
     const msgs = state.cs.messages.filter((m) => m.role === 'user' && String(m.content || '').indexOf('（正在整理') === -1);
@@ -4015,8 +4109,8 @@ function updateAIModeUI() {
   const inp = $('#ai-input');
   if (inp) {
     inp.placeholder = mode === 'support'
-      ? '问软件怎么用、某个功能在哪里…（Ctrl+Enter 发送）'
-      : '选中正文后点「引用问 AI」，或直接输入问题…（Ctrl+Enter 发送）';
+      ? '问软件怎么用、某个功能在哪里…（Enter 发送，Shift+Enter 换行）'
+      : '选中正文后点「引用问 AI」，或直接输入问题…（Enter 发送，Shift+Enter 换行）';
   }
 }
 
@@ -4039,11 +4133,6 @@ function toggleAIPanel(open) {
   if (!panel) return;
   if (open === undefined) open = panel.classList.contains('hidden');
   state.ai.open = open;
-  if (open) {
-    const csPanel = $('#cs-panel');
-    if (csPanel) csPanel.classList.add('hidden');
-    document.body.classList.remove('cs-open');
-  }
   panel.classList.toggle('hidden', !open);
   const fab = $('#ai-fab');
   if (fab) fab.classList.toggle('hidden', open || !state.token);
@@ -4340,6 +4429,7 @@ function handleTextSelection() {
 
 function initAIPanel() {
   if (!$('#ai-panel')) return;
+  initPanelWindow($('#ai-panel'));
   $('#ai-fab').onclick = () => toggleAIPanel(true);
   $('#ai-close').onclick = () => toggleAIPanel(false);
   const aiHistoryBtn = $('#ai-history-btn');
@@ -4386,7 +4476,10 @@ function initAIPanel() {
       }
     });
     aiInput.onkeydown = (ev) => {
-      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); aiSend(); }
+      if (ev.key !== 'Enter' || ev.shiftKey) return;
+      if (ev.isComposing || ev.keyCode === 229) return;
+      ev.preventDefault();
+      aiSend();
     };
   }
   const panelEl = $('#ai-panel');
