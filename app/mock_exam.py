@@ -295,19 +295,25 @@ def _tag_priority_levels(priority: dict) -> dict[str, str]:
 
 
 def _attach_priority_scores(candidates: list[dict], priority: dict, tag_levels: dict[str, str]) -> None:
-    """给每道题打分：覆盖 P0 加 50、P1 加 30、P2 加 10、P3 加 5；覆盖多个等级就相加。"""
+    """每道题按它包含的知识点卡（标签）的等级权重求和；没有标签时才退回小节等级。"""
     weights = priority.get("weights") or {}
     for c in candidates:
+        tag_scores: dict[str, int] = {}
         levels: set[str] = set()
-        own = _level_for_weight(weights.get(c.get("section_id")))
-        if own:
-            levels.add(own)
         for tid in tagging.tag_ids_for_card(c):
             level = tag_levels.get(tid)
             if level:
+                tag_scores[tid] = LEVEL_SCORES.get(level, 0)
                 levels.add(level)
+        if not tag_scores:
+            own = _level_for_weight(weights.get(c.get("section_id")))
+            if own:
+                levels.add(own)
+                tag_scores["__section__"] = LEVEL_SCORES.get(own, 0)
         ordered = sorted(levels, key=lambda x: LEVEL_ORDER.get(x, 9))
+        c["_tag_scores"] = tag_scores
         c["_priority_levels"] = ordered
+        c["_priority_level_counts"] = {level: 1 for level in ordered}
         c["_priority_score"] = sum(LEVEL_SCORES.get(level, 0) for level in ordered)
 
 
@@ -368,26 +374,28 @@ def _pick(
     weights: dict[str, int] | None = None,
     covered: set[str] | None = None,
     covered_chapters: set[str] | None = None,
+    covered_tags: set[str] | None = None,
 ):
-    """按“题目覆盖等级加权分”取题；同分题目随机抽查。"""
+    """按“知识点卡”的加权分数做加权随机抽查；不是把最高分题固定全选。"""
     if want <= 0:
         return []
-    eligible = [
-        c for c in candidates
-        if c["id"] not in exclude and (not qtype or c["qtype"] == qtype)
-    ]
-    random.shuffle(eligible)
-    eligible.sort(key=lambda c: -float(c.get("_priority_score") or 0))
+    bad: set[str] = set()
     picked: list[dict] = []
-    for c in eligible:
-        if c["id"] in exclude:
-            continue
-        if not _prepared(c):
-            continue
-        picked.append(c)
-        exclude.add(c["id"])
-        if len(picked) >= want:
+    while len(picked) < want:
+        eligible = [
+            c for c in candidates
+            if c["id"] not in exclude and c["id"] not in bad
+            and (not qtype or c["qtype"] == qtype)
+        ]
+        if not eligible:
             break
+        weights = [max(1, int(c.get("_priority_score") or 0)) for c in eligible]
+        selected = random.choices(eligible, weights=weights, k=1)[0]
+        if not _prepared(selected):
+            bad.add(selected["id"])
+            continue
+        picked.append(selected)
+        exclude.add(selected["id"])
     return picked
 
 
@@ -430,6 +438,7 @@ def select_questions(
     requested_total = sum(counts.values())
     covered: set[str] = set()
     covered_chapters: set[str] = set()
+    covered_tags: set[str] = set()
     if requested_total > 0:
         selected: list[dict] = []
         exclude: set[str] = set()
@@ -437,7 +446,7 @@ def select_questions(
             want = counts[typ]
             if want <= 0:
                 continue
-            got = _pick(candidates, want, exclude, scope, typ, weights=weights, covered=covered, covered_chapters=covered_chapters)
+            got = _pick(candidates, want, exclude, scope, typ, weights=weights, covered=covered, covered_chapters=covered_chapters, covered_tags=covered_tags)
             selected.extend(got)
             if len(got) < want:
                 warnings.append(
@@ -446,12 +455,12 @@ def select_questions(
         need = requested_total - len(selected)
         if need > 0:
             # 优先用大题补足题量；如果还不够再用任意可用题型
-            fill = _pick(candidates, need, exclude, scope, "big", weights=weights, covered=covered, covered_chapters=covered_chapters)
+            fill = _pick(candidates, need, exclude, scope, "big", weights=weights, covered=covered, covered_chapters=covered_chapters, covered_tags=covered_tags)
             selected.extend(fill)
             need -= len(fill)
             if need > 0:
                 selected.extend(
-                    _pick(candidates, need, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters)
+                    _pick(candidates, need, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters, covered_tags=covered_tags)
                 )
             if fill:
                 warnings.append(f"不足的 {len(fill)} 道题已用大题补足")
@@ -462,9 +471,9 @@ def select_questions(
         added_for_time = 0
         if minutes_est < minutes - max(8, minutes * 0.12):
             while minutes_est < minutes - 5:
-                extra = _pick(candidates, 1, exclude, scope, "big", weights=weights, covered=covered, covered_chapters=covered_chapters)
+                extra = _pick(candidates, 1, exclude, scope, "big", weights=weights, covered=covered, covered_chapters=covered_chapters, covered_tags=covered_tags)
                 if not extra:
-                    extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters)
+                    extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters, covered_tags=covered_tags)
                 if not extra:
                     break
                 selected.extend(extra)
@@ -480,7 +489,7 @@ def select_questions(
         # 自动：按考试时长和目标题量加权取题，再按预估总时长微调
         target_n = max(2, int(round(minutes / 9.0)))
         exclude = set()
-        selected = _pick(candidates, target_n, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters)
+        selected = _pick(candidates, target_n, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters, covered_tags=covered_tags)
         minutes_est = _estimate(selected)
         while selected and minutes_est > minutes + 5:
             # 超时优先删“还有同章备选”的低优先级题，尽量保留每章至少一题
@@ -501,8 +510,11 @@ def select_questions(
             minutes_est -= TYPE_MINUTES.get(c["qtype"], 10)
             covered = {x["section_id"] for x in selected}
             covered_chapters = {x["section_id"].split("-", 1)[0] for x in selected}
+            covered_tags = {
+                tid for x in selected for tid in (x.get("_tag_scores") or {}).keys()
+            }
         while minutes_est < minutes - 5:
-            extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters)
+            extra = _pick(candidates, 1, exclude, scope, None, weights=weights, covered=covered, covered_chapters=covered_chapters, covered_tags=covered_tags)
             if not extra:
                 break
             selected.extend(extra)
@@ -750,7 +762,9 @@ def generate_exam(
                 "priority_weight": pw,
                 "priority_level": levels[0] if levels else (WEIGHT_LEVELS.get(pw, "") if priority.get("source") == "plan" else ""),
                 "priority_levels": levels,
+                "priority_level_counts": c.get("_priority_level_counts") or {},
                 "priority_score": int(c.get("_priority_score") or 0),
+                "knowledge_tags": tagging.tags_for_card(c),
             }
         )
     config_full = {

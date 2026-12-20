@@ -2037,21 +2037,30 @@ function openMockExamModal(exam) {
     const levelText = Object.keys(lv).map((k) => k + ' ' + lv[k] + ' 个').join(' / ');
     priorityNote = '抽题依据：最近 AI 复习计划' + (priority.plan_id ? ' #' + priority.plan_id : '') +
       (levelText ? '（' + levelText + '）' : '') +
-      (scoreModel ? '；每题按覆盖等级加权评分：' + scoreModel : '') + '，同分随机抽查，并尽量覆盖不同章节。';
+      (scoreModel ? '；每题按覆盖的知识点卡等级加权（' + scoreModel + '，同等级只计一次）' : '') +
+      '；综合分越高被抽中的概率越大（加权随机抽查），并尽量覆盖不同章节。';
   } else if (priority && priority.source === 'lecture') {
     priorityNote = '抽题依据：没有 AI 复习计划，使用速成课考点覆盖权重（' + (priority.sections || 0) + ' 个考点）' +
-      (scoreModel ? '；每题按覆盖等级加权评分：' + scoreModel : '') + '，同分随机抽查，并尽量覆盖不同章节。';
+      (scoreModel ? '；每题按覆盖的知识点卡等级加权（' + scoreModel + '，同等级只计一次）' : '') +
+      '；综合分越高被抽中的概率越大（加权随机抽查），并尽量覆盖不同章节。';
   } else if (priority) {
     priorityNote = '抽题依据：' + (priority.label || '全部考点');
   }
   const qrows = questions.map((q) => {
     const levels = Array.isArray(q.priority_levels) ? q.priority_levels : (q.priority_level ? [q.priority_level] : []);
-    const ptag = levels.length
-      ? ' <span class="tag amber">' + esc(levels.join('+')) + (q.priority_score ? ' · ' + esc(q.priority_score) + '分' : '') + '</span>'
+    const lcounts = q.priority_level_counts || {};
+    const levelLabel = ['P0', 'P1', 'P2', 'P3'].filter((lv) => lcounts[lv]).map((lv) =>
+      lv + (lcounts[lv] > 1 ? '×' + lcounts[lv] : '')).join('+') || levels.join('+');
+    const ptag = levelLabel
+      ? ' <span class="tag amber">' + esc(levelLabel) + (q.priority_score ? ' · ' + esc(q.priority_score) + '分' : '') + '</span>'
       : '';
-    return '<div class="mock-q-row"><span><strong>第 ' + esc(q.index) + ' 题</strong> <span class="tag">' + esc(q.type_label || '题目') + '</span>' +
+    const tagNames = (q.knowledge_tags || []).map((t) => t.name).filter(Boolean);
+    const tagLine = tagNames.length
+      ? '<div class="mock-q-tags">' + tagNames.map((name) => '<span class="tag gray">' + esc(name) + '</span>').join('') + '</div>'
+      : '';
+    return '<div class="mock-q-row"><span style="min-width:0"><div><strong>第 ' + esc(q.index) + ' 题</strong> <span class="tag">' + esc(q.type_label || '题目') + '</span>' +
       ptag +
-      ' <span class="muted small">' + esc(q.section_title || '') + '</span></span>' +
+      ' <span class="muted small">' + esc(q.section_title || '') + '</span></div>' + tagLine + '</span>' +
       '<span class="report-links">' + sectionReportLinks(q.section_id) +
       '<button class="btn small" type="button" data-mock-ask="' + esc(q.card_id) + '">问 AI</button></span></div>';
   }).join('');

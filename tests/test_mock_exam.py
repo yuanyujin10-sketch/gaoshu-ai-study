@@ -36,8 +36,8 @@ def test_question_level_score():
         }
     ]
     mock_exam._attach_priority_scores(candidates, priority, levels)
-    assert candidates[0]["_priority_levels"] == ["P0", "P1"]
-    assert candidates[0]["_priority_score"] == 80
+    assert candidates[0]["_priority_levels"] == ["P0"]
+    assert candidates[0]["_priority_score"] == 50
 
 
 def test_no_ai_plan_uses_lecture_points():
