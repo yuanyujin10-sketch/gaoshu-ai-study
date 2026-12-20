@@ -97,6 +97,10 @@ def test_quiz_pool_and_question_split(client):
         "/api/bank/pool", headers=_auth(token), params={"chapter_id": "ch1", "source": "教材例题"}
     )
     assert r.status_code == 200 and r.json()["total"] > 0
+    r = client.get(
+        "/api/bank/pool", headers=_auth(token), params={"source": "教材例题,课后习题"}
+    )
+    assert r.status_code == 200 and r.json()["total"] == 624
     # 多章节 / 多小节合并范围：跨章选取也能一起抽
     r = client.get(
         "/api/bank/pool",

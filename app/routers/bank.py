@@ -126,20 +126,25 @@ def pool(
     user: dict = Depends(active_user),
 ):
     items = []
-    if source != "自定义":
-        items = bank.pool(
+    sources = set(_multi(source))
+    tags = set(_multi(tag))
+    if not sources or any(s != "自定义" for s in sources):
+        global_items = bank.pool(
             chapter_id=chapter_id,
             section_id=section_id,
-            source=source,
+            source="",
             chapter_ids=chapter_ids,
             section_ids=section_ids,
         )
-    if source in ("", "自定义"):
+        if sources:
+            global_items = [c for c in global_items if c.get("source") in sources]
+        items.extend(global_items)
+    if not sources or "自定义" in sources:
         wanted_ch = set(chapter_ids or []) | ({chapter_id} if chapter_id else set())
         wanted_sec = set(section_ids or []) | ({section_id} if section_id else set())
         custom_items, _ = custom_bank.list_cards(
             user["id"], chapter_id=chapter_id, section_id=section_id, source="自定义",
-            tag_id=tag, limit=5000, offset=0,
+            limit=5000, offset=0,
         )
         if wanted_ch:
             custom_items = [c for c in custom_items if c.get("chapter_id") in wanted_ch]
@@ -147,8 +152,8 @@ def pool(
             custom_items = [c for c in custom_items if c.get("section_id") in wanted_sec]
         items.extend(custom_items)
     items = [_decorate(c) for c in items]
-    if tag:
-        items = [c for c in items if tag in {t.get("id") for t in (c.get("tags") or [])}]
+    if tags:
+        items = [c for c in items if tags & {t.get("id") for t in (c.get("tags") or [])}]
     return {"items": items, "total": len(items)}
 
 

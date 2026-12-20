@@ -101,6 +101,12 @@ document.addEventListener('click', () => {
   $$('.ms.open').forEach((m) => m.classList.remove('open'));
 });
 
+const SOURCE_FILTER_OPTIONS = [
+  { value: '教材例题', label: '教材例题' },
+  { value: '课后习题', label: '课后习题' },
+  { value: '自定义', label: '自定义题库' },
+];
+
 /* 把标题里的 LaTeX 转成可读纯文本（用于标签/目录，避免块级公式挤坏布局） */
 function readableMath(s) {
   return String(s == null ? '' : s).replace(/\$([^$]*)\$/g, (_, m) =>
@@ -358,7 +364,7 @@ const state = {
 
 function defaultQuizState() {
   return {
-    filter: { sections: [], source: '', tag: '', scope: 'plan' },
+    filter: { sections: [], sources: [], tags: [], scope: 'plan' },
     appliedSections: [],
     pool: [],
     queue: [],
@@ -1390,11 +1396,6 @@ async function viewBank() {
   const t = await ensureTaxonomy();
   let tagCatalog = [];
   try { tagCatalog = (await api('/api/bank/tags')).items || []; } catch (e) { tagCatalog = []; }
-  const sourceOptions = [
-    { value: '教材例题', label: '教材例题' },
-    { value: '课后习题', label: '课后习题' },
-    { value: '自定义', label: '自定义题库' },
-  ];
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>题库</h2>' +
       '<div class="sub">教材例题 + 课后习题 + 你自己的题库；每道题一张题卡，自动打知识点标签，可按标签筛选，可让 AI 老师讲解</div></div></div>' +
@@ -1413,7 +1414,7 @@ async function viewBank() {
     '<div class="card">' +
       '<div class="toolbar">' +
         '<input id="bank-q" placeholder="搜索题目/知识点，例如：洛必达法则 求极限">' +
-        msHtml('bank-source-ms', '全部来源', sourceOptions) +
+        msHtml('bank-source-ms', '全部来源', SOURCE_FILTER_OPTIONS) +
         msHtml('bank-chapter-ms', '全部章节', []) +
         msHtml('bank-section-ms', '全部小节', []) +
         msHtml('bank-tag-ms', '全部知识点', tagCatalog.map((x) => ({ value: x.id, label: x.name }))) +
@@ -1621,8 +1622,10 @@ async function loadQuizPool() {
   const params = new URLSearchParams();
   const sections = Array.isArray(q.filter.sections) ? q.filter.sections : [];
   sections.forEach((sid) => params.append('section_ids', sid));
-  if (q.filter.source) params.set('source', q.filter.source);
-  if (q.filter.tag) params.set('tag', q.filter.tag);
+  const sources = Array.isArray(q.filter.sources) ? q.filter.sources : (q.filter.source ? [q.filter.source] : []);
+  const tags = Array.isArray(q.filter.tags) ? q.filter.tags : (q.filter.tag ? [q.filter.tag] : []);
+  if (sources.length) params.set('source', sources.join(','));
+  if (tags.length) params.set('tag', tags.join(','));
   try {
     const r = await api('/api/bank/pool?' + params.toString());
     q.pool = r.items || [];
@@ -1827,10 +1830,8 @@ async function viewQuiz() {
       '<div class="sub">可按多个章节、多个小节合并范围，或沿用考情与复习计划里勾选的考试范围；题卡打散随机抽取，先看题目再显示解析</div></div></div>' +
     '<div class="card">' +
       '<div class="toolbar">' +
-        '<select id="quiz-source"><option value="">全部来源</option><option value="教材例题">教材例题</option><option value="课后习题">课后习题</option><option value="自定义">自定义题库</option></select>' +
-      '<select id="quiz-tag"><option value="">全部知识点</option>' +
-        quizTags.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
-        '</select>' +
+        msHtml('quiz-source-ms', '全部来源', SOURCE_FILTER_OPTIONS) +
+        msHtml('quiz-tag-ms', '全部知识点', quizTags.map((x) => ({ value: x.id, label: x.name }))) +
         '<button class="btn primary" id="btn-quiz-reshuffle" type="button">重新洗牌 / 开始</button>' +
         '<button class="btn" id="btn-quiz-draw" type="button">抽一题</button>' +
       '</div>' +
@@ -1849,10 +1850,10 @@ async function viewQuiz() {
     '</div>' +
     '<div id="quiz-stage"></div>';
   const scopeDetails = $('#quiz-scope-details');
-  const sourceSel = $('#quiz-source');
-  const tagSel = $('#quiz-tag');
-  sourceSel.value = q.filter.source || '';
-  tagSel.value = q.filter.tag || '';
+  const sourceMs = $('#quiz-source-ms');
+  const tagMs = $('#quiz-tag-ms');
+  msSetOptions(sourceMs, SOURCE_FILTER_OPTIONS, Array.isArray(q.filter.sources) ? q.filter.sources : (q.filter.source ? [q.filter.source] : []));
+  msSetOptions(tagMs, quizTags.map((x) => ({ value: x.id, label: x.name })), Array.isArray(q.filter.tags) ? q.filter.tags : (q.filter.tag ? [q.filter.tag] : []));
   const readScope = () => $$('#quiz-scope-list input[data-qsid]:checked').map((x) => x.dataset.qsid);
   const updateScopeUi = () => {
     const ids = readScope();
@@ -1918,8 +1919,8 @@ async function viewQuiz() {
     scopeDetails.open = false;
     loadQuizPool();
   };
-  sourceSel.onchange = () => { q.filter.source = sourceSel.value; loadQuizPool(); };
-  tagSel.onchange = () => { q.filter.tag = tagSel.value; loadQuizPool(); };
+  initMs(sourceMs, () => { q.filter.sources = msValues(sourceMs); loadQuizPool(); });
+  initMs(tagMs, () => { q.filter.tags = msValues(tagMs); loadQuizPool(); });
   $('#btn-quiz-reshuffle').onclick = () => { updateScopeUi(); loadQuizPool(); };
   $('#btn-quiz-draw').onclick = () => {
     updateScopeUi();
