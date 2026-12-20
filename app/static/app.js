@@ -1302,8 +1302,13 @@ function buildSidebar() {
   const settings = SETTINGS_NAV
     .filter((n) => !n.admin || (state.user && state.user.is_admin))
     .map(itemHtml).join('');
+  const qq = '<div class="sidebar-qq" aria-label="QQ群">' +
+    '<a href="/static/intro/qq-group.png?v=2" target="_blank" rel="noopener">' +
+    '<img src="/static/intro/qq-group.png?v=2" alt="QQ群二维码"></a>' +
+    '<div class="sidebar-qq-text"><strong>加入QQ群</strong><span>617896063</span><small>扫码进群</small></div>' +
+    '</div>';
   sb.innerHTML = main +
-    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>';
+    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>' + qq;
   $$('.nav-item', sb).forEach((b) => {
     b.onclick = () => { sb.classList.remove('open'); showView(b.dataset.view); };
   });

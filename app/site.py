@@ -262,6 +262,15 @@ def render_intro_page(data: dict | None = None) -> str:
         if cover else ""
     )
     body = md_to_html(d["body"])
+    qq_side = (
+        '<aside class="qq-side" aria-label="QQ群二维码">'
+        '<div class="qq-side-title">加入QQ群</div>'
+        '<a href="/static/intro/qq-group.png?v=2" target="_blank" rel="noopener">'
+        '<img src="/static/intro/qq-group.png?v=2" alt="高数复习 AI 助手交流群二维码"></a>'
+        '<div class="qq-side-no">617896063</div>'
+        '<div class="qq-side-note">扫码加入交流群</div>'
+        '</aside>'
+    )
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -271,11 +280,11 @@ def render_intro_page(data: dict | None = None) -> str:
         '<meta property="og:description" content="' + description + '">'
         + ('<meta property="og:image" content="' + html.escape(cover) + '">' if cover else "") +
         '<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%233b5bfd%22/><text x=%2250%22 y=%2272%22 font-size=%2266%22 text-anchor=%22middle%22 fill=%22white%22>∫</text></svg>">'
-        '<link rel="stylesheet" href="/static/intro.css">'
+        '<link rel="stylesheet" href="/static/intro.css?v=2">'
         '</head><body>'
         '<header class="top"><a class="brand" href="/"><span class="mark">∫</span><span>' + title + '</span></a>'
         '<a class="login" href="/">登录 / 注册</a></header>'
-        '<main class="wrap">'
+        '<main class="wrap">' + qq_side +
         '<section class="hero">'
         '<div class="eyebrow">高数 · 应考 · AI 学习</div>'
         '<h1>' + title + '</h1>'

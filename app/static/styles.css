@@ -88,6 +88,13 @@ label input, label select, label textarea { margin-top: 5px; color: var(--ink); 
 .nav-item .nav-icon { width: 20px; text-align: center; }
 .sidebar .nav-sep { height: 1px; background: var(--line); margin: 10px 6px; }
 .nav-settings { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+.sidebar-qq { display: flex; align-items: center; gap: 9px; margin-top: 10px; padding: 9px; border: 1px solid #dfe6fb; border-radius: 12px; background: #f7f9ff; text-decoration: none; color: #2c3b5e; }
+.sidebar-qq a { flex: 0 0 auto; display: block; line-height: 0; }
+.sidebar-qq img { width: 70px; height: 70px; border-radius: 8px; background: #fff; padding: 3px; border: 1px solid #e6ebf8; object-fit: contain; }
+.sidebar-qq-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.35; }
+.sidebar-qq-text strong { font-size: 12px; color: #2e3b5b; }
+.sidebar-qq-text span { font-size: 12px; color: #42506c; }
+.sidebar-qq-text small { font-size: 11px; color: #7a879f; }
 .nav-section-title { padding: 4px 12px 2px; color: #8a93a6; font-size: 12px; font-weight: 600; letter-spacing: .04em; }
 .main { flex: 1; min-width: 0; padding: 24px 30px 60px; max-width: 1180px; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }

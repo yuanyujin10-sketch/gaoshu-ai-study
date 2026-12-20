@@ -64,6 +64,12 @@ a { color: var(--brand); }
 .bottom-cta h2 { font-size: 24px; margin: 0 0 8px; }
 .bottom-cta p { color: var(--muted); margin: 0 0 18px; }
 footer { text-align: center; color: #98a2b3; font-size: 12px; padding: 8px 0 0; }
+.qq-side { position: fixed; right: 20px; top: 50%; transform: translateY(-50%); z-index: 30; width: 150px; padding: 12px; text-align: center; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 14px 36px rgba(30, 45, 90, .14); }
+.qq-side-title { font-size: 13px; font-weight: 700; color: #27324d; margin-bottom: 6px; }
+.qq-side img { display: block; width: 100%; height: auto; background: #fff; border-radius: 10px; border: 1px solid #e6ebf8; padding: 4px; }
+.qq-side-no { font-size: 11px; color: #667085; margin-top: 7px; }
+.qq-side-note { font-size: 11px; color: #7c879e; margin-top: 2px; }
+@media (max-width: 1320px) { .qq-side { display: none; } }
 @media (max-width: 680px) {
   .top { padding: 14px; }
   .wrap { padding: 6px 13px 40px; }
