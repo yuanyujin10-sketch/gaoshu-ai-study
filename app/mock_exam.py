@@ -8,7 +8,7 @@ import uuid
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import bank, config, crops, kb
+from . import bank, config, crops, kb, tagging
 from .db import connect
 from .utils import now_iso
 
@@ -21,6 +21,9 @@ TYPE_MINUTES = {"choice": 3, "fill": 4, "judge": 2, "big": 10}
 TYPE_NUMERALS = ["一", "二", "三", "四", "五"]
 PRIORITY_WEIGHTS = {"P0": 5, "P1": 3, "P2": 2, "P3": 1}
 WEIGHT_LEVELS = {5: "P0", 3: "P1", 2: "P2", 1: "P3"}
+LEVEL_ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+# 用户定义的“每道题覆盖等级”评分权重：P0 50 分、P1 30 分、P2 10 分，P3 5 分
+LEVEL_SCORES = {"P0": 50, "P1": 30, "P2": 10, "P3": 5}
 
 
 class MockExamError(RuntimeError):
@@ -262,6 +265,100 @@ def _prepared(card: dict) -> bool:
         return False
 
 
+def _level_for_weight(weight) -> str:
+    try:
+        w = float(weight or 0)
+    except (TypeError, ValueError):
+        return ""
+    if w >= 5:
+        return "P0"
+    if w >= 3:
+        return "P1"
+    if w >= 2:
+        return "P2"
+    if w >= 1:
+        return "P3"
+    return ""
+
+
+def _tag_priority_levels(priority: dict) -> dict[str, str]:
+    """知识点标签 -> 该标签覆盖小节中的最高优先级等级。"""
+    weights = priority.get("weights") or {}
+    out: dict[str, str] = {}
+    for tag in tagging.list_tags():
+        vals = [weights[s] for s in (tag.get("section_ids") or []) if s in weights]
+        if vals:
+            level = _level_for_weight(max(vals))
+            if level:
+                out[str(tag["id"])] = level
+    return out
+
+
+def _attach_priority_scores(candidates: list[dict], priority: dict, tag_levels: dict[str, str]) -> None:
+    """给每道题打分：覆盖 P0 加 50、P1 加 30、P2 加 10、P3 加 5；覆盖多个等级就相加。"""
+    weights = priority.get("weights") or {}
+    for c in candidates:
+        levels: set[str] = set()
+        own = _level_for_weight(weights.get(c.get("section_id")))
+        if own:
+            levels.add(own)
+        for tid in tagging.tag_ids_for_card(c):
+            level = tag_levels.get(tid)
+            if level:
+                levels.add(level)
+        ordered = sorted(levels, key=lambda x: LEVEL_ORDER.get(x, 9))
+        c["_priority_levels"] = ordered
+        c["_priority_score"] = sum(LEVEL_SCORES.get(level, 0) for level in ordered)
+
+
+def _ensure_chapter_coverage(selected: list[dict], candidates: list[dict], scope: list[str]) -> list[dict]:
+    """在不破坏题型数量的前提下，尽量让每个有候选的章节至少有一题。"""
+    if not selected:
+        return selected
+    selected_ids = {c["id"] for c in selected}
+    chapter_counts = Counter(c["section_id"].split("-", 1)[0] for c in selected)
+    scope_chapters: list[str] = []
+    for sid in scope:
+        ch = sid.split("-", 1)[0]
+        if ch not in scope_chapters:
+            scope_chapters.append(ch)
+    for ch in scope_chapters:
+        if chapter_counts.get(ch, 0):
+            continue
+        options = [
+            c for c in candidates
+            if c["section_id"].split("-", 1)[0] == ch and c["id"] not in selected_ids
+        ]
+        options.sort(key=lambda c: -float(c.get("_priority_score") or 0))
+        for opt in options:
+            if not _prepared(opt):
+                continue
+            # 只替换“同题型、且原章节还有多余题”的题，保证题型数量不变、题型时长不变
+            repls = [
+                i for i, c in enumerate(selected)
+                if c["qtype"] == opt["qtype"]
+                and chapter_counts.get(c["section_id"].split("-", 1)[0], 0) > 1
+            ]
+            if not repls:
+                continue
+            idx = min(
+                repls,
+                key=lambda i: (
+                    float(selected[i].get("_priority_score") or 0),
+                    selected[i]["section_id"],
+                ),
+            )
+            old = selected[idx]
+            old_ch = old["section_id"].split("-", 1)[0]
+            selected[idx] = opt
+            selected_ids.discard(old["id"])
+            selected_ids.add(opt["id"])
+            chapter_counts[old_ch] -= 1
+            chapter_counts[ch] += 1
+            break
+    return selected
+
+
 def _pick(
     candidates: list[dict],
     want: int,
@@ -272,60 +369,25 @@ def _pick(
     covered: set[str] | None = None,
     covered_chapters: set[str] | None = None,
 ):
-    """按优先级加权取题。
-
-    权重来自 AI 复习计划的 P0/P1/P2/P3（5/3/2/1）或速成课要点数量；
-    同时给尚未出现过的章节/考点加覆盖率奖励，避免整张卷子只堆在少数章节。
-    """
+    """按“题目覆盖等级加权分”取题；同分题目随机抽查。"""
     if want <= 0:
         return []
-    weights = weights or {}
-    covered = covered if covered is not None else set()
-    covered_chapters = covered_chapters if covered_chapters is not None else set()
-    groups: dict[str, list[dict]] = defaultdict(list)
-    for c in candidates:
+    eligible = [
+        c for c in candidates
+        if c["id"] not in exclude and (not qtype or c["qtype"] == qtype)
+    ]
+    random.shuffle(eligible)
+    eligible.sort(key=lambda c: -float(c.get("_priority_score") or 0))
+    picked: list[dict] = []
+    for c in eligible:
         if c["id"] in exclude:
             continue
-        if qtype and c["qtype"] != qtype:
+        if not _prepared(c):
             continue
-        groups[c["section_id"]].append(c)
-    for arr in groups.values():
-        random.shuffle(arr)
-    picked: list[dict] = []
-    while len(picked) < want and groups:
-        best_sid = None
-        best_score = -1.0
-        for sid, arr in groups.items():
-            if not arr:
-                continue
-            chapter = sid.split("-", 1)[0]
-            score = (
-                float(weights.get(sid, 1))
-                + (2.0 if sid not in covered else 0.0)
-                + (3.0 if chapter not in covered_chapters else 0.0)
-            )
-            if score > best_score:
-                best_score = score
-                best_sid = sid
-        if best_sid is None:
+        picked.append(c)
+        exclude.add(c["id"])
+        if len(picked) >= want:
             break
-        arr = groups[best_sid]
-        got = None
-        while arr:
-            c = arr.pop(0)
-            if c["id"] in exclude:
-                continue
-            if not _prepared(c):
-                continue
-            got = c
-            break
-        if got is not None:
-            picked.append(got)
-            exclude.add(got["id"])
-            covered.add(best_sid)
-            covered_chapters.add(best_sid.split("-", 1)[0])
-        if not arr:
-            groups.pop(best_sid, None)
     return picked
 
 
@@ -354,12 +416,14 @@ def select_questions(
     source: str,
     type_counts: dict,
 ) -> tuple[list[dict], list[str], list[str], dict]:
-    priority = load_priority(user_id)
+    priority = dict(load_priority(user_id))
+    priority["level_scores"] = dict(LEVEL_SCORES)
     weights = priority.get("weights") or {}
     scope = resolve_scope(user_id, section_ids, include_materials, priority=priority)
     candidates = _candidate_cards(scope, source)
     if not candidates:
         raise MockExamError("这个范围内没有可用的原题截图（需要题目和解析都完整的题卡），请换更大范围或来源。")
+    _attach_priority_scores(candidates, priority, _tag_priority_levels(priority))
 
     warnings: list[str] = []
     counts = _normalize_counts(type_counts)
@@ -428,7 +492,7 @@ def select_questions(
             idx = min(
                 removable,
                 key=lambda i: (
-                    weights.get(selected[i]["section_id"], 1),
+                    float(selected[i].get("_priority_score") or 0),
                     -TYPE_MINUTES.get(selected[i]["qtype"], 10),
                 ),
             )
@@ -447,6 +511,9 @@ def select_questions(
             raise MockExamError("没有选出可用题目，请换更大的考点范围。")
         if abs(minutes_est - minutes) > max(12, minutes * 0.3):
             warnings.append(f"题库原题的预计用时约 {minutes_est} 分钟，与目标 {minutes} 分钟有一定差距。")
+
+    # 按分数选完后，尽量补齐还没出现的章节；只替换同题型，不改变题量和时长
+    selected = _ensure_chapter_coverage(selected, candidates, scope)
 
     # 覆盖报告：章节是否铺开、P0/P1 高等级考点覆盖多少、哪些是当前来源没有原题
     selected_sections = {c["section_id"] for c in selected}
@@ -490,11 +557,11 @@ def select_questions(
 
     order = {t: i for i, t in enumerate(TYPE_ORDER)}
     scope_idx = {sid: i for i, sid in enumerate(scope)}
-    # 同题型内高等级考点排前面（模态/PDF 里一眼能看出优先依据）
+    # 同题型内综合加权分高的排前面（模态/PDF 里一眼能看出评分依据）
     selected.sort(
         key=lambda c: (
             order.get(c["qtype"], 9),
-            -weights.get(c["section_id"], 1),
+            -float(c.get("_priority_score") or 0),
             scope_idx.get(c["section_id"], 999),
             c["id"],
         )
@@ -654,6 +721,7 @@ def generate_exam(
         "plan_id": priority.get("plan_id"),
         "levels": priority.get("levels") or {},
         "sections": len(priority.get("sections") or []),
+        "score_weights": priority.get("level_scores") or dict(LEVEL_SCORES),
     }
     title = (title or "").strip()[:80] or f"高等数学模拟卷（{minutes} 分钟）"
     pdf = _build_pdf(selected, title, minutes, est, warnings, scope)
@@ -666,6 +734,7 @@ def generate_exam(
     questions = []
     for idx, c in enumerate(selected, 1):
         pw = priority_weights.get(c.get("section_id"), 1)
+        levels = c.get("_priority_levels") or []
         questions.append(
             {
                 "index": idx,
@@ -679,7 +748,9 @@ def generate_exam(
                 "source": c.get("source"),
                 "estimated_minutes": TYPE_MINUTES.get(c["qtype"], 10),
                 "priority_weight": pw,
-                "priority_level": WEIGHT_LEVELS.get(pw, "") if priority.get("source") == "plan" else "",
+                "priority_level": levels[0] if levels else (WEIGHT_LEVELS.get(pw, "") if priority.get("source") == "plan" else ""),
+                "priority_levels": levels,
+                "priority_score": int(c.get("_priority_score") or 0),
             }
         )
     config_full = {

@@ -17,6 +17,29 @@ def test_parse_plan_priorities():
     assert weights["ch4-s2"] == 2
 
 
+def test_question_level_score():
+    from app import mock_exam
+
+    priority = {"weights": {"ch1-s5": 3, "ch1-s7": 5}}
+    levels = mock_exam._tag_priority_levels(priority)
+    assert levels.get("equivalent-infinitesimal") == "P0"
+    assert mock_exam.LEVEL_SCORES["P0"] == 50
+    assert mock_exam.LEVEL_SCORES["P1"] == 30
+    assert mock_exam.LEVEL_SCORES["P2"] == 10
+
+    candidates = [
+        {
+            "id": "test-card",
+            "section_id": "ch1-s5",
+            "qtype": "big",
+            "tags": [{"id": "equivalent-infinitesimal", "name": "等价无穷小替换"}],
+        }
+    ]
+    mock_exam._attach_priority_scores(candidates, priority, levels)
+    assert candidates[0]["_priority_levels"] == ["P0", "P1"]
+    assert candidates[0]["_priority_score"] == 80
+
+
 def test_no_ai_plan_uses_lecture_points():
     from app import mock_exam
 

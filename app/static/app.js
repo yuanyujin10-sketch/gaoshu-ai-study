@@ -2030,22 +2030,31 @@ function openMockExamModal(exam) {
     }
     if (parts.length) coverageNote = '覆盖：' + parts.join(' · ');
   }
+  const sw = (priority && priority.score_weights) || {};
+  const scoreModel = sw.P0 ? ('P0=' + sw.P0 + ' / P1=' + sw.P1 + ' / P2=' + sw.P2 + (sw.P3 ? ' / P3=' + sw.P3 : '')) : '';
   if (priority && priority.source === 'plan') {
     const lv = priority.levels || {};
     const levelText = Object.keys(lv).map((k) => k + ' ' + lv[k] + ' 个').join(' / ');
     priorityNote = '抽题依据：最近 AI 复习计划' + (priority.plan_id ? ' #' + priority.plan_id : '') +
-      (levelText ? '（' + levelText + '）' : '') + '，P0/P1 等高等级考点优先。';
+      (levelText ? '（' + levelText + '）' : '') +
+      (scoreModel ? '；每题按覆盖等级加权评分：' + scoreModel : '') + '，同分随机抽查，并尽量覆盖不同章节。';
   } else if (priority && priority.source === 'lecture') {
-    priorityNote = '抽题依据：没有 AI 复习计划，使用速成课考点覆盖权重（' + (priority.sections || 0) + ' 个考点）。';
+    priorityNote = '抽题依据：没有 AI 复习计划，使用速成课考点覆盖权重（' + (priority.sections || 0) + ' 个考点）' +
+      (scoreModel ? '；每题按覆盖等级加权评分：' + scoreModel : '') + '，同分随机抽查，并尽量覆盖不同章节。';
   } else if (priority) {
     priorityNote = '抽题依据：' + (priority.label || '全部考点');
   }
-  const qrows = questions.map((q) =>
-    '<div class="mock-q-row"><span><strong>第 ' + esc(q.index) + ' 题</strong> <span class="tag">' + esc(q.type_label || '题目') + '</span>' +
-    (q.priority_level ? ' <span class="tag amber">' + esc(q.priority_level) + '</span>' : '') +
-    ' <span class="muted small">' + esc(q.section_title || '') + '</span></span>' +
-    '<span class="report-links">' + sectionReportLinks(q.section_id) +
-    '<button class="btn small" type="button" data-mock-ask="' + esc(q.card_id) + '">问 AI</button></span></div>').join('');
+  const qrows = questions.map((q) => {
+    const levels = Array.isArray(q.priority_levels) ? q.priority_levels : (q.priority_level ? [q.priority_level] : []);
+    const ptag = levels.length
+      ? ' <span class="tag amber">' + esc(levels.join('+')) + (q.priority_score ? ' · ' + esc(q.priority_score) + '分' : '') + '</span>'
+      : '';
+    return '<div class="mock-q-row"><span><strong>第 ' + esc(q.index) + ' 题</strong> <span class="tag">' + esc(q.type_label || '题目') + '</span>' +
+      ptag +
+      ' <span class="muted small">' + esc(q.section_title || '') + '</span></span>' +
+      '<span class="report-links">' + sectionReportLinks(q.section_id) +
+      '<button class="btn small" type="button" data-mock-ask="' + esc(q.card_id) + '">问 AI</button></span></div>';
+  }).join('');
   const body =
     '<div class="result-box">' +
       '<p><strong>' + esc(exam.title || '模拟卷') + '</strong></p>' +
