@@ -1,6 +1,6 @@
 ﻿高数 AI 学习包（Windows 桌面版）
 
-1. 双击 GaoshuAI.exe。当前版本连接小主机公网地址 https://desktop-4u08jsn.tail838a79.ts.net/ ，不需要本机启动 Python 服务。
+1. 双击 GaoshuAI.exe。当前版本连接 https://viberteach.com/ ，不需要本机启动 Python 服务。
 2. 如果连接失败，请检查网络，或修改同目录 desktop-config.json 里的 url。
 3. 自带 .NET 运行时；WebView2 缺失时会引导安装同目录的 MicrosoftEdgeWebView2Setup.exe。
 4. 首次启动会自动在桌面创建「高数 AI 学习包」快捷方式；如果没有创建成功，可双击同目录的「创建桌面快捷方式.cmd」。
