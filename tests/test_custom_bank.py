@@ -61,6 +61,20 @@ def test_private_use_punctuation_normalization():
     assert custom_bank._question_start(cleaned)
 
 
+def test_formula_overhang_is_included_in_question_top():
+    from app import custom_bank
+
+    assert custom_bank._math_continuation_line("sin 2")
+    assert custom_bank._math_continuation_line("n^2+√n")
+    lines = [
+        {"text": "1. 设函数", "x0": 0, "y0": 100, "y1": 120},
+        {"text": "(A) 0  (B) 1", "x0": 0, "y0": 130, "y1": 150},
+        {"text": "n^2+√n", "x0": 0, "y0": 160, "y1": 180},
+        {"text": "2. 设函数", "x0": 0, "y0": 200, "y1": 220},
+    ]
+    assert custom_bank._effective_question_top(lines, 3, 0) <= 160
+
+
 def test_non_question_instructions_are_filtered():
     from app import custom_bank
 

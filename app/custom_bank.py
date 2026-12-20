@@ -358,6 +358,35 @@ def _region_text(lines: list[dict], y0: float, y1: float) -> str:
     return "\n".join(l["text"] for l in lines if y0 <= l["y0"] < y1)
 
 
+def _option_line(text: str) -> bool:
+    return bool(re.match(r"^\s*[（(]\s*[A-DＡ-Ｄ]\s*[）)]", text or ""))
+
+
+def _math_continuation_line(text: str) -> bool:
+    t = (text or "").strip()
+    if not t or _option_line(t) or _question_start(t) or _answer_heading(t) or _header_like(t):
+        return False
+    if re.search(r"[=+\-×÷^√∫∑∏≤≥≈∞→·<>]|\^{|_\{|\\[a-zA-Z]+", t):
+        return True
+    if re.search(r"\b(sin|cos|tan|cot|sec|csc|ln|log|lim|arcsin|arccos|arctan|max|min)\b", t):
+        return True
+    # 公式碎片（如 "f x"、"x"、"sin 2"）常常被 PDF 拆成单独文本行
+    return bool(re.fullmatch(r"[A-Za-z0-9α-ωΑ-Ω\s,(){}'′\[\]|]+", t) and any(ch.isalpha() for ch in t))
+
+
+def _effective_question_top(lines: list[dict], start_idx: int, prev_start_idx: int) -> float:
+    """题目上方如果有分段函数/公式的续行，把上边界扩到公式顶部；但跳过上一题的选项行。"""
+    start_line = lines[start_idx]
+    top = max(0.0, start_line["y0"] - 8)
+    for j in range(start_idx - 1, max(prev_start_idx, -1), -1):
+        line = lines[j]
+        if line["y0"] < start_line["y0"] - 65:
+            break
+        if _math_continuation_line(line["text"]):
+            top = min(top, max(0.0, line["y0"] - 2))
+    return top
+
+
 def _items_from_page(img: Image.Image, lines: list[dict], page_no: int, last: dict | None, skip_answers: bool) -> tuple[list[dict], dict | None, bool]:
     if not lines:
         return [], last, skip_answers
@@ -385,18 +414,18 @@ def _items_from_page(img: Image.Image, lines: list[dict], page_no: int, last: di
                 last = item
         return new_items, last, skip_answers
 
-    first_start = starts[0]
-    top_y = max(0, lines[first_start]["y0"] - 8)
-    top_text = _region_text(lines, 0, top_y)
+    tops: list[float] = []
+    for pos, li in enumerate(starts):
+        prev = starts[pos - 1] if pos > 0 else -1
+        tops.append(_effective_question_top(lines, li, prev))
+    first_top = tops[0]
+    top_text = _region_text(lines, 0, first_top)
     if last is not None and top_text and not _header_like(top_text) and len(top_text.strip()) >= 10:
-        _append_region(last, img, 0, top_y, lines)
+        _append_region(last, img, 0, first_top, lines)
 
     for pos, li in enumerate(starts):
-        y0 = max(0, lines[li]["y0"] - 8)
-        if pos + 1 < len(starts):
-            y1 = max(y0, lines[starts[pos + 1]]["y0"] - 8)
-        else:
-            y1 = img.height
+        y0 = tops[pos]
+        y1 = tops[pos + 1] if pos + 1 < len(starts) else img.height
         if y1 - y0 < 24:
             continue
         item = {"page_no": page_no, "image": None, "text": ""}
@@ -642,7 +671,12 @@ def _annotate_items(items: list[dict], cfg: dict | None) -> list[dict]:
         if not res:
             return {}
         if not res.get("is_question"):
-            return {"_skip": True}
+            # 视觉模型偶尔会把完整题也判成说明页；只有规则/标题也确认不是题才丢弃
+            title = res.get("title") or local.get("title") or ""
+            qtext = res.get("question_text") or item.get("text") or ""
+            if _looks_non_question(qtext, title):
+                return {"_skip": True}
+            return {}
         sid = res.get("section_id") or ""
         if not kb.find_section(sid):
             sid = local.get("section_id") or tagging.local_section(res.get("question_text") or item.get("text") or "")
