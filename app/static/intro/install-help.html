@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>下载信任教程 - 高数 AI 学习包</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f7ff; color: #1f2937; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; line-height: 1.75; }
+  main { max-width: 860px; margin: 32px auto; padding: 0 20px 48px; }
+  .card { background: #fff; border-radius: 18px; padding: 32px; box-shadow: 0 12px 40px rgba(37, 64, 143, .10); }
+  h1 { margin-top: 0; font-size: 28px; line-height: 1.35; }
+  h2 { margin-top: 30px; font-size: 20px; }
+  .notice { background: #fff7e6; border: 1px solid #ffd591; color: #7a4a00; border-radius: 12px; padding: 14px 16px; }
+  .steps { padding-left: 22px; }
+  .steps li { margin: 7px 0; }
+  .key { background: #eef2ff; color: #243b8f; border-radius: 6px; padding: 2px 6px; font-weight: 600; }
+  .hash { display: block; margin-top: 8px; padding: 12px; background: #f3f4f6; border-radius: 10px; font-size: 13px; word-break: break-all; font-family: Consolas, monospace; }
+  .tip { margin-top: 18px; padding: 12px 16px; background: #ecfdf3; border-radius: 10px; color: #146c43; }
+  .muted { color: #6b7280; font-size: 14px; }
+  a { color: #3454d1; }
+  .back { display: inline-block; margin-top: 26px; font-weight: 600; text-decoration: none; }
+  .download { display: inline-block; margin: 8px 0 4px; padding: 10px 18px; border-radius: 10px; background: #3454d1; color: #fff; text-decoration: none; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>下载时被浏览器拦住怎么办？</h1>
+    <div class="notice">
+      安装包没有购买商业代码签名，所以 Edge、Chrome 或 Windows 可能会把它标成“很少人下载”或“已保护你的电脑”。如果文件是从官网下载的，按下面的步骤保留并运行即可，不是文件损坏。
+    </div>
+
+    <h2>Microsoft Edge</h2>
+    <ol class="steps">
+      <li>点击右上角的“下载”图标，打开下载列表。</li>
+      <li>在警告卡片右上角点击 <span class="key">…</span>（三个点）。</li>
+      <li>选择 <span class="key">保留</span>。</li>
+      <li>如果还有二级提示，点击 <span class="key">显示详细信息</span>，再点 <span class="key">仍然保留</span>。</li>
+      <li>点击 <span class="key">打开文件</span>，运行安装器。</li>
+    </ol>
+
+    <h2>Windows 提示“Windows 已保护你的电脑”</h2>
+    <ol class="steps">
+      <li>点击弹窗里的 <span class="key">更多信息</span>。</li>
+      <li>点击 <span class="key">仍要运行</span>。</li>
+      <li>安装时选择空间充足的位置（建议 D 盘），并预留至少 2GB 可用空间。</li>
+    </ol>
+
+    <h2>Google Chrome</h2>
+    <ol class="steps">
+      <li>打开下载页面，在下载项右侧点击 <span class="key">…</span> 或“保留”。</li>
+      <li>如果提示危险，点击 <span class="key">仍然保留</span>。</li>
+      <li>点击“打开”运行安装器。</li>
+    </ol>
+
+    <h2>验证下载文件</h2>
+    <p class="muted">当前完整安装包：<code>GaoshuAI-Setup-Offline-1.1.4.exe</code></p>
+    <p class="muted">SHA-256（右键文件 → 属性 → 详细信息，可用 PowerShell 的 <code>Get-FileHash</code> 核对）：</p>
+    <span class="hash">6C75258EC58149692832E90637B07479A4ABBDB3E5C481D23E5DA4DAE5684F1F</span>
+    <p><a class="download" href="https://viberteach.com/downloads/GaoshuAI-Setup-Offline-1.1.4.exe">重新下载完整安装包</a></p>
+
+    <div class="tip">
+      如果安装进度中途提示空间不足：关闭旧软件，清理 C 盘，或安装到 D 盘；不要再点十几次下载。安装器和用户数据是分开的，卸载程序不会删除用户数据。
+    </div>
+
+    <p class="muted">如果你没有从官网页下载，或者文件哈希对不上，请不要运行。</p>
+    <a class="back" href="/intro">← 返回下载页</a>
+  </div>
+</main>
+</body>
+</html>
