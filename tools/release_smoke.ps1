@@ -12,8 +12,10 @@ $norm = $Version.Trim().TrimStart("v")
 $tag = "v$norm-local"
 $asset = "GaoshuAI-Setup-$norm.exe"
 $zipAsset = "GaoshuAI-Windows-Local-$norm.zip"
+$payloadAsset = "GaoshuAI-InstallerPayload-$norm.zip"
 $repoAsset = "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/$tag/$asset"
 $repoZipAsset = "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/$tag/$zipAsset"
+$repoPayloadAsset = "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/$tag/$payloadAsset"
 $results = [System.Collections.Generic.List[object]]::new()
 
 function Add-Result {
@@ -75,6 +77,8 @@ try {
     Add-Result "GitHub Setup 资产" ($gh.Code -eq "200") ("HTTP " + $gh.Code)
     $ghZip = Curl-Result $repoZipAsset -Follow -Head
     Add-Result "GitHub ZIP 资产" ($ghZip.Code -eq "200") ("HTTP " + $ghZip.Code)
+    $ghPayload = Curl-Result $repoPayloadAsset -Follow -Head
+    Add-Result "GitHub 安装器载荷" ($ghPayload.Code -eq "200") ("HTTP " + $ghPayload.Code)
   }
 
   if ($ZipPath) {
