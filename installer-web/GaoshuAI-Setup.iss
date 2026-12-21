@@ -1,17 +1,17 @@
-; 高数 AI 学习包 Windows 本地版 网页安装器
+﻿; 高数 AI 学习包 Windows 本地版 网页安装器
 ; 安装器很小，运行时从 GitHub Releases 下载本地版压缩包并校验解压。
 
 #define AppName "高数 AI 学习包"
-#define AppVersion "1.1.3"
+#define AppVersion "1.1.4"
 #define AppExe "GaoshuAI.exe"
 #define OutputRoot "D:\dswork\高数ai学习包\dist"
 #ifndef PayloadUrl
-  #define PayloadUrl "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.3-local/GaoshuAI-InstallerPayload-1.1.3.zip"
+  #define PayloadUrl "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.4-local/GaoshuAI-InstallerPayload-1.1.4.zip"
 #endif
 #ifndef PayloadSha256
-  #define PayloadSha256 "AC0F456684A4DAF38B0F341DEA4065F4EEB3EC97535C728E596CD4265BE54480"
+  #define PayloadSha256 "9B746AB4FB1134100040A6588925210EF0C2E9C7BDCB005E58A0B446F4BBFF3B"
 #endif
-#define PayloadSize 492399324
+#define PayloadSize 492399945
 
 [Setup]
 AppId={{A6E1C7D0-5C1E-4A3F-9F70-3A1D1B8C9E03}
@@ -27,7 +27,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputRoot}
-OutputBaseFilename=GaoshuAI-Setup-1.1.3
+OutputBaseFilename=GaoshuAI-Setup-1.1.4
 SetupIconFile=..\desktop\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/fast
@@ -38,7 +38,7 @@ DisableWelcomePage=no
 DisableReadyPage=no
 CloseApplications=force
 RestartApplications=no
-VersionInfoVersion=1.1.3.0
+VersionInfoVersion=1.1.4.0
 VersionInfoProductName={#AppName}
 VersionInfoDescription=高数 AI 学习包 Windows 本地版安装程序
 
