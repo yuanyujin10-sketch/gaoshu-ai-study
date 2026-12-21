@@ -1,0 +1,96 @@
+﻿param(
+  [Parameter(Mandatory = $true)][string]$Version,
+  [string]$ZipPath = "",
+  [string]$ExpectedSha256 = "",
+  [string]$Proxy = "",
+  [string]$HostBase = "https://viberteach.com",
+  [switch]$SkipGitHub
+)
+
+$ErrorActionPreference = "Stop"
+$norm = $Version.Trim().TrimStart("v")
+$tag = "v$norm-local"
+$asset = "GaoshuAI-Windows-Local-$norm.zip"
+$repoAsset = "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/$tag/$asset"
+$results = [System.Collections.Generic.List[object]]::new()
+
+function Add-Result {
+  param([string]$Name, [bool]$Pass, [string]$Detail)
+  $results.Add([pscustomobject]@{ Name = $Name; Pass = $Pass; Detail = $Detail })
+  $state = if ($Pass) { "PASS" } else { "FAIL" }
+  Write-Host ("[{0}] {1}: {2}" -f $state, $Name, $Detail)
+}
+
+function Web-Request {
+  param([string]$Url, [string]$Method = "Get")
+  $webArgs = @{ Uri = $Url; Method = $Method; UseBasicParsing = $true; TimeoutSec = 40 }
+  if ($Proxy) { $webArgs.Proxy = $Proxy }
+  Invoke-WebRequest @webArgs
+}
+
+function Curl-Result {
+  param([string]$Url, [switch]$Follow, [switch]$Head)
+  $curlArgs = @("-sS", "-o", "NUL", "-w", "%{http_code}|%{redirect_url}", "--max-time", "40")
+  if ($Follow) { $curlArgs += "-L" }
+  if ($Head) { $curlArgs += "-I" }
+  if ($Proxy) { $curlArgs += @("--proxy", $Proxy) }
+  $curlArgs += $Url
+  $out = (& curl.exe @curlArgs 2>$null | Out-String).Trim()
+  $parts = $out -split "\|", 2
+  [pscustomobject]@{
+    Code = if ($parts.Count -ge 1) { $parts[0] } else { "" }
+    Location = if ($parts.Count -ge 2) { $parts[1] } else { "" }
+  }
+}
+
+try {
+  $base = $HostBase.TrimEnd("/")
+
+  $intro = Web-Request "$base/intro"
+  $introOk = $intro.Content.Contains($repoAsset)
+  $releasePattern = 'https://github\.com/[^"''\s<]+/releases/download/[^"''\s<]+'
+  $issueLinks = [regex]::Matches($intro.Content, $releasePattern) |
+    ForEach-Object { $_.Value } | Sort-Object -Unique
+  $badLinks = @($issueLinks | Where-Object { $_ -ne $repoAsset })
+  Add-Result "官网 /intro 下载链接" $introOk ("期望链接存在；页面 Release 链接数=" + $issueLinks.Count + "，非当前版本=" + $badLinks.Count)
+
+  $redirect = Curl-Result "$base/download/windows"
+  $redirectOk = $redirect.Location -eq $repoAsset
+  Add-Result "官网 /download/windows" $redirectOk ("code=" + $redirect.Code + " location=" + $redirect.Location)
+
+  $update = Web-Request "$base/api/client/update" | Select-Object -ExpandProperty Content | ConvertFrom-Json
+  $updateOk = ($update.update.version -eq $norm) -and ($update.update.download_url -eq $repoAsset)
+  Add-Result "官网 /api/client/update" $updateOk ("version=" + $update.update.version + " url=" + $update.update.download_url)
+
+  $siteHealth = Web-Request "$base/api/health"
+  Add-Result "网站 /api/health" ($siteHealth.StatusCode -eq 200) ("status=" + $siteHealth.StatusCode)
+
+  $accountHealth = Web-Request "$base/account-api/health"
+  Add-Result "账号服务 /account-api/health" ($accountHealth.StatusCode -eq 200) ("status=" + $accountHealth.StatusCode)
+
+  if (-not $SkipGitHub) {
+    $gh = Curl-Result $repoAsset -Follow -Head
+    Add-Result "GitHub Release 资产" ($gh.Code -eq "200") ("HTTP " + $gh.Code)
+  }
+
+  if ($ZipPath) {
+    if (-not (Test-Path -LiteralPath $ZipPath)) {
+      Add-Result "本地 ZIP" $false ("文件不存在: " + $ZipPath)
+    } else {
+      $file = Get-Item -LiteralPath $ZipPath
+      $hash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash
+      $hashOk = $true
+      if ($ExpectedSha256) {
+        $hashOk = ($hash -ieq $ExpectedSha256.Trim())
+      }
+      Add-Result "本地 ZIP" $hashOk ("size=" + $file.Length + " sha256=" + $hash)
+    }
+  }
+} catch {
+  Add-Result "执行异常" $false $_.Exception.Message
+}
+
+$failed = @($results | Where-Object { -not $_.Pass })
+Write-Host ""
+Write-Host ("检查完成: {0} 项，通过 {1}，失败 {2}" -f $results.Count, ($results.Count - $failed.Count), $failed.Count)
+if ($failed.Count -gt 0) { exit 1 }
