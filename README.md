@@ -16,7 +16,7 @@
 ### Windows 本地版（v1.1.3 已发布；官网下载已指向 v1.1.3）
 
 - 目标：用户下载后在本地独立运行，题库/知识库/教材随包安装，用户数据与 API Key 保存在本机；只有账号握手、注册分享/问卷、公告更新和用户主动反馈会联网。
-- 当前源码版本为 v1.1.3，已接入主机账号服务（默认 `https://viberteach.com/account-api`）。已发布 `v1.1.3-local` GitHub Release（`https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/tag/v1.1.3-local`），主下载为小安装器 `dist\GaoshuAI-Setup-1.1.3.exe`（约 2 MB，联网下载完整包、校验 SHA-256、支持覆盖更新和卸载，SHA-256 `54857F2957B7C8486873A1AE8A237BD1D4CEB6F8C37E94CF1514FC825334DFF1`），完整包 `dist\GaoshuAI-Windows-Local-1.1.3.zip`（SHA-256 `40E30C70FEA101287279D83AD43C54ABF37FB318F0963236433F5FDE890677BD`）保留作手动备用；官网 `/intro`、`/download/windows` 和 `/api/client/update` 已指向 v1.1.3 安装器；主机 8000 只更新了下载/更新接口并重启，**8100 账号服务、Tunnel、Cloudflare 或 DNS 未修改**；详见 [docs/本地版.md](docs/本地版.md)。
+- 当前源码版本为 v1.1.3，已接入主机账号服务（默认 `https://viberteach.com/account-api`）。已发布 `v1.1.3-local` GitHub Release（`https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/tag/v1.1.3-local`），主下载为小安装器 `dist\GaoshuAI-Setup-1.1.3.exe`（约 2 MB，联网下载完整包、校验 SHA-256、支持覆盖更新和卸载，SHA-256 `DDB55A253DE1192052D9FD3BAA1B824D54E3C660DD6966AA0D9BD00E31642273`），完整包 `dist\GaoshuAI-Windows-Local-1.1.3.zip`（SHA-256 `40E30C70FEA101287279D83AD43C54ABF37FB318F0963236433F5FDE890677BD`）保留作手动备用；官网 `/intro`、`/download/windows` 和 `/api/client/update` 已指向 v1.1.3 安装器；主机 8000 只更新了下载/更新接口并重启，**8100 账号服务、Tunnel、Cloudflare 或 DNS 未修改**；详见 [docs/本地版.md](docs/本地版.md)。
 - 每版发布前按 [发布前自测清单](docs/发布前自测清单.md) 走收口，并先运行 `tools/release_smoke.ps1` 做官网/Release 自动检查。
 - 包内自带 Python 运行时、后端和题库资源；桌面外壳自动启动 `127.0.0.1:8000`。账号、登录、注册、设备冲突、分享门槛和问卷只由主机账号服务裁决，本地不再自动创建 `local` 用户，也没有本地管理员。
 - 首次启动把初始题库资源复制到 `%LOCALAPPDATA%\GaoshuAI\data`，之后数据库、上传资料、API Key、学习日志都在该目录；旧 `local` 用户的数据只在本机绑定到第一个通过服务端认证的学生账号，不上传。
