@@ -13,10 +13,10 @@
 4. 账号由主机账号服务管理：Windows 本地版学生端只接受普通学生账号，**管理员由独立管理员工具创建，不在学生端产生管理员**。本地版首次使用按登录页提示到主机账号服务注册；注册成功后会自动弹出「粘贴 DeepSeek API Key」的引导：**只填一个 Key 就能用**——软件自动把文字模型和视觉模型都设为 `deepseek-flash`（一个 Key 同时支持对话和拍照搜题）；不想配也可以先点「先跳过」。
 5. 以后想换服务商/模型：左下角「设置 → 我的 API Key」→「快速配置」或展开「高级设置」（OpenAI 兼容）。没有 Key 的话，可先双击 `一键配置API.cmd`（前置助手），再回网页点「一键导入」。
 
-### Windows 本地版（v1.1.4 已发布；官网下载已指向 v1.1.4）
+### Windows 本地版（v1.1.4 已发布；官网下载已指向 v1.1.4.1 安装器）
 
 - 目标：用户下载后在本地独立运行，题库/知识库/教材随包安装，用户数据与 API Key 保存在本机；只有账号握手、注册分享/问卷、公告更新和用户主动反馈会联网。
-- 当前源码版本为 v1.1.4，已接入主机账号服务（默认 `https://viberteach.com/account-api`）。已发布 `v1.1.4-local` GitHub Release（`https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/tag/v1.1.4-local`），主下载为小安装器 `dist\GaoshuAI-Setup-1.1.4.exe`（约 2.5 MB，联网下载完整包、校验 SHA-256、原生下载进度、目录可选、支持覆盖更新和卸载，SHA-256 `27C4C1DA18F7BF5BACC92F70CB7D4BA04E7E42E203CD5CB2C08AAD53F5E2681C`），完整包 `dist\GaoshuAI-Windows-Local-1.1.4.zip`（SHA-256 `2066C21B5DC86616AF0B6F7881DEDAFB2E87EBFE1E4C52F7FEB5C53E8E49A7BC`）保留作手动备用；官网 `/intro`、`/download/windows` 和 `/api/client/update` 已指向 v1.1.4 安装器；主机 8000 只更新了下载/更新接口并重启，**8100 账号服务、Tunnel、Cloudflare 或 DNS 未修改**；详见 [docs/本地版.md](docs/本地版.md)。
+- 当前源码版本为 v1.1.4，已接入主机账号服务（默认 `https://viberteach.com/account-api`）。已发布 `v1.1.4-local` GitHub Release（`https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/tag/v1.1.4-local`），主下载为小安装器 `dist\GaoshuAI-Setup-1.1.4.1.exe`（约 2.5 MB，联网从 viberteach.com 主机下载完整包、校验 SHA-256、原生下载进度、目录可选、支持覆盖更新和卸载，SHA-256 `A1E0136BF789FD7A234CF7A597FD6467C4A68809A6D524AD65531E7FA6E1219B`），完整包 `dist\GaoshuAI-Windows-Local-1.1.4.zip`（SHA-256 `2066C21B5DC86616AF0B6F7881DEDAFB2E87EBFE1E4C52F7FEB5C53E8E49A7BC`）保留作手动备用；官网 `/intro`、`/download/windows` 和 `/api/client/update` 已指向 v1.1.4.1 安装器（主机镜像，不再默认跳 GitHub）；主机 8000 只更新了下载/更新接口并重启，**8100 账号服务、Tunnel、Cloudflare 或 DNS 未修改**；详见 [docs/本地版.md](docs/本地版.md)。
 - 每版发布前按 [发布前自测清单](docs/发布前自测清单.md) 走收口，并先运行 `tools/release_smoke.ps1` 做官网/Release 自动检查。
 - 包内自带 Python 运行时、后端和题库资源；桌面外壳自动启动 `127.0.0.1:8000`。账号、登录、注册、设备冲突、分享门槛和问卷只由主机账号服务裁决，本地不再自动创建 `local` 用户，也没有本地管理员。
 - 首次启动把初始题库资源复制到 `%LOCALAPPDATA%\GaoshuAI\data`，之后数据库、上传资料、API Key、学习日志都在该目录；旧 `local` 用户的数据只在本机绑定到第一个通过服务端认证的学生账号，不上传。

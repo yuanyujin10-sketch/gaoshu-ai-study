@@ -4,13 +4,15 @@
   [string]$ExpectedSha256 = "",
   [string]$Proxy = "",
   [string]$HostBase = "https://viberteach.com",
+  [string]$InstallerAsset = "",
+  [string]$InstallerUrl = "",
   [switch]$SkipGitHub
 )
 
 $ErrorActionPreference = "Stop"
 $norm = $Version.Trim().TrimStart("v")
 $tag = "v$norm-local"
-$asset = "GaoshuAI-Setup-$norm.exe"
+$asset = if ($InstallerAsset) { $InstallerAsset.Trim() } else { "GaoshuAI-Setup-$norm.exe" }
 $zipAsset = "GaoshuAI-Windows-Local-$norm.zip"
 $payloadAsset = "GaoshuAI-InstallerPayload-$norm.zip"
 $repoAsset = "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/$tag/$asset"
@@ -49,9 +51,10 @@ function Curl-Result {
 
 try {
   $base = $HostBase.TrimEnd("/")
+  $expectedSetupUrl = if ($InstallerUrl) { $InstallerUrl.Trim() } else { "$base/downloads/$asset" }
 
   $intro = Web-Request "$base/intro"
-  $introOk = $intro.Content.Contains($repoAsset)
+  $introOk = $intro.Content.Contains($expectedSetupUrl)
   $releasePattern = 'https://github\.com/[^"''\s<]+/releases/download/[^"''\s<]+'
   $issueLinks = [regex]::Matches($intro.Content, $releasePattern) |
     ForEach-Object { $_.Value } | Sort-Object -Unique
@@ -59,11 +62,11 @@ try {
   Add-Result "官网 /intro 下载链接" $introOk ("期望链接存在；页面 Release 链接数=" + $issueLinks.Count + "，非当前版本=" + $badLinks.Count)
 
   $redirect = Curl-Result "$base/download/windows"
-  $redirectOk = $redirect.Location -eq $repoAsset
+  $redirectOk = $redirect.Location -eq $expectedSetupUrl
   Add-Result "官网 /download/windows" $redirectOk ("code=" + $redirect.Code + " location=" + $redirect.Location)
 
   $update = Web-Request "$base/api/client/update" | Select-Object -ExpandProperty Content | ConvertFrom-Json
-  $updateOk = ($update.update.version -eq $norm) -and ($update.update.download_url -eq $repoAsset)
+  $updateOk = ($update.update.version -eq $norm) -and ($update.update.download_url -eq $expectedSetupUrl)
   Add-Result "官网 /api/client/update" $updateOk ("version=" + $update.update.version + " url=" + $update.update.download_url)
 
   $siteHealth = Web-Request "$base/api/health"
@@ -71,6 +74,10 @@ try {
 
   $accountHealth = Web-Request "$base/account-api/health"
   Add-Result "账号服务 /account-api/health" ($accountHealth.StatusCode -eq 200) ("status=" + $accountHealth.StatusCode)
+  $hostSetup = Curl-Result $expectedSetupUrl -Head
+  Add-Result "主机 Setup 资产" ($hostSetup.Code -eq "200") ("HTTP " + $hostSetup.Code)
+  $hostPayload = Curl-Result "$base/downloads/$payloadAsset" -Head
+  Add-Result "主机安装器载荷" ($hostPayload.Code -eq "200") ("HTTP " + $hostPayload.Code)
 
   if (-not $SkipGitHub) {
     $gh = Curl-Result $repoAsset -Follow -Head

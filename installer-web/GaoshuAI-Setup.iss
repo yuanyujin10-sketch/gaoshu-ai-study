@@ -6,7 +6,7 @@
 #define AppExe "GaoshuAI.exe"
 #define OutputRoot "D:\dswork\高数ai学习包\dist"
 #ifndef PayloadUrl
-  #define PayloadUrl "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.4-local/GaoshuAI-InstallerPayload-1.1.4.zip"
+  #define PayloadUrl "https://viberteach.com/downloads/GaoshuAI-InstallerPayload-1.1.4.zip"
 #endif
 #ifndef PayloadSha256
   #define PayloadSha256 "9B746AB4FB1134100040A6588925210EF0C2E9C7BDCB005E58A0B446F4BBFF3B"
@@ -27,7 +27,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputRoot}
-OutputBaseFilename=GaoshuAI-Setup-1.1.4
+OutputBaseFilename=GaoshuAI-Setup-1.1.4.1
 SetupIconFile=..\desktop\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/fast
@@ -38,7 +38,7 @@ DisableWelcomePage=no
 DisableReadyPage=no
 CloseApplications=force
 RestartApplications=no
-VersionInfoVersion=1.1.4.0
+VersionInfoVersion=1.1.4.1
 VersionInfoProductName={#AppName}
 VersionInfoDescription=高数 AI 学习包 Windows 本地版安装程序
 
