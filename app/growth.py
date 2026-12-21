@@ -68,18 +68,13 @@ def trial_days() -> int:
 
 
 def initial_plan() -> tuple[str, str | None]:
-    """新账号身份：测试服（默认）或直接开 3 天试用。"""
-    if settings().get("new_user_plan", "test") == "test":
-        return "test", None
-    return "trial", add_days_iso(trial_days())
+    """软件已改为免费：新账号直接是永久免费，不再进入试用。"""
+    return "forever", None
 
 
 def is_active_row(row) -> bool:
-    d = dict(row) if not isinstance(row, dict) else row
-    if d.get("is_admin") or d.get("plan") in ("test", "forever"):
-        return True
-    exp = parse_iso(d.get("plan_expires_at"))
-    return bool(exp and exp > now())
+    """软件已改为免费：不再按试用/套餐锁定。"""
+    return True
 
 
 def feedback_count(conn, user_id: int) -> int:

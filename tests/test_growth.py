@@ -32,29 +32,22 @@ def _admin(client):
     return token, user
 
 
-def test_trial_test_accounts_and_lock(client):
-    admin_token, _ = _admin(client)
-    tester_token, tester = _register(client, "growth_tester_" + uuid.uuid4().hex[:6])
-    assert tester["plan"] == "test" and tester["is_active"] is True
+def test_new_accounts_are_free_and_never_locked(client):
+    tester_token, tester = _register(client, "growth_free_" + uuid.uuid4().hex[:6])
+    assert tester["plan"] == "forever" and tester["is_active"] is True
 
-    # 测试服 → 普通用户，开始 3 天试用
-    r = client.post(f"/api/admin/users/{tester['id']}/to-normal", headers=_auth(admin_token))
-    assert r.status_code == 200, r.text
-    assert r.json()["user"]["plan"] == "trial"
-
-    # 手动让试用过期：内容接口锁定，但收费/付款页仍可进入
+    # 即使数据库里残留旧试用到期时间，也不能再锁定功能入口。
     with connect() as conn:
         conn.execute(
-            "UPDATE users SET plan_expires_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+            "UPDATE users SET plan = 'trial', plan_expires_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
             (tester["id"],),
         )
         conn.commit()
     r = client.get("/api/bank/pool", headers=_auth(tester_token))
-    assert r.status_code == 403, r.text
-    assert r.json()["detail"]["code"] == "trial_expired"
+    assert r.status_code == 200, r.text
     r = client.get("/api/billing/plans", headers=_auth(tester_token))
     assert r.status_code == 200, r.text
-    assert r.json()["growth"]["is_active"] is False
+    assert r.json()["growth"]["is_active"] is True
 
 
 def test_feedback_and_share_can_unlock_forever(client):

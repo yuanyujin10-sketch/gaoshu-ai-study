@@ -206,6 +206,12 @@ CREATE TABLE IF NOT EXISTS site_settings (
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS platform_accounts (
+  platform_user_id TEXT PRIMARY KEY,
+  local_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  username TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 """
 
 

@@ -1,10 +1,12 @@
 """AI 客服：反馈/申诉整理、提交、管理端处理。"""
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import ai, llm
+from .. import ai, llm, platform
 from ..config import DATA_DIR
 from ..db import connect
 from ..deps import admin_user, current_user
@@ -114,7 +116,11 @@ def create_ticket(payload: TicketIn, user: dict = Depends(current_user)):
         )
     except OSError:
         pass
-    return {"ticket": _ticket_dict(row), "ai_used": ai_used}
+    platform_sent = None
+    if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+        content = (title + "\n\n" + md + "\n\n" + raw).strip()
+        platform_sent = platform.service().send_feedback(content)
+    return {"ticket": _ticket_dict(row), "ai_used": ai_used, "platform_sent": platform_sent}
 
 
 @router.get("/tickets")

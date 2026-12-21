@@ -1,0 +1,401 @@
+"""Windows 本地版 <-> 主机账号服务。
+
+- 服务端会话 token 和注册 Cookie 使用 Windows DPAPI 加密后保存；
+- 本地题库、API Key、上传资料和学习记录绝不上传；
+- 本地旧 `local` 用户只作为数据归属占位，绑定到第一个通过服务端认证的学生账号。
+"""
+from __future__ import annotations
+
+import base64
+import ctypes
+import ctypes.wintypes as wintypes
+import json
+import os
+from pathlib import Path
+
+import httpx
+
+from .config import DATA_DIR, SESSION_DAYS
+from .db import connect
+from .security import new_referral_code, new_token, sha256_hex
+from .utils import add_days_iso, now_iso
+
+DEFAULT_PLATFORM_URL = "https://viberteach.com/account-api"
+APP_VERSION = "1.1.2"
+PLATFORM_NAME = "windows-local"
+REGISTRATION_COOKIE = "gs_registration"
+
+
+class PlatformError(Exception):
+    def __init__(self, code: str, message: str, status: int = 503, detail: dict | None = None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+        self.detail = detail or {"code": code, "message": message}
+
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def _dpapi(data: bytes, protect: bool) -> bytes:
+    if os.name != "nt":
+        raise OSError("DPAPI unavailable")
+    buf = ctypes.create_string_buffer(data)
+    blob_in = _DataBlob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    blob_out = _DataBlob()
+    crypt32 = ctypes.windll.crypt32
+    kernel32 = ctypes.windll.kernel32
+    if protect:
+        ok = crypt32.CryptProtectData(
+            ctypes.byref(blob_in), "GaoshuAI Platform", None, None, None, 0x01, ctypes.byref(blob_out)
+        )
+    else:
+        ok = crypt32.CryptUnprotectData(
+            ctypes.byref(blob_in), None, None, None, None, 0x01, ctypes.byref(blob_out)
+        )
+    if not ok:
+        raise OSError("DPAPI operation failed")
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        if blob_out.pbData:
+            kernel32.LocalFree(blob_out.pbData)
+
+
+class SecureStore:
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path or (DATA_DIR / ".platform_credentials.bin"))
+
+    def _read(self) -> dict:
+        if not self.path.exists():
+            return {}
+        try:
+            data = json.loads(_dpapi(self.path.read_bytes(), False).decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _write(self, data: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        encrypted = _dpapi(raw, True)
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp.write_bytes(encrypted)
+        os.replace(tmp, self.path)
+
+    def _update(self, **kwargs) -> None:
+        data = self._read()
+        for key, value in kwargs.items():
+            if value is None:
+                data.pop(key, None)
+            else:
+                data[key] = value
+        self._write(data)
+
+    def token(self) -> str:
+        return str(self._read().get("service_token") or "")
+
+    def set_token(self, token: str) -> None:
+        self._update(service_token=token)
+
+    def clear_token(self) -> None:
+        self._update(service_token=None)
+
+    def registration_cookie(self) -> str:
+        return str(self._read().get("registration_cookie") or "")
+
+    def set_registration_cookie(self, value: str) -> None:
+        self._update(registration_cookie=value)
+
+    def clear_registration_cookie(self) -> None:
+        self._update(registration_cookie=None)
+
+
+class PlatformService:
+    def __init__(self, store: SecureStore | None = None):
+        self.store = store or SecureStore()
+        # 一次握手内复用同一个连接，避免 Windows 上反复初始化代理探测导致每次请求数秒延迟。
+        self._client = httpx.Client(timeout=12, follow_redirects=False)
+
+    @property
+    def base_url(self) -> str:
+        raw = (os.environ.get("GAOSHU_PLATFORM_URL") or DEFAULT_PLATFORM_URL).strip().rstrip("/")
+        try:
+            from urllib.parse import urlsplit
+
+            parts = urlsplit(raw)
+            host = (parts.hostname or "").lower()
+            local = host in ("localhost", "127.0.0.1", "::1")
+            if (
+                not parts.scheme
+                or parts.username
+                or parts.password
+                or parts.query
+                or parts.fragment
+                or parts.port == 8100
+                or (parts.scheme != "https" and not local)
+                or (not local and parts.port not in (None, 443))
+            ):
+                raise ValueError("unsafe platform url")
+        except (ValueError, OSError) as exc:
+            raise PlatformError("bad_platform_url", "账号服务地址配置无效", 503) from exc
+        return raw
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict | None = None,
+        token: str | None = None,
+        cookie: str | None = None,
+        timeout: float = 12,
+    ) -> tuple[dict, str | None]:
+        headers = {"User-Agent": f"GaoshuAI-Local/{APP_VERSION}"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        if cookie:
+            headers["Cookie"] = REGISTRATION_COOKIE + "=" + cookie
+        try:
+            resp = self._client.request(
+                method, self.base_url + path, json=json_body, headers=headers, timeout=timeout
+            )
+        except httpx.HTTPError as exc:
+            raise PlatformError("platform_unavailable", "账号服务暂时不可用，请稍后重试", 503) from exc
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {}
+        if resp.status_code >= 400:
+            detail = data.get("detail") if isinstance(data, dict) else None
+            if not isinstance(detail, dict):
+                detail = {}
+            code = str(detail.get("code") or "platform_error")
+            message = str(detail.get("message") or "账号服务返回错误")
+            raise PlatformError(code, message, resp.status_code, detail or {"code": code, "message": message})
+        new_cookie = resp.cookies.get(REGISTRATION_COOKIE)
+        return data if isinstance(data, dict) else {}, new_cookie
+
+    def health(self) -> dict:
+        try:
+            data, _ = self._request("GET", "/health", timeout=6)
+        except PlatformError:
+            raise
+        if data.get("ok") is not True or data.get("name") != "gaoshu-ai-study":
+            raise PlatformError("platform_unavailable", "账号服务健康检查未通过", 503)
+        return data
+
+    def _auth_user(self, token: str) -> dict:
+        data, _ = self._request("GET", "/api/auth/me", token=token)
+        user = data.get("user")
+        if not isinstance(user, dict):
+            raise PlatformError("bad_response", "账号服务返回数据异常", 502)
+        return user
+
+    def _must_student(self, user: dict) -> None:
+        if user.get("is_admin"):
+            raise PlatformError("admin_not_allowed", "管理员账号不能用于本地学生客户端", 403)
+
+    def login(self, payload: dict) -> dict:
+        data, _ = self._request("POST", "/api/auth/login", json_body=payload)
+        token = str(data.get("token") or "")
+        if not token:
+            raise PlatformError("bad_response", "账号服务没有返回登录令牌", 502)
+        user = self._auth_user(token)
+        self._must_student(user)
+        self.store.set_token(token)
+        return user
+
+    def me(self) -> dict | None:
+        token = self.store.token()
+        if not token:
+            return None
+        try:
+            user = self._auth_user(token)
+        except PlatformError as exc:
+            if exc.status == 401:
+                self.store.clear_token()
+                raise PlatformError("session_expired", "登录已失效，请重新登录", 401) from exc
+            raise
+        if user.get("is_admin"):
+            self.store.clear_token()
+            raise PlatformError("admin_not_allowed", "管理员账号不能用于本地学生客户端", 403)
+        return user
+
+    def logout(self) -> None:
+        token = self.store.token()
+        if token:
+            try:
+                self._request("POST", "/api/auth/logout", token=token, timeout=6)
+            except PlatformError:
+                pass
+        self.store.clear_token()
+
+    def registration_start(self) -> dict:
+        data, cookie = self._request(
+            "POST",
+            "/api/auth/registration/start",
+            json_body={},
+            cookie=self.store.registration_cookie() or None,
+        )
+        if cookie:
+            self.store.set_registration_cookie(cookie)
+        return data
+
+    def registration_status(self) -> dict:
+        cookie = self.store.registration_cookie()
+        if not cookie:
+            raise PlatformError("registration_expired", "注册分享凭证已失效，请重新发起", 410)
+        try:
+            data, new_cookie = self._request("GET", "/api/auth/registration/status", cookie=cookie)
+        except PlatformError as exc:
+            if exc.status == 410:
+                self.store.clear_registration_cookie()
+            raise
+        if new_cookie:
+            self.store.set_registration_cookie(new_cookie)
+        return data
+
+    def register(self, payload: dict) -> dict:
+        cookie = self.store.registration_cookie()
+        if not cookie:
+            raise PlatformError("share_required", "请先让 3 位独立访客打开你的分享链接，再完成注册", 403)
+        try:
+            data, _ = self._request("POST", "/api/auth/register", json_body=payload, cookie=cookie)
+        except PlatformError:
+            raise
+        token = str(data.get("token") or "")
+        if not token:
+            raise PlatformError("bad_response", "账号服务没有返回注册令牌", 502)
+        user = self._auth_user(token)
+        self._must_student(user)
+        self.store.clear_registration_cookie()
+        self.store.set_token(token)
+        return user
+
+    def access_status(self) -> dict:
+        token = self.store.token()
+        if not token:
+            raise PlatformError("session_expired", "请先登录", 401)
+        data, _ = self._request("GET", "/api/access/status", token=token)
+        return data
+
+    def submit_survey(self, answers: dict) -> dict:
+        token = self.store.token()
+        if not token:
+            raise PlatformError("session_expired", "请先登录", 401)
+        data, _ = self._request("POST", "/api/access/survey", json_body={"answers": answers}, token=token)
+        return data
+
+    def report(self, status: str = "ready") -> None:
+        token = self.store.token()
+        if not token:
+            return
+        try:
+            self._request(
+                "POST",
+                "/api/client/report",
+                json_body={"app_version": APP_VERSION, "platform": PLATFORM_NAME, "status": status},
+                token=token,
+                timeout=6,
+            )
+        except PlatformError:
+            pass
+
+    def send_feedback(self, content: str) -> bool:
+        token = self.store.token()
+        if not token:
+            return False
+        try:
+            self._request("POST", "/api/feedback", json_body={"content": content[:2000]}, token=token, timeout=8)
+            return True
+        except PlatformError:
+            return False
+
+    def _local_user_id(self, conn, server_user: dict) -> int:
+        platform_id = str(server_user.get("id") or "")
+        username = str(server_user.get("username") or "").strip()
+        if not platform_id or not username:
+            raise PlatformError("bad_response", "账号服务没有返回有效用户信息", 502)
+        mapped = conn.execute(
+            "SELECT local_user_id FROM platform_accounts WHERE platform_user_id = ?", (platform_id,)
+        ).fetchone()
+        if mapped:
+            local_id = int(mapped["local_user_id"])
+            row = conn.execute("SELECT id FROM users WHERE id = ?", (local_id,)).fetchone()
+            if row:
+                conn.execute("UPDATE users SET is_admin = 0, plan = 'forever' WHERE id = ?", (local_id,))
+                return local_id
+        # 旧版本的 local 用户只作为“本机数据归属”；第一个通过服务端认证的学生账号接管它。
+        legacy = conn.execute(
+            "SELECT id, username FROM users WHERE username = 'local' AND id NOT IN "
+            "(SELECT local_user_id FROM platform_accounts)"
+        ).fetchone()
+        if legacy:
+            local_id = int(legacy["id"])
+            if username != "local":
+                try:
+                    conn.execute("UPDATE users SET username = ? WHERE id = ?", (username, local_id))
+                except Exception:
+                    pass
+            conn.execute("UPDATE users SET is_admin = 0, plan = 'forever' WHERE id = ?", (local_id,))
+        else:
+            candidate = username
+            if conn.execute("SELECT 1 FROM users WHERE username = ?", (candidate,)).fetchone():
+                candidate = (username[:24] + "_" + platform_id[-7:])[:32]
+            code = new_referral_code()
+            while conn.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
+                code = new_referral_code()
+            cur = conn.execute(
+                "INSERT INTO users (username, password_hash, is_admin, referral_code, plan, created_at) "
+                "VALUES (?, ?, 0, ?, 'forever', ?)",
+                (candidate, "!" + new_token(), code, now_iso()),
+            )
+            local_id = int(cur.lastrowid)
+        if mapped:
+            conn.execute(
+                "UPDATE platform_accounts SET local_user_id = ?, username = ? WHERE platform_user_id = ?",
+                (local_id, username, platform_id),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO platform_accounts (platform_user_id, local_user_id, username, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (platform_id, local_id, username, now_iso()),
+            )
+        return local_id
+
+    def start_local_session(self, server_user: dict) -> tuple[str, dict]:
+        with connect() as conn:
+            local_id = self._local_user_id(conn, server_user)
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (local_id,)).fetchone()
+            conn.execute("UPDATE sessions SET revoked = 1 WHERE user_id = ?", (local_id,))
+            token = new_token()
+            conn.execute(
+                "INSERT INTO sessions (token_hash, user_id, device_id, device_name, created_at, expires_at, revoked) "
+                "VALUES (?, ?, ?, ?, ?, ?, 0)",
+                (
+                    sha256_hex(token),
+                    local_id,
+                    "windows-local",
+                    "Windows 本地版",
+                    now_iso(),
+                    add_days_iso(SESSION_DAYS),
+                ),
+            )
+            conn.commit()
+        from .deps import public_user
+
+        return token, public_user(row)
+
+
+def service() -> PlatformService:
+    return PlatformService()
+
+
+def clear_local_sessions() -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions")
+        conn.commit()

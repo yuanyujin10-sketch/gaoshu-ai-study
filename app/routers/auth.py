@@ -86,43 +86,14 @@ def _revoke_all(conn, user_id: int) -> None:
 
 @router.post("/local")
 def local_login():
-    """Windows 本地版：自动创建/复用本机单用户并登录，不暴露给在线部署。"""
-    if os.environ.get("GAOSHU_LOCAL_MODE") != "1":
-        raise HTTPException(404, detail={"code": "not_found", "message": "本地模式未启用"})
-    with connect() as conn:
-        row = conn.execute("SELECT * FROM users WHERE username = 'local'").fetchone()
-        if row is None:
-            code = new_referral_code()
-            while conn.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
-                code = new_referral_code()
-            cur = conn.execute(
-                "INSERT INTO users (username, password_hash, email, recovery_question, recovery_answer_hash, "
-                "is_admin, referral_code, referred_by, discount_percent, plan, plan_expires_at, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    "local",
-                    hash_password(new_token()),
-                    None,
-                    None,
-                    None,
-                    1,
-                    code,
-                    None,
-                    0,
-                    "admin",
-                    None,
-                    now_iso(),
-                ),
-            )
-            user_id = cur.lastrowid
-            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        token = _start_session(conn, row["id"], "local-app", "本地版")
-        conn.commit()
-    return {"token": token, "user": public_user(row)}
+    """Windows 本地版不再提供本地自动账号；必须使用主机账号服务。"""
+    raise HTTPException(404, detail={"code": "not_found", "message": "本地版请使用平台账号登录"})
 
 
 @router.post("/register")
 def register(payload: RegisterIn):
+    if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+        raise HTTPException(403, detail={"code": "platform_only", "message": "本地版请使用平台账号注册"})
     username = payload.username.strip()
     if not USERNAME_RE.match(username):
         raise HTTPException(400, detail={"code": "bad_username", "message": "用户名需为 2-32 位中文/字母/数字/下划线"})
@@ -193,6 +164,8 @@ def register(payload: RegisterIn):
 
 @router.post("/login")
 def login(payload: LoginIn):
+    if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+        raise HTTPException(403, detail={"code": "platform_only", "message": "本地版请使用平台账号登录"})
     with connect() as conn:
         row = conn.execute(
             "SELECT * FROM users WHERE username = ?", (payload.username.strip(),)
@@ -224,6 +197,11 @@ def login(payload: LoginIn):
 
 @router.post("/logout")
 def logout(user: dict = Depends(current_user)):
+    if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+        from .. import platform
+        platform.service().logout()
+        platform.clear_local_sessions()
+        return {"ok": True}
     with connect() as conn:
         conn.execute(
             "UPDATE sessions SET revoked = 1 WHERE token_hash = ?", (user["session_token_hash"],)
@@ -239,6 +217,8 @@ def me(user: dict = Depends(current_user)):
 
 @router.get("/recovery")
 def recovery_question(username: str):
+    if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+        raise HTTPException(403, detail={"code": "platform_only", "message": "本地版账号找回请使用主机账号服务"})
     with connect() as conn:
         row = conn.execute(
             "SELECT recovery_question FROM users WHERE username = ?", (username.strip(),)
@@ -250,6 +230,8 @@ def recovery_question(username: str):
 
 @router.post("/reset_password")
 def reset_password(payload: ResetPasswordIn):
+    if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+        raise HTTPException(403, detail={"code": "platform_only", "message": "本地版账号找回请使用主机账号服务"})
     if len(payload.new_password) < 6:
         raise HTTPException(400, detail={"code": "bad_password", "message": "新密码至少 6 位"})
     with connect() as conn:
@@ -272,6 +254,8 @@ def reset_password(payload: ResetPasswordIn):
 
 @router.post("/change_password")
 def change_password(payload: ChangePasswordIn, user: dict = Depends(current_user)):
+    if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+        raise HTTPException(403, detail={"code": "platform_only", "message": "本地版账号密码由主机账号服务管理"})
     if len(payload.new_password) < 6:
         raise HTTPException(400, detail={"code": "bad_password", "message": "新密码至少 6 位"})
     with connect() as conn:

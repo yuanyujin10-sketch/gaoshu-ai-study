@@ -644,6 +644,8 @@ const state = {
   quiz: null,
   account: null,
   providers: null,
+  platformMode: false,
+  platformRegTimer: null,
 };
 
 function defaultQuizState() {
@@ -666,6 +668,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+const APP_VERSION = '1.1.2';
 
 function newAISessionId() {
   try {
@@ -787,14 +790,7 @@ function sameSectionIds(a, b) {
 }
 
 function userHasAccess() {
-  const u = state.user;
-  if (!u) return false;
-  if (u.is_admin || u.is_active === true) return true;
-  if (u.plan === 'test' || u.plan === 'forever' || u.plan === 'admin') return true;
-  if (u.is_active === false) return false;
-  // 兼容旧会话：没有 is_active 字段时按到期时间判断
-  const exp = u.plan_expires_at ? new Date(u.plan_expires_at).getTime() : 0;
-  return !!exp && exp > Date.now();
+  return !!state.user;
 }
 
 function getDeviceId() {
@@ -867,7 +863,9 @@ function setSession(token, user) {
   state.cs = { messages: [], sending: false, sessionId: '' };
   state.ai.messages = [];
   state.ai.sessionId = '';
-  localStorage.setItem('gs_token', token);
+  // 平台模式下，本地会话票据只放在内存；服务端 token 在 Windows DPAPI 中。
+  if (state.platformMode) localStorage.removeItem('gs_token');
+  else localStorage.setItem('gs_token', token);
   showApp();
 }
 
@@ -895,7 +893,12 @@ function logoutLocal() {
   if (state.ai) { state.ai.messages = []; state.ai.sessionId = ''; }
   const aiSel = $('#ai-select-btn');
   if (aiSel) aiSel.classList.add('hidden');
+  stopPlatformRegistrationPolling();
   $('#app-view').classList.add('hidden');
+  if (state.platformMode) {
+    showPlatformAuth('', false);
+    return;
+  }
   $('#auth-view').classList.remove('hidden');
   $('#login-form').classList.remove('hidden');
   $('#register-form').classList.add('hidden');
@@ -974,6 +977,54 @@ function showNormalApp() {
   if (EMBED) { openEmbeddedView(); loadAIHistories(); return; }
   showView('dashboard');
   loadAIHistories();
+  setTimeout(checkClientMessages, 1200);
+}
+
+function newerVersion(a, b) {
+  const pa = String(a || '').split(/[^0-9]+/).filter(Boolean).map(Number);
+  const pb = String(b || '').split(/[^0-9]+/).filter(Boolean).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
+async function checkClientMessages() {
+  if (!state.token || !state.user) return;
+  let r;
+  try { r = await api('/api/client/update'); } catch (e) { return; }
+  if (!r || !r.ok) return;
+  const a = r.announcement || {};
+  const u = r.update || {};
+  const annVisible = !!(a.active && a.id && localStorage.getItem('gs_announcement_seen') !== String(a.id));
+  const updateVisible = !!(u.version && newerVersion(u.version, APP_VERSION) && localStorage.getItem('gs_update_seen') !== String(u.version));
+  if (!annVisible && !updateVisible) return;
+  const root = $('#modal-root');
+  if (!root || root.querySelector('.notice-modal')) return;
+  const safeUrl = /^https?:\/\//.test(u.download_url || '') ? u.download_url : '';
+  let html = '<div class="modal-mask"><div class="modal wide notice-modal">';
+  if (annVisible) {
+    html += '<h3>' + esc(a.title || '公告') + '</h3>' +
+      '<p class="notice-body">' + esc(a.body || '').replace(/\n/g, '<br>') + '</p>';
+  }
+  if (updateVisible) {
+    html += '<div class="notice" style="margin:10px 0"><strong>发现新版本 ' + esc(u.version) + '</strong>' +
+      (u.notes ? '<br>' + esc(u.notes).replace(/\n/g, '<br>') : '') + '</div>';
+  }
+  html += '<div class="chips">';
+  if (updateVisible && safeUrl) {
+    html += '<a class="btn primary" href="' + esc(safeUrl) + '" target="_blank" rel="noopener">下载新版本</a>';
+  }
+  html += '<button class="btn" type="button" id="notice-close">知道了</button></div>' +
+    '<p class="muted small" style="margin-top:8px">下载新版本后解压覆盖，用户数据仍保存在本机。</p></div></div>';
+  root.innerHTML = html;
+  $('#notice-close').onclick = () => {
+    if (annVisible) localStorage.setItem('gs_announcement_seen', String(a.id));
+    if (updateVisible) localStorage.setItem('gs_update_seen', String(u.version));
+    root.innerHTML = '';
+  };
 }
 
 /* 首次进入（没有 API Key）时：只让用户粘贴一个 DeepSeek API Key，自动配好文字+视觉两个模型 */
@@ -996,6 +1047,7 @@ function openApiKeyOnboarding() {
     '<div class="modal-mask"><div class="modal wide">' +
       '<h3>先花 10 秒配好 API Key</h3>' +
       '<p class="muted small">粘贴你的 DeepSeek API Key 即可。同一个 Key 同时用于文字对话和拍照搜题（模型 deepseek-flash，支持读图）；暂时不想用 AI 也可以先跳过。</p>' +
+      '<div class="notice" style="margin:10px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>没有 Key、不知道怎么注册？</span><button class="btn primary small" id="onboarding-guide" type="button">查看注册/获取图解</button></div>' +
       '<label>DeepSeek API Key<input id="onboarding-key" type="password" placeholder="sk-…" autocomplete="off"></label>' +
       '<div class="chips">' +
         '<button class="btn primary" id="onboarding-save" type="button">保存并开始</button>' +
@@ -1007,6 +1059,7 @@ function openApiKeyOnboarding() {
       '<p class="muted small" style="margin-top:8px">以后想换服务商/模型：左侧「我的 API Key」→「高级设置」。</p>' +
     '</div></div>';
   const msg = (html) => { const el = $('#onboarding-msg'); if (el) el.innerHTML = html; };
+  $('#onboarding-guide').onclick = () => openDeepSeekKeyGuide(true);
   $('#onboarding-skip').onclick = () => {
     state.onboardingSkipped = true;
     root.innerHTML = '';
@@ -1032,10 +1085,50 @@ function openApiKeyOnboarding() {
   setTimeout(() => { const inp = $('#onboarding-key'); if (inp) inp.focus(); }, 100);
 }
 
+function openDeepSeekKeyGuide(fromOnboarding) {
+  const root = $('#modal-root');
+  if (!root) return;
+  const step = (n, title, img, text) =>
+    '<div class="guide-step">' +
+      '<h4>' + n + '. ' + title + '</h4>' +
+      '<img src="/static/guide/' + img + '" alt="' + esc(title) + '" loading="lazy">' +
+      '<p>' + text + '</p>' +
+    '</div>';
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide guide-modal">' +
+      '<h3>怎么注册 / 获取 DeepSeek API Key</h3>' +
+      '<p class="muted small">按下面 4 步操作即可。截图不含任何真实手机号、邮箱或密钥；登录后的 API Keys 页面为界面示意图，不是你的账号。</p>' +
+      '<div class="guide-privacy">请只在 DeepSeek 官方开放平台操作，不要把 API Key 发给别人，也不要把完整 Key 截图发出去。</div>' +
+      '<div class="guide-links">' +
+        '<a class="btn primary small" href="https://platform.deepseek.com/sign_up" target="_blank" rel="noopener">打开 DeepSeek 注册</a>' +
+        '<a class="btn small" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">打开 API Keys 页面</a>' +
+      '</div>' +
+      step(1, '打开官方平台，注册 / 登录', 'step1-deepseek-signup.png', '进入 <strong>platform.deepseek.com</strong>，按页面提示用手机号注册或登录。') +
+      step(2, '进入 API keys，点“创建 API key”', 'step2-api-keys.png', '登录后点击左侧「API keys」，再点右上角「创建 API key」。') +
+      step(3, '给 Key 起个名字，确认创建', 'step3-create-key.png', '名称可以随便填，例如“高数学习”，然后点「创建」。') +
+      step(4, '立即复制 Key，回软件粘贴', 'step4-copy-key.png', '创建成功后马上点「复制」。Key 通常只完整显示这一次；回到软件，把 Key 粘贴到输入框并保存。') +
+      '<div class="guide-privacy">真实页面上会出现和你账号相关的信息；请只在自己的 DeepSeek 账号里操作。软件不会登录 DeepSeek，也不会替你注册账号。</div>' +
+      '<div class="chips">' +
+        '<button class="btn primary" type="button" id="guide-return">' + (fromOnboarding ? '返回填写 Key' : '关闭') + '</button>' +
+      '</div>' +
+    '</div></div>';
+  $('#guide-return').onclick = () => {
+    if (fromOnboarding) openApiKeyOnboarding();
+    else root.innerHTML = '';
+  };
+}
+
 async function maybeShowAccessGate() {
   if (!state.token) return false;
   let g;
-  try { g = await api('/api/access/status'); } catch (e) { return false; }
+  try { g = await api('/api/access/status'); } catch (e) {
+    if (state.platformMode) {
+      logoutLocal();
+      showPlatformAuth(e.message || '账号服务暂时不可用，请稍后重试', true);
+      return true;
+    }
+    return false;
+  }
   if (g.gate_required && !g.gate_done) {
     showAccessGate(g);
     return true;
@@ -1154,11 +1247,176 @@ function updateChip() {
   const u = state.user;
   let suffix = '';
   if (u && u.is_admin) suffix = ' · 管理员';
-  else if (u && u.plan === 'test') suffix = ' · 测试服';
-  else if (u && u.plan === 'forever') suffix = ' · 永久免费';
-  else if (u && u.is_active === false) suffix = ' · 试用已结束';
-  else if (u && u.plan === 'trial') suffix = ' · 试用中';
+  else if (u) suffix = ' · 免费';
   $('#user-chip').textContent = u ? (u.username + suffix) : '';
+}
+
+function stopPlatformRegistrationPolling() {
+  if (state.platformRegTimer) {
+    clearTimeout(state.platformRegTimer);
+    state.platformRegTimer = null;
+  }
+}
+
+function showPlatformAuth(message, unavailable) {
+  const auth = $('#auth-view');
+  const tabs = document.querySelector('.auth-tabs');
+  const banner = $('#platform-auth-banner');
+  const panel = $('#platform-reg-panel');
+  const login = $('#login-form');
+  const reg = $('#register-form');
+  const forgot = $('#forgot-form');
+  stopPlatformRegistrationPolling();
+  if (!auth) return;
+  $('#app-view').classList.add('hidden');
+  auth.classList.remove('hidden');
+  if (panel) panel.classList.add('hidden');
+  if (reg) reg.classList.add('hidden');
+  if (forgot) forgot.classList.add('hidden');
+  const forgotLink = $('#link-forgot');
+  if (forgotLink) forgotLink.classList.toggle('hidden', !!state.platformMode);
+  if (tabs) tabs.classList.remove('hidden');
+  if (tabs) $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
+  if (login) login.classList.remove('hidden');
+  if (unavailable) {
+    if (banner) {
+      banner.classList.remove('hidden');
+      banner.className = 'notice red';
+      banner.innerHTML = '<strong>账号服务暂时不可用</strong><br>' + esc(message || '请稍后重试') +
+        '<div class="chips" style="margin-top:8px"><button class="btn small primary" id="platform-retry" type="button">重试</button></div>';
+      const retry = $('#platform-retry');
+      if (retry) retry.onclick = () => platformHandshake();
+    }
+    return;
+  }
+  if (banner) {
+    if (message) {
+      banner.classList.remove('hidden');
+      banner.className = 'notice';
+      banner.textContent = message;
+    } else {
+      banner.classList.add('hidden');
+      banner.textContent = '';
+    }
+  }
+}
+
+async function platformHandshake() {
+  state.platformMode = true;
+  try {
+    const s = await api('/api/platform/session');
+    if (!s.server_available) {
+      logoutLocal();
+      showPlatformAuth(s.message || '账号服务暂时不可用，请稍后重试', true);
+      return false;
+    }
+    if (s.authenticated && s.token && s.user) {
+      setSession(s.token, s.user);
+      return true;
+    }
+    logoutLocal();
+    showPlatformAuth(s.message || '', false);
+  } catch (e) {
+    logoutLocal();
+    showPlatformAuth('账号服务暂时不可用，请稍后重试', true);
+  }
+  return false;
+}
+
+function platformShowRegisterForm() {
+  stopPlatformRegistrationPolling();
+  const panel = $('#platform-reg-panel');
+  const reg = $('#register-form');
+  if (panel) panel.classList.add('hidden');
+  if (reg) reg.classList.remove('hidden');
+  const ref = $('#reg-ref');
+  if (ref && ref.closest('label')) ref.closest('label').classList.add('hidden');
+  const submit = $('#register-form button[type=submit], #register-form #platform-register-submit');
+  if (submit) {
+    submit.type = 'button';
+    submit.id = 'platform-register-submit';
+  }
+  $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'register'));
+}
+
+async function platformRegisterSubmit(ev) {
+  try {
+    if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+    const payload = {
+      username: $('#reg-username').value.trim(),
+      password: $('#reg-password').value,
+      email: $('#reg-email').value.trim() || null,
+      recovery_question: $('#reg-question').value.trim() || null,
+      recovery_answer: $('#reg-answer').value.trim() || null,
+      device_id: getDeviceId(),
+      device_name: getDeviceName(),
+    };
+    const r = await api('/api/platform/register', { method: 'POST', body: payload });
+    stopPlatformRegistrationPolling();
+    $('#platform-reg-panel').classList.add('hidden');
+    setSession(r.token, r.user);
+    toast('注册成功，已自动登录', 'success');
+  } catch (e) {
+    toast(e.message || '注册失败', 'error');
+  }
+}
+
+function platformRenderRegistration(r) {
+  const link = r.share_link || '';
+  const linkEl = $('#platform-share-link');
+  if (linkEl) linkEl.value = link;
+  const visits = Number(r.share_visits || 0);
+  const required = Number(r.share_required || 3);
+  const progress = $('#platform-share-progress');
+  if (progress) {
+    progress.innerHTML = '<strong>' + visits + ' / ' + required + '</strong> 位独立访客已打开' +
+      (r.share_done ? ' <span class="tag green">已达到</span>' : '') +
+      (r.expires_at ? '<br><span class="muted small">凭证有效期至 ' + esc(String(r.expires_at).slice(0, 19).replace('T', ' ')) + '</span>' : '');
+  }
+  if (r.share_done) {
+    platformShowRegisterForm();
+  }
+}
+
+async function platformStartRegistration() {
+  stopPlatformRegistrationPolling();
+  state.platformMode = true;
+  const panel = $('#platform-reg-panel');
+  const reg = $('#register-form');
+  if (panel) panel.classList.remove('hidden');
+  if (reg) reg.classList.add('hidden');
+  const msg = $('#platform-share-msg');
+  if (msg) msg.textContent = '正在生成专属分享链接…';
+  try {
+    const r = await api('/api/platform/registration/start', { method: 'POST', body: {} });
+    platformRenderRegistration(r);
+    if (!r.share_done) {
+      if (msg) msg.textContent = '需要 3 位不同访客在浏览器里真实打开链接；打开后会自动更新进度。';
+      state.platformRegTimer = setTimeout(platformPollRegistration, 3000);
+    }
+  } catch (e) {
+    if (msg) msg.textContent = e.message || '无法生成注册分享链接';
+  }
+}
+
+async function platformPollRegistration() {
+  if (!state.platformMode) return;
+  if (!$('#platform-reg-panel') || $('#platform-reg-panel').classList.contains('hidden')) return;
+  try {
+    const r = await api('/api/platform/registration/status');
+    platformRenderRegistration(r);
+    if (r.share_done) return;
+  } catch (e) {
+    const msg = $('#platform-share-msg');
+    if (e.status === 410) {
+      if (msg) msg.textContent = '注册分享凭证已过期，点「重新开始」生成新链接。';
+      return;
+    }
+    if (msg) msg.textContent = e.message || '查询进度失败';
+  }
+  if (state.platformMode && $('#platform-reg-panel') && !$('#platform-reg-panel').classList.contains('hidden')) {
+    state.platformRegTimer = setTimeout(platformPollRegistration, 3000);
+  }
 }
 
 function bindAuth() {
@@ -1166,9 +1424,19 @@ function bindAuth() {
     tab.onclick = () => {
       const name = tab.dataset.tab;
       $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
-      $('#login-form').classList.toggle('hidden', name !== 'login');
-      $('#register-form').classList.toggle('hidden', name !== 'register');
       $('#forgot-form').classList.add('hidden');
+      if (state.platformMode && name === 'register') {
+        stopPlatformRegistrationPolling();
+        $('#login-form').classList.add('hidden');
+        $('#register-form').classList.add('hidden');
+        $('#platform-reg-panel').classList.remove('hidden');
+        platformStartRegistration();
+        return;
+      }
+      stopPlatformRegistrationPolling();
+      $('#platform-reg-panel').classList.add('hidden');
+      $('#login-form').classList.toggle('hidden', name !== 'login');
+      if (!state.platformMode) $('#register-form').classList.toggle('hidden', name !== 'register');
     };
   });
 
@@ -1177,7 +1445,8 @@ function bindAuth() {
     const username = $('#login-username').value.trim();
     const password = $('#login-password').value;
     if (!username || !password) return;
-    const send = async (force) => api('/api/auth/login', {
+    const loginPath = state.platformMode ? '/api/platform/login' : '/api/auth/login';
+    const send = async (force) => api(loginPath, {
       method: 'POST',
       body: { username, password, device_id: getDeviceId(), device_name: getDeviceName(), force: !!force },
     });
@@ -1203,6 +1472,7 @@ function bindAuth() {
 
   $('#register-form').onsubmit = async (ev) => {
     ev.preventDefault();
+    if (state.platformMode) return platformRegisterSubmit(ev);
     const payload = {
       username: $('#reg-username').value.trim(),
       password: $('#reg-password').value,
@@ -1214,7 +1484,10 @@ function bindAuth() {
       device_name: getDeviceName(),
     };
     try {
-      const r = await api('/api/auth/register', { method: 'POST', body: payload });
+      const registerPath = state.platformMode ? '/api/platform/register' : '/api/auth/register';
+      const r = await api(registerPath, { method: 'POST', body: payload });
+      stopPlatformRegistrationPolling();
+      $('#platform-reg-panel').classList.add('hidden');
       setSession(r.token, r.user);
       toast('注册成功，已自动登录', 'success');
     } catch (e) {
@@ -1271,6 +1544,29 @@ function bindAuth() {
     logoutLocal();
   };
   $('#menu-toggle').onclick = () => $('#sidebar').classList.toggle('open');
+  $('#platform-copy-link').onclick = () => {
+    const el = $('#platform-share-link');
+    if (el && el.value) copyText(el.value);
+  };
+  $('#platform-share-refresh').onclick = async () => {
+    const msg = $('#platform-share-msg');
+    try {
+      const r = await api('/api/platform/registration/status');
+      platformRenderRegistration(r);
+      if (msg && !r.share_done) msg.textContent = '进度已刷新。';
+    } catch (e) { if (msg) msg.textContent = e.message || '刷新失败'; }
+  };
+  $('#platform-share-restart').onclick = () => {
+    stopPlatformRegistrationPolling();
+    platformStartRegistration();
+  };
+  // 使用事件委托：即使在 WebView/不同 Chromium 版本下也能可靠触发表单提交。
+  document.addEventListener('click', (ev) => {
+    const target = ev.target && ev.target.closest ? ev.target.closest('#platform-register-submit') : null;
+    if (!target || !state.platformMode) return;
+    ev.preventDefault();
+    platformRegisterSubmit();
+  });
 }
 
 /* ============================================================ 导航与视图调度 */
@@ -1288,8 +1584,7 @@ const NAV = [
 const SETTINGS_NAV = [
   { id: 'key', label: '我的 API Key', icon: '🔑' },
   { id: 'account', label: '账号与设备', icon: '👤' },
-  { id: 'billing', label: '收费与邀请', icon: '💳' },
-  { id: 'admin', label: '管理后台', icon: '🛠️', admin: true },
+  // 邀请与反馈、管理后台不在 Windows 本地学生端展示；账号/邀请/管理由主机侧独立工具负责。
 ];
 
 function buildSidebar() {
@@ -1301,6 +1596,7 @@ function buildSidebar() {
   const main = NAV.map(itemHtml).join('');
   const settings = SETTINGS_NAV
     .filter((n) => !n.admin || (state.user && state.user.is_admin))
+    .filter((n) => !(state.platformMode && n.id === 'billing'))
     .map(itemHtml).join('');
   const qq = '<div class="sidebar-qq" aria-label="QQ群">' +
     '<a href="/static/intro/qq-group.png?v=2" target="_blank" rel="noopener">' +
@@ -1326,7 +1622,7 @@ const VIEW_LABELS = {
   mock: '模拟卷生成',
   key: '我的 API Key',
   account: '账号与设备',
-  billing: '收费与邀请',
+  billing: '邀请与反馈',
   admin: '管理后台',
 };
 
@@ -4664,9 +4960,12 @@ function openFeedbackComposer(prefill) {
         method: 'POST',
         body: { raw_text: raw, title: meta.title, category: meta.category, severity: meta.severity, markdown: md, ai_used: meta.ai_used },
       });
-      msg('<div class="notice green" style="margin-top:8px">已提交给开发者：#' + r.ticket.id + '「' + esc(r.ticket.title) + '」。开发者会在「管理后台 → 反馈 / 申诉」看到这份文档。</div>');
+      const sentTip = r.platform_sent === false
+        ? '已保存在本机，但平台发送失败；请检查网络后重试，或直接进 QQ 群反馈。'
+        : '已提交给开发者：#' + r.ticket.id + '「' + esc(r.ticket.title) + '」。开发者会在「管理后台 → 反馈 / 申诉」看到这份文档。';
+      msg('<div class="notice ' + (r.platform_sent === false ? 'red' : 'green') + '" style="margin-top:8px">' + sentTip + '</div>');
       $('#fb-preview-wrap').classList.add('hidden');
-      toast('已提交给开发者', 'success');
+      toast(r.platform_sent === false ? '已保存，平台发送失败' : '已提交给开发者', r.platform_sent === false ? 'error' : 'success');
     } catch (e) {
       msg('<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>');
     } finally {
@@ -4720,6 +5019,7 @@ async function viewKey() {
       '<label>DeepSeek API Key<input id="quick-key" type="password" autocomplete="off" placeholder="' + (info ? '已配置；留空保持原 Key 不变' : '粘贴你的 DeepSeek API Key') + '"></label>' +
       '<div class="chips">' +
         '<button class="btn primary" id="btn-quick-save" type="button">验证并保存</button>' +
+        '<button class="btn" id="quick-guide" type="button">查看注册图解</button>' +
         '<a class="btn" id="quick-signup" target="_blank" rel="noopener" href="' + esc(qp.signup_url || 'https://platform.deepseek.com/sign_up') + '">注册 DeepSeek</a>' +
         '<a class="btn" id="quick-recharge" target="_blank" rel="noopener" href="' + esc(qp.recharge_url || 'https://platform.deepseek.com/top_up') + '">去充值</a>' +
       '</div>' +
@@ -4782,6 +5082,8 @@ async function viewKey() {
   const showMsg = (ok, message) => {
     $('#key-msg').innerHTML = '<div class="notice ' + (ok ? 'green' : 'red') + '" style="margin-top:10px">' + esc(message) + '</div>';
   };
+  const quickGuide = $('#quick-guide');
+  if (quickGuide) quickGuide.onclick = () => openDeepSeekKeyGuide(false);
   const quickBtn = $('#btn-quick-save');
   if (quickBtn) {
     quickBtn.onclick = async () => {
@@ -4844,7 +5146,17 @@ async function viewAccount() {
   state.account = acc;
   const u = acc.user;
   const dev = acc.active_device || {};
-  const planLine = u.plan_expires_at ? '有效期至 ' + String(u.plan_expires_at).slice(0, 10) : '未开通套餐';
+  const planLine = u.is_admin ? '管理员' : '免费使用';
+  const passwordCard = state.platformMode
+    ? '<div class="card"><h3>账号密码</h3><p class="muted small">账号、密码和授权由主机账号服务管理，本机不保存密码。当前本地版请使用注册时的账号登录。</p></div>'
+    : '<div class="card"><h3>修改密码</h3>' +
+        '<form id="pwd-form">' +
+          '<label>原密码<input type="password" id="pwd-old" required autocomplete="current-password"></label>' +
+          '<label>新密码（至少 6 位）<input type="password" id="pwd-new" required autocomplete="new-password"></label>' +
+          '<button type="submit" class="btn primary">修改密码</button>' +
+        '</form>' +
+        '<p class="muted small" style="margin-top:8px">修改密码后，其他设备上的登录会被注销（当前设备保留）。忘记密码时，在登录页用注册时填的密保问题重置。</p>' +
+      '</div>';
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>账号与设备</h2><div class="sub">单设备登录 · 密码与设备安全</div></div></div>' +
     '<div class="grid cols-2">' +
@@ -4852,23 +5164,17 @@ async function viewAccount() {
         '<div class="kv"><span>用户名</span><span>' + esc(u.username) + '</span></div>' +
         '<div class="kv"><span>邮箱</span><span>' + esc(u.email || '未填写') + '</span></div>' +
         '<div class="kv"><span>套餐</span><span>' + esc(planLine) + '</span></div>' +
-        '<div class="kv"><span>下次下单减免</span><span>' + (u.discount_percent || 0) + '%</span></div>' +
+        (state.platformMode ? '' : '<div class="kv"><span>下次下单减免</span><span>' + (u.discount_percent || 0) + '%</span></div>') +
         '<div class="kv"><span>当前设备</span><span>' + esc(dev.device_name || '未知') + '</span></div>' +
       '</div>' +
-      '<div class="card"><h3>修改密码</h3>' +
-        '<form id="pwd-form">' +
-          '<label>原密码<input type="password" id="pwd-old" required autocomplete="current-password"></label>' +
-          '<label>新密码（至少 6 位）<input type="password" id="pwd-new" required autocomplete="new-password"></label>' +
-          '<button type="submit" class="btn primary">修改密码</button>' +
-        '</form>' +
-        '<p class="muted small" style="margin-top:8px">修改密码后，其他设备上的登录会被注销（当前设备保留）。忘记密码时，在登录页用注册时填的密保问题重置。</p>' +
-      '</div>' +
+      passwordCard +
     '</div>' +
     '<div class="card"><h3>单设备登录说明</h3>' +
       '<p class="muted small">同一账号同时只能在一台设备登录。在另一台设备登录时，系统会提示并强制下线原设备。这样能防止账号被多人共用；请勿把账号密码或 API Key 转发给他人。</p>' +
       '<button class="btn danger" id="btn-account-logout">退出登录</button>' +
     '</div>';
-  $('#pwd-form').onsubmit = async (ev) => {
+  const pwdForm = $('#pwd-form');
+  if (pwdForm) pwdForm.onsubmit = async (ev) => {
     ev.preventDefault();
     try {
       await api('/api/auth/change_password', { method: 'POST', body: { old_password: $('#pwd-old').value, new_password: $('#pwd-new').value } });
@@ -4970,20 +5276,23 @@ async function showPaywallModal() {
   };
 }
 
-/* ============================================================ 收费与邀请 */
+/* ============================================================ 邀请与反馈 */
 async function viewBilling() {
-  const [pl, orders, ref, fb] = await Promise.all([
-    api('/api/billing/plans'), api('/api/billing/orders'), api('/api/billing/referral'), api('/api/feedback'),
+  if (state.platformMode) {
+    $('#main').innerHTML = '<div class="page-head"><div><h2>邀请与反馈</h2><div class="sub">账号、注册分享和邀请关系由主机账号服务管理</div></div></div>' +
+      '<div class="card"><div class="empty">本地版不维护独立的邀请码或邀请关系；注册前的分享要求和问卷请在登录/注册流程中完成。反馈可通过右下角「AI 客服」提交。</div></div>';
+    return;
+  }
+  const [pl, ref] = await Promise.all([
+    api('/api/billing/plans'), api('/api/billing/referral'),
   ]);
   const u = pl.user;
   const g = pl.growth || {};
-  const disc = u.discount_percent || 0;
   if (state.user) {
     state.user = Object.assign({}, state.user, {
       is_active: u.is_active,
       plan: u.plan,
       plan_expires_at: u.plan_expires_at,
-      discount_percent: u.discount_percent,
       referral_code: u.referral_code,
     });
     updateChip();
@@ -4991,85 +5300,31 @@ async function viewBilling() {
   const inviteLink = location.origin + '/?ref=' + encodeURIComponent(u.referral_code || '');
   const shareRaw = g.share_link || ('/s/' + (u.referral_code || ''));
   const shareLink = /^https?:\/\//.test(shareRaw) ? shareRaw : (location.origin + shareRaw);
-  const needFb = g.feedback_required || 3;
   const needShare = g.share_required || 3;
-  let planLabel = '试用已结束';
-  if (u.is_admin) planLabel = '管理员（不受试用限制）';
-  else if (g.is_forever) planLabel = '永久免费';
-  else if (g.is_test) planLabel = '测试服（完整功能）';
-  else if (u.is_active) planLabel = (u.plan === 'trial' ? '试用中' : '套餐有效') +
-    (u.plan_expires_at ? ' · 至 ' + String(u.plan_expires_at).slice(0, 10) : '');
   $('#main').innerHTML =
-    '<div class="page-head"><div><h2>收费与邀请</h2>' +
-      '<div class="sub">测试服 → 普通用户 3 天试用 → 完成反馈/分享任务永久免费，或开通套餐</div></div></div>' +
-    '<div class="card">' +
-      '<h3>我的状态</h3>' +
-      '<div class="kv"><span>身份 / 套餐</span><span><span class="tag ' + (u.is_active ? 'green' : 'amber') + '">' + esc(planLabel) + '</span></span></div>' +
-      '<div class="kv"><span>下次下单减免</span><span>' + disc + '%</span></div>' +
+    '<div class="page-head"><div><h2>邀请与反馈</h2>' +
+      '<div class="sub">软件本身免费；AI 功能由你配置自己的 API Key，token 费用由服务商按实际用量收取</div></div></div>' +
+    '<div class="card"><h3>邀请同学</h3>' +
       '<div class="kv"><span>我的邀请码</span><span class="code-box">' + esc(u.referral_code || '') + '</span></div>' +
       '<div class="kv"><span>邀请链接</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="code-box" style="font-size:12px">' + esc(inviteLink) + '</span><button class="btn small" id="btn-copy-invite">复制</button></span></div>' +
-      '<p class="muted small">好友用邀请链接注册：他获得 ' + (pl.discount.referee_welcome_percent || 0) + '% 欢迎减免；他首次开通后，你获得 ' + (pl.discount.referral_reward_percent || 0) + '% 降价。提建议被采纳获得 ' + (pl.discount.suggestion_reward_percent || 0) + '%。减免上限 ' + (pl.discount.max_percent || 0) + '%。</p>' +
+      '<p class="muted small">把邀请链接发给同学，对方注册后就会出现在下方「我邀请的人」里。</p>' +
       '<div class="chips"><button class="btn small danger" id="btn-logout-billing">退出登录</button></div>' +
     '</div>' +
-    '<div class="card"><h3>试用 / 永久免费任务</h3>' +
-      (u.is_admin ? '<div class="notice">管理员账号不受试用限制。</div>'
-        : g.is_test ? '<div class="notice">当前是测试服账号，管理员转为普通用户后开始 ' + (g.trial_days || 3) + ' 天试用。</div>'
-        : g.is_forever ? '<div class="notice green">已解锁永久免费，继续使用即可。</div>'
-        : '<div class="notice">试用结束后，完成下列任一任务即可永久免费；也可以开通套餐。</div>') +
-      '<div class="kv"><span>路线 A：被管理员采纳的反馈</span><span>' + (g.feedback_accepted || 0) + ' / ' + needFb + '</span></div>' +
-      '<div class="kv"><span>路线 B：分享链接被独立访客打开</span><span>' + (g.share_visits || 0) + ' / ' + needShare + '</span></div>' +
+    '<div class="card"><h3>分享进度</h3>' +
+      '<div class="kv"><span>分享链接被独立访客打开</span><span>' + (g.share_visits || 0) + ' / ' + needShare + '</span></div>' +
       (g.share_url_configured
         ? '<div class="kv"><span>我的分享链接</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="code-box" style="font-size:12px">' + esc(shareLink) + '</span><button class="btn small" id="btn-copy-share">复制</button></span></div>'
-        : '<div class="notice">管理员还没配置问卷/产品介绍链接；配置后才能开始分享任务。</div>') +
+        : '<div class="notice">管理员还没配置问卷/介绍链接；配置后才能使用分享链接。</div>') +
       (!g.public_base_url ? '<p class="muted small">分享链接默认用当前访问地址；如果同学打不开，请在管理后台设置公网地址。</p>' : '') +
-      '<div class="chips"><button class="btn small" id="btn-growth-refresh">刷新解锁状态</button></div>' +
+      '<div class="chips"><button class="btn small" id="btn-growth-refresh">刷新状态</button></div>' +
     '</div>' +
-    '<div class="card"><h3>套餐</h3><div class="grid cols-3">' +
-      pl.plans.map((p) => {
-        const price = p.price_cents / 100;
-        const final = Math.round(p.price_cents * (100 - disc) / 100) / 100;
-        return '<div class="plan-card">' +
-          '<div class="lec-title">' + esc(p.name) + '</div>' +
-          '<div class="price">¥' + final + ' <small>' + p.days + ' 天</small></div>' +
-          (disc > 0 && final < price ? '<div class="old">原价 ¥' + price + '（已减 ' + disc + '%）</div>' : '') +
-          '<div class="muted small">' + esc(p.desc || '') + '</div>' +
-          '<button class="btn primary small" data-buy="' + esc(p.id) + '">' + (final <= 0 ? '免费开通' : '下单开通') + '</button>' +
-        '</div>';
-      }).join('') +
-    '</div>' +
-    '<div id="order-result"></div>' +
-    '</div>' +
-    '<div class="grid cols-2">' +
-      '<div class="card"><h3>兑换码</h3>' +
-        '<div style="display:flex;gap:8px"><input id="redeem-code" placeholder="输入兑换码"><button class="btn primary" id="btn-redeem">兑换</button></div>' +
-        '<div id="redeem-result"></div>' +
-        '<h3 style="margin-top:16px">我的订单</h3>' +
-        (orders.orders.length
-          ? '<table class="data"><thead><tr><th>#</th><th>套餐</th><th>金额</th><th>状态</th><th>时间</th></tr></thead><tbody>' +
-            orders.orders.map((o) => '<tr><td>' + o.id + '</td><td>' + esc(o.plan_name) + '</td><td>¥' + (o.final_cents / 100) + '</td><td>' +
-              (o.status === 'paid' ? '<span class="tag green">已开通</span>' : '<span class="tag amber">待支付</span>') +
-              '</td><td>' + esc(String(o.created_at || '').slice(0, 16).replace('T', ' ')) + '</td></tr>').join('') +
-            '</tbody></table>'
-          : '<div class="empty">还没有订单</div>') +
-      '</div>' +
-      '<div class="card"><h3>提交反馈（被采纳计入永久免费）</h3>' +
-        '<textarea id="fb-content" placeholder="告诉我们哪里不好用、想要什么功能…被采纳既获减免，也计入永久免费任务"></textarea>' +
-        '<button class="btn primary" id="btn-fb" style="margin-top:8px">提交反馈</button>' +
-        '<div id="fb-list" style="margin-top:12px">' +
-          (fb.items.length
-            ? fb.items.map((f) => '<div class="kv"><span>' + esc(f.content) + '</span><span class="tag ' +
-              (f.status === 'accepted' ? 'green' : f.status === 'rejected' ? 'gray' : 'amber') + '">' +
-              (f.status === 'accepted' ? '已采纳 +' + (f.reward_percent || 0) + '%' : f.status === 'rejected' ? '未采纳' : '待处理') + '</span></div>').join('')
-            : '<div class="empty">暂无建议</div>') +
-        '</div>' +
-      '</div>' +
+    '<div class="card"><h3>反馈建议</h3>' +
+      '<p class="muted small">软件用法、配置、报错或建议，请点右下角「AI 客服」→「反馈 / 申诉」提交。免 API Key 也能使用离线帮助。</p>' +
     '</div>' +
     '<div class="card"><h3>我邀请的人</h3>' +
       (ref.invited.length
-        ? '<table class="data"><thead><tr><th>用户名</th><th>状态</th><th>注册时间</th></tr></thead><tbody>' +
-          ref.invited.map((x) => '<tr><td>' + esc(x.username) + '</td><td>' +
-            (x.status === 'rewarded' ? '<span class="tag green">已奖励</span>' : '<span class="tag amber">待首次开通</span>') +
-            '</td><td>' + esc(String(x.created_at || '').slice(0, 10)) + '</td></tr>').join('') +
+        ? '<table class="data"><thead><tr><th>用户名</th><th>注册时间</th></tr></thead><tbody>' +
+          ref.invited.map((x) => '<tr><td>' + esc(x.username) + '</td><td>' + esc(String(x.created_at || '').slice(0, 10)) + '</td></tr>').join('') +
           '</tbody></table>'
         : '<div class="empty">还没有人通过你的邀请码注册</div>') +
     '</div>';
@@ -5082,61 +5337,13 @@ async function viewBilling() {
       const me = await api('/api/auth/me');
       state.user = me.user;
       updateChip();
-      if (userHasAccess()) {
-        hidePaywallModal();
-        toast('已解锁，可以继续使用', 'success');
-        await showView('dashboard');
-      } else {
-        toast('还没有达到解锁条件', 'error');
-        await viewBilling();
-      }
+      toast('状态已刷新', 'success');
+      if (state.view === 'billing') viewBilling();
     } catch (e) { toast(e.message, 'error'); }
   };
   $('#btn-logout-billing').onclick = async () => {
     try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
     logoutLocal();
-  };
-  $$('#main [data-buy]').forEach((b) => {
-    b.onclick = async () => {
-      b.disabled = true;
-      try {
-        const r = await api('/api/billing/order', { method: 'POST', body: { plan_id: b.dataset.buy } });
-        const box = $('#order-result');
-        if (r.order.status === 'paid') {
-          box.innerHTML = '<div class="notice green">' + esc(r.message) + '（订单 #' + r.order.id + '）</div>';
-          toast(r.message, 'success');
-          state.user = await api('/api/auth/me').then((x) => x.user);
-          updateChip();
-          setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
-        } else {
-          box.innerHTML = '<div class="notice">' + esc(r.payment_note || '订单已创建') + ' 订单号：#' + r.order.id + '</div>';
-          toast('订单已创建', 'success');
-          setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
-        }
-      } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; }
-    };
-  });
-  $('#btn-redeem').onclick = async () => {
-    const code = $('#redeem-code').value.trim();
-    if (!code) return;
-    try {
-      const r = await api('/api/billing/redeem', { method: 'POST', body: { code } });
-      $('#redeem-result').innerHTML = '<div class="notice green" style="margin-top:8px">' + esc(r.message) + '</div>';
-      toast(r.message, 'success');
-      state.user = await api('/api/auth/me').then((x) => x.user);
-      updateChip();
-      setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 900);
-    } catch (e) { $('#redeem-result').innerHTML = '<div class="notice red" style="margin-top:8px">' + esc(e.message) + '</div>'; }
-  };
-  $('#btn-fb').onclick = async () => {
-    const content = $('#fb-content').value.trim();
-    if (!content) return;
-    try {
-      const r = await api('/api/feedback', { method: 'POST', body: { content } });
-      toast(r.message, 'success');
-      $('#fb-content').value = '';
-      setTimeout(() => { if (state.view === 'billing') viewBilling(); }, 600);
-    } catch (e) { toast(e.message, 'error'); }
   };
 }
 
@@ -5582,28 +5789,30 @@ async function init() {
     const saved = localStorage.getItem('gs_ref');
     if (saved && $('#reg-ref')) $('#reg-ref').value = saved;
   }
-  if (state.token) {
-    try {
-      const r = await api('/api/auth/me');
-      state.user = r.user;
-      showApp();
-      return;
-    } catch (e) {
-      logoutLocal();
-      return;
-    }
-  }
-  // Windows 本地版：第一次打开自动建立本机单用户，无需注册/分享/问卷。
+  // Windows 本地版：账号、登录和授权全部以主机账号服务为准。
   try {
-    const local = await api('/api/auth/local', { method: 'POST', body: {} });
-    if (local && local.token && local.user) {
-      setSession(local.token, local.user);
+    const s = await api('/api/platform/session');
+    state.platformMode = true;
+    localStorage.removeItem('gs_token');
+    if (!s.server_available) {
+      logoutLocal();
+      showPlatformAuth(s.message || '账号服务暂时不可用，请稍后重试', true);
       return;
     }
+    if (s.authenticated && s.token && s.user) {
+      setSession(s.token, s.user);
+      return;
+    }
+    logoutLocal();
+    showPlatformAuth(s.message || '', false);
+    return;
   } catch (e) {
-    // 在线部署没有本地登录接口，继续显示正常登录页。
+    // 无论是本地后端异常、旧后端没有平台接口，还是网络失败，都不能回退到本地账号。
+    state.platformMode = true;
+    logoutLocal();
+    showPlatformAuth('账号服务暂时不可用，请稍后重试', true);
+    return;
   }
-  logoutLocal();
 }
 
 document.addEventListener('DOMContentLoaded', init);

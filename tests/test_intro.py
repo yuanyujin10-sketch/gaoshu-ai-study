@@ -2,6 +2,7 @@
 import uuid
 
 from app.db import connect
+from app.site import md_to_html
 
 
 def _register(client, username):
@@ -21,12 +22,29 @@ def _register(client, username):
     return d["token"], d["user"]
 
 
+def test_intro_markdown_table_is_safe():
+    html = md_to_html("| 常规复习 | 这里的复习 |\n|---|---|\n| A | B |\n| <script>x</script> | **重点** |")
+    assert '<table class="md-table">' in html
+    assert "<th>常规复习</th>" in html
+    assert "<th>这里的复习</th>" in html
+    assert "<td><strong>重点</strong></td>" in html
+    assert "<script>x</script>" not in html
+    assert "&lt;script&gt;x&lt;/script&gt;" in html
+
+
+def test_intro_preview_anchor_button():
+    html = md_to_html("## 软件界面预览\n\n整个软件按复习顺序分成几块。 [查看软件界面预览](#ui-preview)")
+    assert '<h2 id="ui-preview">软件界面预览</h2>' in html
+    assert '<a class="md-button" href="#ui-preview">查看软件界面预览</a>' in html
+
+
 def test_intro_page_is_editable(client):
     r = client.get("/intro")
     assert r.status_code == 200
     assert "高数 AI 学习包" in r.text
     assert "为什么做它" in r.text
-    assert "软件界面预览" in r.text
+    assert "这套软件怎么用：功能分区" in r.text
+    assert "软件内置 AI 客服" in r.text
 
     token, user = _register(client, "intro_" + uuid.uuid4().hex[:6])
     with connect() as conn:

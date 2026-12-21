@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Speech.Recognition;
 using System.Text;
@@ -33,6 +34,16 @@ internal static class Program
         if (config.AutoStartLocal && IsLocalUrl(_url))
         {
             var uri = new Uri(_url);
+            if (PortOpen(uri.Port) && !IsCompatibleLocalService(uri.Port))
+            {
+                Log("port-occupied-by-incompatible-service");
+                MessageBox.Show(
+                    "检测到旧版本或残留的本地服务正在占用端口。\n请先完全退出旧版高数 AI 学习包及其后台进程，再重新打开本版本。\n本版本不会连接旧版本地服务。",
+                    "高数 AI 学习包",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
             if (!PortOpen(uri.Port))
             {
                 var root = FindProjectRoot(baseDir);
@@ -71,7 +82,6 @@ internal static class Program
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe)) return;
             if (string.IsNullOrWhiteSpace(desktop)) return;
             var lnk = Path.Combine(desktop, "高数 AI 学习包.lnk");
-            if (File.Exists(lnk)) return;
             var shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType is null) return;
             dynamic shell = Activator.CreateInstance(shellType)!;
@@ -200,11 +210,14 @@ internal static class Program
 
     private static string PrepareLocalData(string root)
     {
-        // 本地版的用户数据固定放到用户自己的 LocalAppData，不放在解压目录。
-        var local = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "GaoshuAI",
-            "data");
+        // 本地版默认放到用户自己的 LocalAppData；测试/运维可通过 GAOSHU_DATA_DIR 显式隔离数据目录。
+        var overrideData = Environment.GetEnvironmentVariable("GAOSHU_DATA_DIR");
+        var local = !string.IsNullOrWhiteSpace(overrideData)
+            ? overrideData
+            : Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "GaoshuAI",
+                "data");
         Directory.CreateDirectory(local);
         var bundled = Path.Combine(root, "data");
         if (!Directory.Exists(bundled)) return local;
@@ -237,6 +250,31 @@ internal static class Program
         }
         Log($"local-data={local} copied={copied} elapsed={sw.ElapsedMilliseconds}ms");
         return local;
+    }
+
+    private static bool IsCompatibleLocalService(int port)
+    {
+        try
+        {
+            using var handler = new SocketsHttpHandler
+            {
+                UseProxy = false,
+                ConnectTimeout = TimeSpan.FromSeconds(2),
+            };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(2) };
+            var text = client.GetStringAsync($"http://127.0.0.1:{port}/api/platform/build").GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(text);
+            var version = doc.RootElement.TryGetProperty("version", out var v) ? v.GetString() : null;
+            var assemblyVersion = typeof(Program).Assembly.GetName().Version;
+            var expected = assemblyVersion is null
+                ? ""
+                : $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}";
+            return !string.IsNullOrEmpty(version) && version == expected;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string? FindProjectRoot(string baseDir)
@@ -302,8 +340,7 @@ internal static class Program
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
-            // 本地版自带运行时：跳过在线版的分享/问卷门槛，禁止使用用户级全局包。
-            psi.Environment["GAOSHU_ACCESS_GATE"] = "0";
+            // 本地版自带运行时；不设置 GAOSHU_ACCESS_GATE，账号/问卷门槛由主机账号服务决定。
             psi.Environment["GAOSHU_LOCAL_MODE"] = "1";
             psi.Environment["GAOSHU_DATA_DIR"] = localData;
             psi.Environment["PYTHONNOUSERSITE"] = "1";

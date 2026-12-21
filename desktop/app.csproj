@@ -5,6 +5,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Version>1.1.2</Version>
+    <AssemblyVersion>1.1.2.0</AssemblyVersion>
+    <FileVersion>1.1.2.0</FileVersion>
     <AssemblyName>GaoshuAI</AssemblyName>
     <RootNamespace>GaoshuAI</RootNamespace>
     <ApplicationIcon>icon.ico</ApplicationIcon>

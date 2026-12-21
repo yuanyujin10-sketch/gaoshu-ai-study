@@ -24,9 +24,24 @@
     <p class="muted">把教材、习题和速成课变成你的应考助手</p>
   </div>
   <div class="auth-card">
+    <div id="platform-auth-banner" class="notice hidden" style="margin-bottom:12px"></div>
     <div class="auth-tabs">
       <button id="tab-login" class="tab active" data-tab="login">登录</button>
       <button id="tab-register" class="tab" data-tab="register">注册</button>
+    </div>
+
+    <div id="platform-reg-panel" class="platform-reg-panel hidden">
+      <h3>注册前先分享</h3>
+      <p class="muted small">新账号注册前，需要把专属链接发给同学并让 3 位不同访客打开。链接会跳到介绍页，不会把用户文件或题库上传到服务器。</p>
+      <label>专属分享链接</label>
+      <input id="platform-share-link" readonly placeholder="正在生成分享链接…">
+      <div class="chips">
+        <button class="btn small primary" id="platform-copy-link" type="button">复制分享链接</button>
+        <button class="btn small" id="platform-share-refresh" type="button">刷新进度</button>
+        <button class="btn small ghost" id="platform-share-restart" type="button">重新开始</button>
+      </div>
+      <div id="platform-share-progress" class="platform-share-progress">正在生成…</div>
+      <div id="platform-share-msg" class="muted small"></div>
     </div>
 
     <form id="login-form" class="form">
@@ -142,6 +157,6 @@
 <div id="toast" class="toast hidden"></div>
 <div id="modal-root"></div>
 <div id="child-modal-root"></div>
-<script src="/static/app.js?v=20261221-5"></script>
+<script src="/static/app.js?v=20261221-21"></script>
 </body>
 </html>

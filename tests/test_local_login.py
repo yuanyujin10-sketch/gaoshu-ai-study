@@ -1,27 +1,24 @@
-"""Windows 本地版自动登录接口。"""
-from app.db import connect
+"""Windows 本地版不再允许绕过主机账号服务。"""
+import uuid
 
 
-def test_local_login_is_disabled_online(client):
+def test_local_login_is_disabled(client, monkeypatch):
+    monkeypatch.setenv("GAOSHU_LOCAL_MODE", "1")
     r = client.post("/api/auth/local", json={})
     assert r.status_code == 404
 
 
-def test_local_login_reuses_single_local_user(client, monkeypatch):
+def test_local_register_login_are_disabled(client, monkeypatch):
     monkeypatch.setenv("GAOSHU_LOCAL_MODE", "1")
-    r1 = client.post("/api/auth/local", json={})
-    assert r1.status_code == 200, r1.text
-    d1 = r1.json()
-    assert d1["user"]["username"] == "local"
-    assert d1["user"]["is_admin"] is True
-    assert d1["token"]
-    h = {"Authorization": "Bearer " + d1["token"]}
-    me = client.get("/api/auth/me", headers=h)
-    assert me.status_code == 200
-    assert me.json()["user"]["username"] == "local"
-    r2 = client.post("/api/auth/local", json={})
-    assert r2.status_code == 200
-    assert r2.json()["user"]["id"] == d1["user"]["id"]
-    with connect() as conn:
-        n = conn.execute("SELECT COUNT(*) AS n FROM users WHERE username = 'local'").fetchone()["n"]
-    assert n == 1
+    payload = {
+        "username": "local_" + uuid.uuid4().hex[:6],
+        "password": "pass1234",
+        "device_id": str(uuid.uuid4()),
+        "device_name": "测试设备",
+    }
+    r = client.post("/api/auth/register", json=payload)
+    assert r.status_code == 403
+    assert r.json()["detail"]["code"] == "platform_only"
+    r = client.post("/api/auth/login", json={"username": payload["username"], "password": "pass1234", "device_id": payload["device_id"]})
+    assert r.status_code == 403
+    assert r.json()["detail"]["code"] == "platform_only"

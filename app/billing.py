@@ -52,11 +52,8 @@ def activate_days(conn, user_id: int, days: int, plan: str | None = None) -> str
 
 
 def is_active(user_row) -> bool:
-    d = dict(user_row) if not isinstance(user_row, dict) else user_row
-    if d.get("is_admin") or d.get("plan") in ("test", "forever"):
-        return True
-    exp = parse_iso(d.get("plan_expires_at"))
-    return bool(exp and exp > now())
+    """软件已改为免费：所有已登录用户都可用，不再按试用/套餐锁定。"""
+    return True
 
 
 def referral_reward(conn, referee_id: int) -> int | None:
