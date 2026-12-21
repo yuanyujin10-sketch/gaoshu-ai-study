@@ -10,8 +10,10 @@
 $ErrorActionPreference = "Stop"
 $norm = $Version.Trim().TrimStart("v")
 $tag = "v$norm-local"
-$asset = "GaoshuAI-Windows-Local-$norm.zip"
+$asset = "GaoshuAI-Setup-$norm.exe"
+$zipAsset = "GaoshuAI-Windows-Local-$norm.zip"
 $repoAsset = "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/$tag/$asset"
+$repoZipAsset = "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/$tag/$zipAsset"
 $results = [System.Collections.Generic.List[object]]::new()
 
 function Add-Result {
@@ -70,7 +72,9 @@ try {
 
   if (-not $SkipGitHub) {
     $gh = Curl-Result $repoAsset -Follow -Head
-    Add-Result "GitHub Release 资产" ($gh.Code -eq "200") ("HTTP " + $gh.Code)
+    Add-Result "GitHub Setup 资产" ($gh.Code -eq "200") ("HTTP " + $gh.Code)
+    $ghZip = Curl-Result $repoZipAsset -Follow -Head
+    Add-Result "GitHub ZIP 资产" ($ghZip.Code -eq "200") ("HTTP " + $ghZip.Code)
   }
 
   if ($ZipPath) {
