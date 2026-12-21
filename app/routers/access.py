@@ -21,11 +21,19 @@ def _raise(err: platform.PlatformError) -> None:
     raise HTTPException(status_code=err.status, detail={"code": err.code, "message": err.message})
 
 
+def _cache_platform_gate(user_id: int, result: dict) -> None:
+    with connect() as conn:
+        growth.set_platform_access_done(conn, user_id, bool(result.get("gate_done")))
+        conn.commit()
+
+
 @router.get("/status")
 def status(user: dict = Depends(current_user)):
     if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
         try:
-            return platform.service().access_status()
+            result = platform.service().access_status()
+            _cache_platform_gate(user["id"], result)
+            return result
         except platform.PlatformError as exc:
             _raise(exc)
     return growth.gate_status(user["id"])
@@ -37,6 +45,7 @@ def survey(payload: SurveyIn, user: dict = Depends(current_user)):
         try:
             svc = platform.service()
             result = svc.submit_survey(payload.answers)
+            _cache_platform_gate(user["id"], result)
             if result.get("gate_done"):
                 svc.report("ready")
             return result

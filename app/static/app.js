@@ -668,7 +668,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.3';
+const APP_VERSION = '1.1.4';
 
 function newAISessionId() {
   try {
@@ -1020,7 +1020,7 @@ async function checkClientMessages() {
     html += '<a class="btn primary" href="' + esc(safeUrl) + '" target="_blank" rel="noopener">下载新版本</a>';
   }
   html += '<button class="btn" type="button" id="notice-close">知道了</button></div>' +
-    '<p class="muted small" style="margin-top:8px">下载新版本后解压覆盖，用户数据仍保存在本机。</p></div></div>';
+    '<p class="muted small" style="margin-top:8px">下载并运行安装器即可更新，用户数据仍保存在本机。</p></div></div>';
   root.innerHTML = html;
   $('#notice-close').onclick = () => {
     if (annVisible) localStorage.setItem('gs_announcement_seen', String(a.id));
@@ -1166,11 +1166,14 @@ function showAccessGate(g) {
     ).join('') + '<div class="chips"><button class="btn small primary" id="gate-survey-submit" type="button">提交问卷</button></div>';
   root.innerHTML =
     '<div class="modal-mask gate-mask"><div class="modal wide gate-modal">' +
-      '<h3>先完成两个使用前步骤</h3>' +
-      '<p class="muted small">这个软件目前免费开放。注册和 API Key 都可以先配好，但进入软件前需要：① 把专属链接转发给 ' +
-        required + ' 位同学并让他们打开；② 填写一份很简单的问卷。完成后即可使用。有使用问题，可以点右下角「💬 AI 客服」。</p>' +
+      '<h3>' + (shareDone ? '还差一份使用前问卷' : '先完成两个使用前步骤') + '</h3>' +
+      '<p class="muted small">' + (shareDone
+        ? '注册分享门槛已经完成，不需要再次转发。只需填写一份很简单的问卷，提交后即可进入软件。有使用问题，可以点右下角「💬 AI 客服」。'
+        : '这个软件目前免费开放。注册和 API Key 都可以先配好，但进入软件前需要：① 把专属链接转发给 ' +
+          required + ' 位同学并让他们打开；② 填写一份很简单的问卷。完成后即可使用。有使用问题，可以点右下角「💬 AI 客服」。') + '</p>' +
+      (shareDone ? '<div class="notice green">注册分享门槛已完成。</div>' : '') +
       '<div class="gate-grid">' +
-        '<div class="gate-card">' +
+        '<div class="gate-card' + (shareDone ? ' hidden' : '') + '">' +
           '<h4>① 转发专属链接</h4>' +
           '<p class="muted small">每有一位新朋友打开你的链接，计 1 人。' +
             (g.share_url_configured ? '链接会打开管理员设置的小红书/视频/介绍页。' : '链接会打开软件介绍页。') + '</p>' +

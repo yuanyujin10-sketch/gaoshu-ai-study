@@ -210,6 +210,7 @@ CREATE TABLE IF NOT EXISTS platform_accounts (
   platform_user_id TEXT PRIMARY KEY,
   local_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   username TEXT NOT NULL,
+  access_done INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 """
@@ -242,3 +243,6 @@ def init_db() -> None:
         cs_cols = {row[1] for row in conn.execute("PRAGMA table_info(custom_sources)")}
         if "original_path" not in cs_cols:
             conn.execute("ALTER TABLE custom_sources ADD COLUMN original_path TEXT")
+        pa_cols = {row[1] for row in conn.execute("PRAGMA table_info(platform_accounts)")}
+        if "access_done" not in pa_cols:
+            conn.execute("ALTER TABLE platform_accounts ADD COLUMN access_done INTEGER NOT NULL DEFAULT 0")

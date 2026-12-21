@@ -21,7 +21,7 @@ from .security import new_referral_code, new_token, sha256_hex
 from .utils import add_days_iso, now_iso
 
 DEFAULT_PLATFORM_URL = "https://viberteach.com/account-api"
-APP_VERSION = "1.1.3"
+APP_VERSION = "1.1.4"
 PLATFORM_NAME = "windows-local"
 REGISTRATION_COOKIE = "gs_registration"
 

@@ -137,10 +137,26 @@ def complete_survey(conn, user_id: int, answers: dict) -> dict:
     return clean
 
 
+def set_platform_access_done(conn, local_user_id: int, done: bool) -> None:
+    """记录本机映射账号在主机账号服务上的使用前门槛状态。"""
+    conn.execute(
+        "UPDATE platform_accounts SET access_done = ? WHERE local_user_id = ?",
+        (1 if done else 0, local_user_id),
+    )
+
+
 def gate_completed(user: dict) -> bool:
     if not access_gate_enabled() or user.get("is_admin"):
         return True
     with connect() as conn:
+        # Windows 本地版的门槛由主机账号服务裁决；本机只缓存结果，避免本地
+        # share_visits/questionnaire 与主机不一致导致“主机已完成但本机仍拦截”。
+        if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+            mapped = conn.execute(
+                "SELECT access_done FROM platform_accounts WHERE local_user_id = ?", (user["id"],)
+            ).fetchone()
+            if mapped is not None:
+                return bool(mapped["access_done"])
         done_survey = survey_done(conn, user["id"])
         shares = share_count(conn, user["id"])
     return bool(done_survey and shares >= gate_share_required())
