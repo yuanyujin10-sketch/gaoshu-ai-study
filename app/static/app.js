@@ -668,7 +668,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.2';
+const APP_VERSION = '1.1.3';
 
 function newAISessionId() {
   try {
@@ -855,6 +855,7 @@ async function api(path, opts = {}) {
 
 /* ============================================================ 登录 / 注册 */
 function setSession(token, user) {
+  clearAuthForms();
   state.token = token;
   state.user = user;
   state.onboardingShown = false;
@@ -870,6 +871,7 @@ function setSession(token, user) {
 }
 
 function logoutLocal() {
+  clearAuthForms();
   state.token = '';
   state.user = null;
   state.selectedSections = [];
@@ -1258,6 +1260,24 @@ function stopPlatformRegistrationPolling() {
   }
 }
 
+function clearAuthForms() {
+  [
+    'login-username', 'login-password',
+    'reg-username', 'reg-password', 'reg-email', 'reg-question', 'reg-answer', 'reg-ref',
+    'forgot-username', 'forgot-answer', 'forgot-newpass',
+    'platform-share-link', 'platform-share-progress', 'platform-share-msg',
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (id === 'platform-share-progress' || id === 'platform-share-msg') el.textContent = '';
+    else el.value = '';
+  });
+  const question = document.getElementById('forgot-question');
+  if (question) question.textContent = '';
+  const step2 = document.getElementById('forgot-step2');
+  if (step2) step2.classList.add('hidden');
+}
+
 function showPlatformAuth(message, unavailable) {
   const auth = $('#auth-view');
   const tabs = document.querySelector('.auth-tabs');
@@ -1267,6 +1287,7 @@ function showPlatformAuth(message, unavailable) {
   const reg = $('#register-form');
   const forgot = $('#forgot-form');
   stopPlatformRegistrationPolling();
+  clearAuthForms();
   if (!auth) return;
   $('#app-view').classList.add('hidden');
   auth.classList.remove('hidden');
@@ -1380,6 +1401,7 @@ function platformRenderRegistration(r) {
 
 async function platformStartRegistration() {
   stopPlatformRegistrationPolling();
+  clearAuthForms();
   state.platformMode = true;
   const panel = $('#platform-reg-panel');
   const reg = $('#register-form');
@@ -1531,6 +1553,7 @@ function bindAuth() {
         },
       });
       toast('密码已重置，请用新密码登录', 'success');
+      clearAuthForms();
       $('#forgot-form').classList.add('hidden');
       $('#login-form').classList.remove('hidden');
       $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));

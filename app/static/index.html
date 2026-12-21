@@ -44,9 +44,9 @@
       <div id="platform-share-msg" class="muted small"></div>
     </div>
 
-    <form id="login-form" class="form">
-      <label>用户名<input id="login-username" autocomplete="username" required></label>
-      <label>密码<input id="login-password" type="password" autocomplete="current-password" required></label>
+    <form id="login-form" class="form" autocomplete="off">
+      <label>用户名<input id="login-username" autocomplete="off" required></label>
+      <label>密码<input id="login-password" type="password" autocomplete="off" required></label>
       <button type="submit" class="btn primary block">登录</button>
       <div class="form-foot">
         <a href="#" id="link-forgot">忘记密码？</a>
@@ -54,17 +54,17 @@
       </div>
     </form>
 
-    <form id="register-form" class="form hidden">
-      <label>用户名<input id="reg-username" autocomplete="username" required placeholder="2-32 位中文/字母/数字/下划线"></label>
+    <form id="register-form" class="form hidden" autocomplete="off">
+      <label>用户名<input id="reg-username" autocomplete="off" required placeholder="2-32 位中文/字母/数字/下划线"></label>
       <label>密码<input id="reg-password" type="password" autocomplete="new-password" required placeholder="至少 6 位"></label>
-      <label>邮箱（可选）<input id="reg-email" type="email" autocomplete="email"></label>
-      <label>密保问题（用于找回密码）<input id="reg-question" placeholder="例如：你的小学叫什么？"></label>
-      <label>密保答案<input id="reg-answer" placeholder="至少 2 个字符"></label>
-      <label>邀请码（可选）<input id="reg-ref" placeholder="好友的邀请码，有 10% 欢迎减免"></label>
+      <label>邮箱（可选）<input id="reg-email" type="email" autocomplete="off"></label>
+      <label>密保问题（用于找回密码）<input id="reg-question" autocomplete="off" placeholder="例如：你的小学叫什么？"></label>
+      <label>密保答案<input id="reg-answer" autocomplete="off" placeholder="至少 2 个字符"></label>
+      <label>邀请码（可选）<input id="reg-ref" autocomplete="off" placeholder="好友的邀请码，有 10% 欢迎减免"></label>
       <button type="submit" class="btn primary block">注册并登录</button>
     </form>
 
-    <form id="forgot-form" class="form hidden">
+    <form id="forgot-form" class="form hidden" autocomplete="off">
       <p class="muted">输入用户名获取密保问题，回答正确即可重设密码。</p>
       <label>用户名<input id="forgot-username" required></label>
       <button type="button" id="forgot-load" class="btn block">下一步</button>
@@ -157,6 +157,6 @@
 <div id="toast" class="toast hidden"></div>
 <div id="modal-root"></div>
 <div id="child-modal-root"></div>
-<script src="/static/app.js?v=20261221-21"></script>
+<script src="/static/app.js?v=20261221-22"></script>
 </body>
 </html>

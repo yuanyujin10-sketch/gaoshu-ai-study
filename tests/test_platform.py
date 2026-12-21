@@ -80,7 +80,7 @@ def test_local_build_identity(client):
     assert r.status_code == 200
     data = r.json()
     assert data["name"] == "gaoshu-ai-study"
-    assert data["version"] == "1.1.2"
+    assert data["version"] == "1.1.3"
 
 
 def test_platform_url_rejects_insecure_or_internal_port(monkeypatch, tmp_path):
@@ -116,7 +116,7 @@ def test_service_login_registration_and_dpapi(tmp_path, fake_account):
     assert fake_account.registered is True
 
 
-def test_legacy_local_profile_is_reused_without_deleting_data(client, tmp_path):
+def test_legacy_local_profile_is_reused_and_inherited_api_key_is_removed(client, tmp_path):
     code = new_referral_code()
     with connect() as conn:
         cur = conn.execute(
@@ -148,8 +148,21 @@ def test_legacy_local_profile_is_reused_without_deleting_data(client, tmp_path):
     assert mapping["local_user_id"] == local_id
     with connect() as conn:
         api_key = conn.execute("SELECT user_id, key_cipher FROM api_keys WHERE user_id = ?", (local_id,)).fetchone()
+    assert api_key is None
+
+    # 映射建立后重新保存的 API Key 保留，避免每次登录误删用户后来配置的 Key。
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO api_keys (user_id, provider, base_url, model, key_cipher, updated_at) "
+            "VALUES (?, 'deepseek', 'https://api.deepseek.com', 'deepseek-flash', 'new-encrypted-key', ?)",
+            (local_id, "2999-01-01T00:00:00+00:00"),
+        )
+        conn.commit()
+    svc.start_local_session({"id": 101, "username": "alice", "is_admin": False})
+    with connect() as conn:
+        api_key = conn.execute("SELECT user_id, key_cipher FROM api_keys WHERE user_id = ?", (local_id,)).fetchone()
     assert api_key["user_id"] == local_id
-    assert api_key["key_cipher"] == "old-encrypted-key"
+    assert api_key["key_cipher"] == "new-encrypted-key"
 
     # 第二个平台账号获得独立本地数据归属，不覆盖 Alice 的 profile。
     svc2 = platform.PlatformService(platform.SecureStore(tmp_path / "second.bin"))

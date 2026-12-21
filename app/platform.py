@@ -21,7 +21,7 @@ from .security import new_referral_code, new_token, sha256_hex
 from .utils import add_days_iso, now_iso
 
 DEFAULT_PLATFORM_URL = "https://viberteach.com/account-api"
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.1.3"
 PLATFORM_NAME = "windows-local"
 REGISTRATION_COOKIE = "gs_registration"
 
@@ -314,6 +314,17 @@ class PlatformService:
         except PlatformError:
             return False
 
+    @staticmethod
+    def _drop_inherited_api_keys(conn, local_id: int, platform_id: str) -> None:
+        mapping = conn.execute(
+            "SELECT created_at FROM platform_accounts WHERE platform_user_id = ?", (platform_id,)
+        ).fetchone()
+        if mapping and mapping["created_at"]:
+            conn.execute(
+                "DELETE FROM api_keys WHERE user_id = ? AND updated_at < ?",
+                (local_id, mapping["created_at"]),
+            )
+
     def _local_user_id(self, conn, server_user: dict) -> int:
         platform_id = str(server_user.get("id") or "")
         username = str(server_user.get("username") or "").strip()
@@ -327,6 +338,7 @@ class PlatformService:
             row = conn.execute("SELECT id FROM users WHERE id = ?", (local_id,)).fetchone()
             if row:
                 conn.execute("UPDATE users SET is_admin = 0, plan = 'forever' WHERE id = ?", (local_id,))
+                self._drop_inherited_api_keys(conn, local_id, platform_id)
                 return local_id
         # 旧版本的 local 用户只作为“本机数据归属”；第一个通过服务端认证的学生账号接管它。
         legacy = conn.execute(
@@ -365,6 +377,9 @@ class PlatformService:
                 "VALUES (?, ?, ?, ?)",
                 (platform_id, local_id, username, now_iso()),
             )
+        # 旧本地 profile 的 API Key 不能静默继承到新绑定/新映射的主机账号。
+        # 只清理映射建立之前保存的旧 Key；用户绑定后重新保存的 Key 不受影响。
+        self._drop_inherited_api_keys(conn, local_id, platform_id)
         return local_id
 
     def start_local_session(self, server_user: dict) -> tuple[str, dict]:

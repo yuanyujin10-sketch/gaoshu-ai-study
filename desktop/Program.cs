@@ -454,6 +454,15 @@ internal sealed class MainForm : Form
                 core.Settings.AreDefaultContextMenusEnabled = true;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.AreDevToolsEnabled = true;
+                core.Settings.IsPasswordAutosaveEnabled = false;
+                core.Settings.IsGeneralAutofillEnabled = false;
+                try
+                {
+                    await core.Profile.ClearBrowsingDataAsync(
+                        CoreWebView2BrowsingDataKinds.PasswordAutosave |
+                        CoreWebView2BrowsingDataKinds.GeneralAutofill);
+                }
+                catch { /* 清不掉也不影响启动 */ }
                 core.PermissionRequested += (_, e) =>
                 {
                     // 语音输入、粘贴图片
