@@ -16,7 +16,7 @@
 - 下载页：`https://viberteach.com/static/intro/android-0.10.0.html`
 - APK：`https://viberteach.com/downloads/GaoshuAI-Android-0.10.0-release.apk`
 
-当前没有在官网首页加 Android 入口，也没有做公告；先以独立下载页存在，验证后再决定何时加入口。
+官网 `/intro` 下载页已经加上「下载 Android 版」按钮，指向独立下载页；Windows 下载按钮保持不变。目前还没有发公告，也没有在站内做额外推广。
 
 官网仍使用同一台小主机和 Cloudflare 链路，338 MiB 大文件在高峰期/部分网络可能较慢，特别是 Edge。页面已建议使用 Chrome 或系统浏览器。要明显改善下载体验，后续应把 APK 放到国内 OSS/CDN。
 
