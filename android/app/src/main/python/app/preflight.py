@@ -217,11 +217,14 @@ def run_preflight(user: dict, deep: bool = False) -> dict:
     items.append(_item("学习资料", "crops", "单题截图", crop_status,
                        f"完整题卡图 {full} 张 · 题目拆分图 {q} 张 · 答案解析图 {a} 张（缺少时可在电脑上运行 tools/build_crops.py 重建）"))
     try:
+        pages = bank.source_page_count("textbook_example")
         textbook = bank._find_pdf("textbook_example")
         if textbook:
-            pages = bank.source_page_count("textbook_example")
             items.append(_item("学习资料", "textbook_pdf", "教材 PDF", "ok" if pages else "fail",
                                f"已找到：{textbook.name}（{pages} 页）"))
+        elif pages:
+            items.append(_item("学习资料", "textbook_pdf", "教材页图", "ok",
+                               f"已内置 {pages} 页预渲染教材页，可直接阅读"))
         else:
             items.append(_item("学习资料", "textbook_pdf", "教材 PDF", "fail", "没有找到教材 PDF，课本页无法阅读"))
     except Exception as e:  # noqa: BLE001
@@ -261,6 +264,7 @@ def run_preflight(user: dict, deep: bool = False) -> dict:
     except Exception:  # noqa: BLE001
         items.append(_item("本机组件", "ocr", "本地 OCR", "fail", "RapidOCR 未安装；扫描版 PDF/图片无法本地识别"))
 
+    pdf_ok = False
     try:
         import pymupdf  # noqa: F401
         doc = pymupdf.open()
@@ -268,11 +272,21 @@ def run_preflight(user: dict, deep: bool = False) -> dict:
         page.insert_text((50, 50), "test", fontname="helv", fontsize=10)
         pdf_bytes = doc.tobytes()
         doc.close()
-        items.append(_item("本机组件", "pdf_generation", "模拟卷 PDF 生成", "ok" if pdf_bytes.startswith(b"%PDF") else "fail",
-                           "PyMuPDF 可用，模拟卷 PDF 可以生成"))
-    except Exception as e:  # noqa: BLE001
-        items.append(_item("本机组件", "pdf_generation", "模拟卷 PDF 生成", "fail",
-                           f"PyMuPDF 不可用：{e}（请运行 update.cmd）"))
+        pdf_ok = pdf_bytes.startswith(b"%PDF")
+        pdf_detail = "PyMuPDF 可用，模拟卷 PDF 可以生成"
+    except Exception:  # noqa: BLE001
+        try:
+            from PIL import Image
+            from .mock_exam import _jpegs_to_pdf
+
+            test_buf = io.BytesIO()
+            Image.new("RGB", (2, 2), "white").save(test_buf, format="JPEG")
+            pdf_bytes = _jpegs_to_pdf([(test_buf.getvalue(), 2, 2)])
+            pdf_ok = pdf_bytes.startswith(b"%PDF")
+            pdf_detail = "Android 使用 Pillow 图片 PDF 降级生成"
+        except Exception as e:  # noqa: BLE001
+            pdf_detail = f"PDF 生成组件不可用：{e}"
+    items.append(_item("本机组件", "pdf_generation", "模拟卷 PDF 生成", "ok" if pdf_ok else "fail", pdf_detail))
 
     office_status, office_detail = _office_status()
     items.append(_item("本机组件", "office_conversion", "旧版 Office 转换", office_status, office_detail))

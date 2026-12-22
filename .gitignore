@@ -12,6 +12,9 @@ android/app/pip-unpack-*/
 android/app/src/main/python/__pycache__/
 # Large built-in assets are synced locally, not committed to this repo.
 android/app/src/main/python/seed/data/question_crops/
+android/app/src/main/python/seed/data/page_cache/
+android/app/src/main/python/data/
+render-*.log
 *.apk
 *.aab
 *.idsig

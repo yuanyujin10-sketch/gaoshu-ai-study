@@ -112,7 +112,8 @@ def page_image(card_id: str, user: dict = Depends(active_user)):
     data = bank.render_page(card_id)
     if not data:
         raise HTTPException(404, detail={"code": "no_page", "message": "原书页图不可用"})
-    return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    media_type = "image/jpeg" if data.startswith(b"\xff\xd8\xff") else "image/png"
+    return Response(content=data, media_type=media_type, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/pool")

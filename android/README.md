@@ -9,18 +9,18 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 
 **尚未在真机/模拟器上验证启动**（本机虚拟化未开启），且以下功能还在替换中：
 
-- 教材 PDF 逐页渲染（pypdfium2 无 Android wheel，需原生桥或预渲染页）
+- 教材逐页阅读已用预渲染页图解决；但自定义 PDF 上传/切题仍需原生 PDF 渲染桥
 - OCR（RapidOCR/onnxruntime 无 Android wheel）
 - 语音输入（vosk 无 Android wheel）
-- 模拟卷 PDF 生成（PyMuPDF 无 Android wheel）
+- 模拟卷抽题需要的题目/解析拆分图（OpenCV/RapidOCR 无 Android wheel）；PDF 生成器已有 Pillow 降级版
 - 自定义题库 PDF 切题、旧版 `.doc/.ppt` 转换
 
 当前 APK：
 `app/build/outputs/apk/debug/app-debug.apk`
 - 包名：`com.viberteach.gaoshu`
-- 版本：`0.2.0-poc`
+- 版本：`0.4.0-poc`
 - ABI：arm64-v8a
-- 大小约 308 MB（含内置题卡截图）
+- 大小约 382 MB（含内置题卡截图和 845 张教材/习题页图）
 
 ## 已完成的本地化改动
 
@@ -30,6 +30,8 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - `app/routers/platform.py`、`platform.py`：保留前端需要的 session/login/register 接口；
   注册不需要分享/问卷门槛；不访问任何云端账号。
 - 静态前端、题库、知识库、AI 提示词、题卡截图已纳入 Android Python 资源。
+- 预渲染 442 页教材 + 403 页习题全解，接入题卡原书页和知识点拼页；不依赖 `pypdfium2`。
+- 模拟卷 PDF 生成加入 Pillow 图片 PDF 降级实现；无 PyMuPDF 时仍可写 PDF。
 - Pydantic 使用 v1；现有少量 `.model_dump()` 已兼容改成 `.dict()`。
 - 纯 Python 与 Android 原生 wheel 都放在 `app/wheels/`，构建时不访问 PyPI。
 
@@ -68,5 +70,8 @@ $env:GRADLE_OPTS='-Djava.io.tmpdir=C:\dsww\gaoshu-android\.tmp -Dfile.encoding=U
 - 大型内置资产 `app/src/main/python/seed/data/question_crops/`（约 269 MB）从主工程
   `C:\dsww\gaoshu-ai-study\data\question_crops` 本地同步，未提交进本仓库的 Git；
   可用 `tools/sync-mobile-data.ps1` 重新同步。
+- `app/src/main/python/seed/data/page_cache/`（约 73 MB，845 张教材/习题页图）由
+  `tools/render-source-pages.py` 从教材 PDF 预渲染，同样未提交进 Git；复现时需在有
+  pypdfium2 的主机 Python 中运行该脚本。
 
 当前只构建调试 APK，不发行、不上传商店。

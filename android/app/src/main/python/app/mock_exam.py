@@ -1,6 +1,7 @@
 """模拟卷生成：按考点/考试时长/题型从原题库拼装试卷，输出含参考答案的 PDF。"""
 from __future__ import annotations
 
+import io
 import json
 import random
 import re
@@ -593,6 +594,240 @@ def _image_size(path: Path) -> tuple[int, int]:
         return im.size
 
 
+def _jpegs_to_pdf(pages: list[tuple[bytes, int, int]]) -> bytes:
+    """A tiny image-only PDF writer (JPEG pages), used when PyMuPDF is unavailable."""
+    page_w, page_h = 595, 842
+    n = len(pages)
+    objs: list[bytes] = [b""] * (3 * n + 3)
+    kids: list[int] = []
+    for i, (jpeg, w, h) in enumerate(pages):
+        page_id = 3 + 3 * i
+        content_id = page_id + 1
+        image_id = page_id + 2
+        kids.append(page_id)
+        objs[image_id] = (
+            f"<< /Type /XObject /Subtype /Image /Width {w} /Height {h} "
+            f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode "
+            f"/Length {len(jpeg)} >>\nstream\n"
+        ).encode("ascii") + jpeg + b"\nendstream"
+        stream = f"q {page_w} 0 0 {page_h} 0 0 cm /Im0 Do Q\n".encode("ascii")
+        objs[content_id] = (
+            f"<< /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"endstream"
+        )
+        objs[page_id] = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w} {page_h}] "
+            f"/Resources << /XObject << /Im0 {image_id} 0 R >> "
+            f"/ProcSet [/PDF /ImageC] >> /Contents {content_id} 0 R >>"
+        ).encode("ascii")
+    objs[1] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objs[2] = (
+        "<< /Type /Pages /Kids ["
+        + " ".join(f"{kid} 0 R" for kid in kids)
+        + f"] /Count {n} >>"
+    ).encode("ascii")
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: list[int] = []
+    for i in range(1, len(objs)):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode("ascii") + objs[i] + b"\nendobj\n"
+    xref_pos = len(out)
+    out += f"xref\n0 {len(objs)}\n".encode("ascii")
+    out += b"0000000000 65535 f \n"
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode("ascii")
+    out += (
+        f"trailer\n<< /Size {len(objs)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n"
+    ).encode("ascii")
+    return bytes(out)
+
+
+def _build_pdf_pillow(
+    selected: list[dict],
+    title: str,
+    minutes: int,
+    est: int,
+    warnings: list[str],
+    scope: list[str],
+) -> bytes:
+    """Android fallback: render each exam page with Pillow, then embed JPEG pages."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    dpi = 110
+    page_w = int(round(595 * dpi / 72))
+    page_h = int(round(842 * dpi / 72))
+    margin = int(round(36 * dpi / 72))
+    content_w = page_w - 2 * margin
+    bottom = page_h - margin
+    font_paths = [
+        "/system/fonts/NotoSansCJK-Regular.ttc",
+        "/system/fonts/NotoSansCJKsc-Regular.otf",
+        "/system/fonts/NotoSansSC-Regular.otf",
+        "/system/fonts/DroidSansFallbackFull.ttf",
+        "/system/fonts/DroidSansFallback.ttf",
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "C:/Windows/Fonts/simsun.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    ]
+
+    def font(size: int):
+        for path in font_paths:
+            if Path(path).exists():
+                try:
+                    return ImageFont.truetype(path, size)
+                except Exception:  # noqa: BLE001
+                    pass
+        return ImageFont.load_default()
+
+    title_font = font(30)
+    heading_font = font(20)
+    body_font = font(15)
+    small_font = font(13)
+    page = None
+    draw = None
+    y = 0
+    pages: list[tuple[bytes, int, int]] = []
+
+    def finish_page() -> None:
+        nonlocal page, draw
+        if page is None:
+            return
+        buf = io.BytesIO()
+        page.save(buf, format="JPEG", quality=88, optimize=True)
+        pages.append((buf.getvalue(), page_w, page_h))
+        page = None
+        draw = None
+
+    def new_page() -> None:
+        nonlocal page, draw, y
+        finish_page()
+        page = Image.new("RGB", (page_w, page_h), "white")
+        draw = ImageDraw.Draw(page)
+        y = margin
+
+    def ensure_space(need: int) -> None:
+        nonlocal y
+        if page is None or y + need > bottom:
+            new_page()
+
+    def card_image(card_id: str, answer: bool) -> Path | None:
+        if answer:
+            path = crops.answer_image_path(card_id)
+            if not path.exists():
+                try:
+                    crops.answer_image(card_id)
+                except Exception:  # noqa: BLE001
+                    pass
+            if path.exists():
+                return path
+        else:
+            path = crops.question_image_path(card_id)
+            if path.exists():
+                return path
+        full = crops.crop_url_path(card_id)
+        return full if full.exists() else None
+
+    def place_image(card_id: str, label: str, answer: bool) -> None:
+        nonlocal y
+        path = card_image(card_id, answer)
+        if path is None:
+            return
+        try:
+            with Image.open(path) as src:
+                img = src.convert("RGB")
+        except Exception:  # noqa: BLE001
+            return
+        if page is None:
+            new_page()
+        label_h = 22 if label else 0
+        max_h = max(40, bottom - margin - 30)
+        scale = min(content_w / max(1, img.width), max_h / max(1, img.height))
+        iw, ih = img.width * scale, img.height * scale
+        if y + label_h + ih > bottom and y > margin + 30:
+            new_page()
+        avail = max(20, bottom - y - label_h)
+        if ih > avail:
+            s = avail / ih
+            iw *= s
+            ih *= s
+        if iw > content_w:
+            s = content_w / iw
+            iw *= s
+            ih *= s
+        if label:
+            draw.text((margin, y), label, font=body_font, fill="black")
+            y += label_h
+        if iw > 0 and ih > 0:
+            resized = img.resize((max(1, int(iw)), max(1, int(ih))), Image.Resampling.LANCZOS)
+            page.paste(resized, (margin, y))
+            y += int(ih) + 10
+
+    new_page()
+    draw.text((margin, y), title, font=title_font, fill="black")
+    y += 48
+    draw.text(
+        (margin, y),
+        f"考试时间：{minutes} 分钟（预计约 {est} 分钟）    共 {len(selected)} 题",
+        font=small_font,
+        fill="black",
+    )
+    y += 24
+    draw.text((margin, y), "说明：本卷由题库原题拼装，闭卷作答；参考答案与解析附在后面。", font=small_font, fill="black")
+    y += 24
+    if scope:
+        scope_titles = []
+        for sid in scope:
+            found = kb.find_section(sid)
+            if found:
+                scope_titles.append(found["section"]["title"])
+        scope_text = "、".join(scope_titles[:2]) + (
+            f" 等 {len(scope_titles)} 个考点" if len(scope_titles) > 2 else ""
+        )
+        scope_line = "覆盖考点：" + scope_text
+        if len(scope_line) > 58:
+            scope_line = scope_line[:57] + "…"
+        draw.text((margin, y), scope_line, font=small_font, fill="black")
+        y += 22
+    if warnings:
+        warning_line = "生成提示：" + "；".join(warnings)
+        if len(warning_line) > 62:
+            warning_line = warning_line[:61] + "…"
+        draw.text((margin, y), warning_line, font=small_font, fill="black")
+        y += 22
+    y += 8
+
+    current_type = None
+    type_pos = 0
+    for idx, c in enumerate(selected, 1):
+        typ = c["qtype"]
+        if typ != current_type:
+            current_type = typ
+            ensure_space(60)
+            heading = TYPE_NUMERALS[min(type_pos, len(TYPE_NUMERALS) - 1)] + "、" + TYPE_LABELS.get(typ, "题目")
+            draw.text((margin, y), heading, font=heading_font, fill="black")
+            y += 30
+            type_pos += 1
+        place_image(c["id"], f"第 {idx} 题", False)
+
+    new_page()
+    draw.text((margin, y), "参考答案与解析", font=title_font, fill="black")
+    y += 48
+    for idx, c in enumerate(selected, 1):
+        place_image(c["id"], f"第 {idx} 题", True)
+    finish_page()
+
+    total = len(pages)
+    final_pages: list[tuple[bytes, int, int]] = []
+    for i, (jpeg, w, h) in enumerate(pages, 1):
+        img = Image.open(io.BytesIO(jpeg)).convert("RGB")
+        d = ImageDraw.Draw(img)
+        d.text((w - margin - 60, h - margin - 8), f"{i} / {total}", font=small_font, fill="black")
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=88, optimize=True)
+        final_pages.append((buf.getvalue(), w, h))
+    return _jpegs_to_pdf(final_pages)
+
+
 def _build_pdf(
     selected: list[dict],
     title: str,
@@ -601,7 +836,10 @@ def _build_pdf(
     warnings: list[str],
     scope: list[str],
 ) -> bytes:
-    import pymupdf
+    try:
+        import pymupdf
+    except ImportError:
+        return _build_pdf_pillow(selected, title, minutes, est, warnings, scope)
 
     PAGE_W, PAGE_H = 595, 842
     M = 36

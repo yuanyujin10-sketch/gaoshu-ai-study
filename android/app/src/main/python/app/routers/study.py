@@ -66,7 +66,8 @@ def source_page(kind: str, page: int, user: dict = Depends(active_user)):
     data = bank.render_source_page(pdf_kind, page)
     if not data:
         raise HTTPException(404, detail={"code": "no_page", "message": "原书页图暂时不可用"})
-    return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    media_type = "image/jpeg" if data.startswith(b"\xff\xd8\xff") else "image/png"
+    return Response(content=data, media_type=media_type, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/points/{point_id}")
@@ -92,7 +93,8 @@ def point_scan(point_id: str, kind: str = "textbook", user: dict = Depends(activ
     data = bank.render_source_pages(pdf_kind, pages, f"point_{point_id}_{kind}")
     if not data:
         raise HTTPException(404, detail={"code": "no_scan", "message": "原书页图暂时不可用"})
-    return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    media_type = "image/jpeg" if data.startswith(b"\xff\xd8\xff") else "image/png"
+    return Response(content=data, media_type=media_type, headers={"Cache-Control": "public, max-age=86400"})
 
 
 # ---------------------------------------------------------------- 内置 AI 问答

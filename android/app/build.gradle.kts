@@ -11,8 +11,8 @@ android {
         applicationId = "com.viberteach.gaoshu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0-poc"
+        versionCode = 4
+        versionName = "0.4.0-poc"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -61,6 +61,7 @@ chaquopy {
             install("wheels/pillow-11.0.0-0-cp312-cp312-android_24_arm64_v8a.whl")
             install("wheels/lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl")
             install("wheels/python_pptx-0.6.23-py3-none-any.whl")
+            install("wheels/python_docx-1.1.2-py3-none-any.whl")
             install("wheels/XlsxWriter-3.2.0-py3-none-any.whl")
         }
     }

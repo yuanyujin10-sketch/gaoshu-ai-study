@@ -22,6 +22,18 @@ from . import config, kb
 BANK_PATH = config.DATA_DIR / "question_bank.json"
 # PDFium 的页面渲染不是线程安全的；两个页请求并发时可能偶发失败。
 _PDF_RENDER_LOCK = threading.Lock()
+PAGE_CACHE_DIR = config.DATA_DIR / "page_cache"
+
+
+def _read_cached_image(prefix: str) -> bytes | None:
+    for ext in (".jpg", ".jpeg", ".png"):
+        path = PAGE_CACHE_DIR / f"{prefix}{ext}"
+        if path.exists():
+            try:
+                return path.read_bytes()
+            except OSError:
+                pass
+    return None
 
 EXAMPLE_RE = re.compile(r"^\*\*例\s*(\d+)\*\*[\s　]*(.*)$")
 SOLUTION_RE = re.compile(r"^\*\*(解|证|证明|解答|答案|答|分析|注|评注)\*\*")
@@ -552,11 +564,16 @@ def render_page(card_id: str) -> bytes | None:
     card = card_detail(card_id)
     if not card or not card.get("pdf_page"):
         return None
+    page_no = int(card["pdf_page"])
+    cached = _read_cached_image(f"{card['type']}_{page_no}") or _read_cached_image(
+        f"source_{card['type']}_{page_no}"
+    )
+    if cached is not None:
+        return cached
     pdf = _find_pdf(card["type"])
     if not pdf:
         return None
-    page_no = int(card["pdf_page"])
-    cache = config.DATA_DIR / "page_cache" / f"{card['type']}_{page_no}.png"
+    cache = PAGE_CACHE_DIR / f"{card['type']}_{page_no}.png"
     if cache.exists():
         return cache.read_bytes()
     try:
@@ -581,7 +598,15 @@ def render_page(card_id: str) -> bytes | None:
 
 
 def source_page_count(kind: str) -> int:
-    """教材/习题全解 PDF 的总页数。"""
+    """教材/习题全解 PDF 的总页数；Android 优先使用预渲染计数。"""
+    counts_path = PAGE_CACHE_DIR / "source_page_counts.json"
+    if counts_path.exists():
+        try:
+            counts = json.loads(counts_path.read_text(encoding="utf-8"))
+            if isinstance(counts, dict) and counts.get(kind) is not None:
+                return int(counts[kind])
+        except (OSError, ValueError, TypeError):
+            pass
     pdf = _find_pdf(kind)
     if not pdf:
         return 0
@@ -599,10 +624,15 @@ def source_page_count(kind: str) -> int:
 
 def render_source_page(kind: str, page_no: int, scale: float = 1.5) -> bytes | None:
     """渲染原书 PDF 的单页（课本逐页阅读/拖到 AI 用），按页缓存。"""
-    pdf = _find_pdf(kind)
-    if not pdf or page_no < 1:
+    if page_no < 1:
         return None
-    cache = config.DATA_DIR / "page_cache" / f"source_{kind}_{page_no}.png"
+    cached = _read_cached_image(f"source_{kind}_{page_no}")
+    if cached is not None:
+        return cached
+    pdf = _find_pdf(kind)
+    if not pdf:
+        return None
+    cache = PAGE_CACHE_DIR / f"source_{kind}_{page_no}.png"
     if cache.exists():
         try:
             return cache.read_bytes()
@@ -633,36 +663,43 @@ def render_source_page(kind: str, page_no: int, scale: float = 1.5) -> bytes | N
 
 
 def render_source_pages(kind: str, pages: list[int], cache_key: str, scale: float = 1.4) -> bytes | None:
-    """把原书若干页（教材或习题全解）竖直接成一张 PNG，供课本直接阅读。
+    """把原书若干页（教材或习题全解）竖直接成一张图片，供课本直接阅读。
 
-    文字检索稿有大量省略号/缺符号；扫描页作为阅读主视图。结果缓存到
-    `data/page_cache/{cache_key}.png`，同一节第二次打开直接命中。
+    文字检索稿有大量省略号/缺符号；扫描页作为阅读主视图。Android 默认使用
+    `data/page_cache/source_*.jpg` 预渲染页，桌面环境仍可回退到 PDF 渲染。
     """
     if not pages:
         return None
+    for ext in (".jpg", ".jpeg", ".png"):
+        cache = PAGE_CACHE_DIR / f"{cache_key}{ext}"
+        if cache.exists():
+            try:
+                return cache.read_bytes()
+            except OSError:
+                pass
     pdf = _find_pdf(kind)
-    if not pdf:
-        return None
-    cache = config.DATA_DIR / "page_cache" / f"{cache_key}.png"
-    if cache.exists():
-        try:
-            return cache.read_bytes()
-        except OSError:
-            pass
     try:
-        import pypdfium2 as pdfium
         from PIL import Image
 
-        with _PDF_RENDER_LOCK:
-            doc = pdfium.PdfDocument(str(pdf))
-            imgs = []
-            try:
-                for page_no in pages:
-                    if page_no < 1 or page_no > len(doc):
-                        continue
-                    imgs.append(doc[page_no - 1].render(scale=scale).to_pil().convert("RGB"))
-            finally:
-                doc.close()
+        imgs = []
+        if pdf:
+            import pypdfium2 as pdfium
+
+            with _PDF_RENDER_LOCK:
+                doc = pdfium.PdfDocument(str(pdf))
+                try:
+                    for page_no in pages:
+                        if page_no < 1 or page_no > len(doc):
+                            continue
+                        imgs.append(doc[page_no - 1].render(scale=scale).to_pil().convert("RGB"))
+                finally:
+                    doc.close()
+        else:
+            for page_no in pages:
+                data = _read_cached_image(f"source_{kind}_{page_no}")
+                if not data:
+                    return None
+                imgs.append(Image.open(io.BytesIO(data)).convert("RGB"))
         if not imgs:
             return None
         width = max(im.width for im in imgs)
@@ -674,9 +711,10 @@ def render_source_pages(kind: str, pages: list[int], cache_key: str, scale: floa
             canvas.paste(im, (0, y))
             y += im.height + gap
         buf = io.BytesIO()
-        canvas.save(buf, format="PNG", optimize=True)
+        canvas.save(buf, format="JPEG", quality=90, optimize=True)
     except Exception:  # noqa: BLE001
         return None
+    cache = PAGE_CACHE_DIR / f"{cache_key}.jpg"
     cache.parent.mkdir(parents=True, exist_ok=True)
     try:
         cache.write_bytes(buf.getvalue())
