@@ -1,0 +1,48 @@
+# Android 0.10.0 发行说明
+
+## 产物
+
+- 包名：`com.viberteach.gaoshu`
+- 版本：`0.10.0`，versionCode `11`
+- ABI：`arm64-v8a`
+- 最低系统：Android 7.0（API 24）
+- 文件：`dist/GaoshuAI-Android-0.10.0.apk`
+- 大小：354,461,903 字节（约 338 MiB）
+- SHA-256：`5F9BE660ED73755B6C5111F60AC8295B2B0D3D8679D48AFE2B4037143219CF9B`
+- 签名：正式 release 签名，APK Signature Scheme v2 + v3；证书 `CN=Gaoshu AI, OU=Gaoshu, O=Gaoshu, L=Shanghai, ST=Shanghai, C=CN`，RSA 4096。
+
+## 官网发行地址
+
+- 下载页：`https://viberteach.com/static/intro/android-0.10.0.html`
+- APK：`https://viberteach.com/downloads/GaoshuAI-Android-0.10.0-release.apk`
+
+当前没有在官网首页加 Android 入口，也没有做公告；先以独立下载页存在，验证后再决定何时加入口。
+
+官网仍使用同一台小主机和 Cloudflare 链路，338 MiB 大文件在高峰期/部分网络可能较慢，特别是 Edge。页面已建议使用 Chrome 或系统浏览器。要明显改善下载体验，后续应把 APK 放到国内 OSS/CDN。
+
+## 正式签名密钥
+
+keystore 是 Android 应用的身份签名密钥，不是 DeepSeek API Key，也不是网站或服务器密码。Android 系统用它判断“新版本是否来自同一个开发者”；以后升级 APK 必须继续使用同一把密钥，否则用户必须先卸载旧版，且本地数据会丢失。
+
+本机签名材料不在 Git 仓库内：
+
+- keystore：`D:\dswork\gaoshu-android-release\gaoshu-release.keystore`
+- 密码文件：`D:\dswork\gaoshu-android-release\keystore-password.txt`
+
+请立即把这两个文件一起备份到安全位置。不要提交 Git、不要发到 QQ 群、不要外传。丢失私钥/密码后，已发布应用无法签名升级。
+
+## 真机验证状态
+
+- 完整功能验证基于小米平板 6（Android 14 / arm64-v8a）上的同代码 `0.10.0-poc` debug 包。
+- 正式 `0.10.0` release 签名包已在该平板重新安装并启动到登录页，内置 Python/FastAPI 服务启动无错误。
+- 正式包关闭了 WebView 远程调试，未在该包上重复跑完整自动化流程。
+- 目前没有多品牌、多 Android 版本的完整机型矩阵验证；建议先灰度。
+
+## 已知限制
+
+- 旧版 `.doc/.ppt` 转换仍不支持。
+- 题卡素材仍有 37 张缺完整题卡图。
+- x86_64 构建选项保留，但未实测。
+- 系统 SpeechRecognizer 回退路径未单独强测；Vosk 离线语音主路径已验证。
+- Edge 下载大文件可能较慢；官网同机链路也会受高峰期影响。
+- Android 版账号/数据与 Windows 版相互独立，暂不云同步。

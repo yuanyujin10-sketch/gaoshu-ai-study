@@ -28,3 +28,7 @@ captures/
 
 # Reference worktree is not part of the Android project
 reference/
+
+# Release signing material must never be committed.
+*.keystore
+keystore-password*.txt
