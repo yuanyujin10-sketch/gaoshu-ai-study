@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>公告与版本 · 管理后台</title>
+  <style>
+    body { margin:0; background:#f5f7fb; color:#1f2a44; font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
+    .wrap { max-width:900px; margin:0 auto; padding:28px 18px 60px; }
+    .top { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:18px; }
+    h1 { font-size:22px; margin:0; }
+    a { color:#3b5bfd; text-decoration:none; }
+    .card { background:#fff; border:1px solid #e7ecf7; border-radius:14px; padding:18px; margin-top:14px; box-shadow:0 8px 24px rgba(30,45,90,.04); }
+    h2 { font-size:16px; margin:0 0 12px; }
+    label { display:block; font-size:13px; color:#5f6b84; margin:12px 0 5px; }
+    input[type=text], input[type=url], textarea { width:100%; box-sizing:border-box; padding:9px 11px; border:1px solid #dbe3f0; border-radius:9px; font:inherit; font-size:14px; background:#fff; }
+    textarea { min-height:90px; resize:vertical; line-height:1.6; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .row > div { flex:1 1 240px; }
+    .check { display:flex; align-items:center; gap:8px; margin-top:14px; font-size:13px; color:#47506b; }
+    .check input { width:auto; }
+    .btn { border:0; border-radius:9px; padding:10px 16px; background:#3b5bfd; color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+    .btn:disabled { opacity:.6; cursor:wait; }
+    .msg { margin-top:12px; font-size:13px; white-space:pre-wrap; }
+    .ok { color:#15803d; }
+    .err { color:#b91c1c; }
+    .note { color:#7b879c; font-size:12.5px; line-height:1.8; }
+    @media (max-width:600px) { .wrap { padding:18px 12px 40px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <h1>公告与版本</h1>
+      <a href="/console">← 返回管理后台</a>
+    </div>
+    <p class="note">这里只影响本地版启动时显示的公告和更新提示；不会上传用户文件。未登录或不是管理员会被送回 /console 登录。</p>
+
+    <div class="card">
+      <h2>公告</h2>
+      <label>公告 ID（改一个新 ID 会让看过旧公告的用户再次看到）</label>
+      <input type="text" id="ann-id" placeholder="例如 2026-12-21-1">
+      <label>标题</label>
+      <input type="text" id="ann-title" placeholder="例如：更新通知">
+      <label>正文</label>
+      <textarea id="ann-body" placeholder="后续更新会在 QQ 群通知。"></textarea>
+      <div class="check"><input type="checkbox" id="ann-active"> 启用这条公告</div>
+    </div>
+
+    <div class="card">
+      <h2>版本信息</h2>
+      <div class="row">
+        <div>
+          <label>最新版本号</label>
+          <input type="text" id="upd-version" placeholder="1.0.2">
+        </div>
+        <div>
+          <label>下载地址</label>
+          <input type="url" id="upd-url" placeholder="https://github.com/.../releases/download/...">
+        </div>
+      </div>
+      <label>更新说明</label>
+      <textarea id="upd-notes" placeholder="这次更新了什么。"></textarea>
+      <div class="check"><input type="checkbox" id="upd-mandatory"> 标记为重要更新</div>
+    </div>
+
+    <div class="card">
+      <button class="btn" id="save" type="button">保存公告与版本</button>
+      <div id="status" class="msg"></div>
+    </div>
+  </div>
+  <script>
+    const token = localStorage.getItem('gs_token');
+    if (!token) location.replace('/console');
+    const auth = { 'Authorization': 'Bearer ' + token };
+    const $ = (id) => document.getElementById(id);
+    const status = (text, ok) => { const el = $('status'); el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'err'); };
+    async function load() {
+      try {
+        const me = await fetch('/api/auth/me', { headers: auth });
+        if (!me.ok) { location.replace('/console'); return; }
+        const user = (await me.json()).user;
+        if (!user.is_admin) { location.replace('/console'); return; }
+        const r = await fetch('/api/admin/client-messages', { headers: auth });
+        if (!r.ok) { status('读取失败：' + r.status, false); return; }
+        const d = await r.json();
+        const a = d.announcement || {};
+        const u = d.update || {};
+        $('ann-id').value = a.id || '';
+        $('ann-title').value = a.title || '';
+        $('ann-body').value = a.body || '';
+        $('ann-active').checked = !!a.active;
+        $('upd-version').value = u.version || '';
+        $('upd-url').value = u.download_url || '';
+        $('upd-notes').value = u.notes || '';
+        $('upd-mandatory').checked = !!u.mandatory;
+      } catch (e) { status('读取失败', false); }
+    }
+    $('save').onclick = async () => {
+      const btn = $('save');
+      btn.disabled = true;
+      try {
+        const body = {
+          announcement: {
+            id: $('ann-id').value.trim(),
+            title: $('ann-title').value.trim(),
+            body: $('ann-body').value.trim(),
+            active: $('ann-active').checked,
+          },
+          update: {
+            version: $('upd-version').value.trim(),
+            download_url: $('upd-url').value.trim(),
+            notes: $('upd-notes').value.trim(),
+            mandatory: $('upd-mandatory').checked,
+          },
+        };
+        const r = await fetch('/api/admin/client-messages', {
+          method: 'PUT',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, auth),
+          body: JSON.stringify(body),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { status((d.detail && d.detail.message) || ('保存失败：' + r.status), false); return; }
+        status('已保存。本地版下次启动或刷新后会看到新公告/版本。', true);
+      } catch (e) { status('保存失败', false); }
+      finally { btn.disabled = false; }
+    };
+    load();
+  </script>
+</body>
+</html>

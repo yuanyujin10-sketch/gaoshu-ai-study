@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>高数 AI 学习包 · 模块演示（纯 UI）</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%233b5bfd%22/><text x=%2250%22 y=%2272%22 font-size=%2266%22 text-anchor=%22middle%22 fill=%22white%22>∫</text></svg>">
+  <style>
+    :root { --line:#e7ecf7; --ink:#1f2a44; --muted:#6d7890; --primary:#3b5bfd; --soft:#f4f6fd; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:#f5f7fb; color:var(--ink); font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
+    a { color:inherit; }
+    .top { height:58px; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:0 26px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:700; text-decoration:none; }
+    .mark { width:34px; height:34px; display:grid; place-items:center; border-radius:10px; background:linear-gradient(135deg,#4a62ff,#3046b9); color:#fff; font-size:22px; }
+    .top a.back { color:var(--primary); text-decoration:none; font-size:14px; }
+    .layout { display:grid; grid-template-columns:224px minmax(0,1fr); min-height:calc(100vh - 58px); }
+    .side { background:#fff; border-right:1px solid var(--line); padding:14px 12px 18px; }
+    .side-title { font-size:12px; color:var(--muted); padding:6px 10px 8px; }
+    .side button { display:flex; align-items:center; gap:10px; width:100%; padding:9px 11px; margin:3px 0; border:0; border-radius:10px; background:transparent; color:#3b4660; text-align:left; font:inherit; font-size:14px; opacity:.88; cursor:not-allowed; }
+    .side button:nth-of-type(1) { background:var(--soft); color:var(--primary); }
+    .side .disabled-note { margin:14px 8px 0; padding-top:12px; border-top:1px solid var(--line); font-size:12px; line-height:1.7; color:var(--muted); }
+    .side .qq { margin-top:12px; border:1px solid #dfe6fb; border-radius:12px; padding:9px; background:#f7f9ff; display:flex; gap:9px; align-items:center; }
+    .side .qq img { width:66px; height:66px; border-radius:8px; background:#fff; }
+    .side .qq div { font-size:12px; line-height:1.45; }
+    .side .qq strong { display:block; color:#2e3b5b; }
+    main { padding:28px clamp(16px,3vw,42px) 60px; max-width:1500px; width:100%; }
+    .hero h1 { margin:0 0 8px; font-size:26px; letter-spacing:.2px; }
+    .hero p { margin:0; max-width:900px; color:var(--muted); line-height:1.8; font-size:14px; }
+    .badge { display:inline-block; margin-bottom:12px; padding:4px 10px; border-radius:999px; background:#fff1db; color:#9a5a00; font-size:12px; }
+    .module { margin-top:22px; background:#fff; border:1px solid var(--line); border-radius:16px; padding:16px; box-shadow:0 8px 24px rgba(30,45,90,.04); }
+    .module-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:12px; }
+    .module-head h2 { margin:0; font-size:18px; }
+    .module-head span { color:var(--muted); font-size:12px; }
+    .module img { display:block; width:100%; height:auto; border-radius:10px; border:1px solid #edf1f9; background:#fff; }
+    .module p { margin:10px 0 0; color:var(--muted); font-size:13px; line-height:1.7; }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns:1fr; }
+      .side { display:none; }
+      main { padding:20px 14px 40px; }
+      .top { padding:0 14px; }
+      .module { padding:12px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/intro"><span class="mark">∫</span><span>高数 AI 学习包</span></a>
+    <a class="back" href="/intro">← 返回介绍页</a>
+  </header>
+
+  <div class="layout">
+    <aside class="side" aria-label="模块导航（静态）">
+      <div class="side-title">模块演示 · 全部按钮不可操作</div>
+      <button type="button" disabled>🏠 应考首页</button>
+      <button type="button" disabled>📊 考情分析</button>
+      <button type="button" disabled>🧭 智能生成复习计划</button>
+      <button type="button" disabled>📈 学习报告</button>
+      <button type="button" disabled>🎬 速成课</button>
+      <button type="button" disabled>🎲 抽题模式</button>
+      <button type="button" disabled>📝 模拟卷生成</button>
+      <button type="button" disabled>🗂️ 题库</button>
+      <button type="button" disabled>📚 课本</button>
+      <button type="button" disabled>🔑 我的 API Key</button>
+      <button type="button" disabled>⚙ 设置</button>
+      <div class="disabled-note">
+        本页是纯 UI 演示。<br>所有按钮、输入框、导航和面板都是静态展示，不能点击，也不会发送请求。
+      </div>
+      <div class="qq">
+        <img src="/static/intro/qq-group.png?v=2" alt="QQ群二维码">
+        <div><strong>加入QQ群</strong>617896063<br>后续更新群内通知</div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="hero">
+        <span class="badge">纯 UI 演示 · 所有按钮均不可操作</span>
+        <h1>模块演示</h1>
+        <p>下面展示软件各模块的界面样子。这里只保留按钮、文字、布局和面板外观，所有控件都是静态的；真实功能请在 Windows 本地版里使用。</p>
+      </div>
+
+      <section class="module">
+        <div class="module-head"><h2>应考首页</h2><span>使用前自检</span></div>
+        <img src="/static/intro/demo/dashboard.png" alt="应考首页界面" loading="lazy">
+        <p>检查账号、API Key、模型、知识库、题库、题卡、教材、本地 OCR 和模拟卷 PDF 等是否就绪。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>考情分析</h2><span>确定考试范围</span></div>
+        <img src="/static/intro/demo/analysis.png" alt="考情分析界面" loading="lazy">
+        <p>上传老师发的 PPT、往年卷或复习资料，确认考试范围和考点。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>智能生成复习计划</h2><span>计划可以执行</span></div>
+        <img src="/static/intro/demo/plan.png" alt="智能生成复习计划界面" loading="lazy">
+        <p>把确认范围、资料报告和考情整理成可执行的计划，每一步都能进入对应训练。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>学习报告</h2><span>回看学习过程</span></div>
+        <img src="/static/intro/demo/report.png" alt="学习报告界面" loading="lazy">
+        <p>根据学习日志和 AI 对话整理报告，方便复盘。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>速成课</h2><span>按专题看讲义</span></div>
+        <img src="/static/intro/demo/lectures.png" alt="速成课界面" loading="lazy">
+        <p>10 讲内容整理成讲义和知识点卡片，可以配合 AI 讲解。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>抽题模式</h2><span>先做再对解析</span></div>
+        <img src="/static/intro/demo/quiz.png" alt="抽题模式界面" loading="lazy">
+        <p>按章节、小节和来源抽题，做完后自评掌握情况。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>模拟卷生成</h2><span>AI 按权重抽题组卷</span></div>
+        <img src="/static/intro/demo/mock.png" alt="模拟卷生成界面" loading="lazy">
+        <p>按考点、时长和题型组卷，附参考答案与解析。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>题库</h2><span>教材题卡 + 上传题卡</span></div>
+        <img src="/static/intro/demo/bank.png" alt="题库界面" loading="lazy">
+        <p>教材例题、课后习题和上传题卡集中管理，支持按章节、来源和知识点筛选。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>课本</h2><span>原书页面 + 本节题卡</span></div>
+        <img src="/static/intro/demo/points.png" alt="课本界面" loading="lazy">
+        <p>按节看教材原书页面，页面可以问 AI，下方保留本节题卡。</p>
+      </section>
+
+      <section class="module">
+        <div class="module-head"><h2>AI 老师 / AI 客服</h2><span>右侧面板</span></div>
+        <img src="/static/intro/04-ai.png" alt="AI 老师与 AI 客服界面" loading="lazy">
+        <p>AI 老师只讲高数，AI 客服负责软件用法、配置和反馈；两个面板可以同时打开。</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

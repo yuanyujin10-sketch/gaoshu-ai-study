@@ -1,37 +1,43 @@
-"""Minimal Android Python/FastAPI spike for the Gaoshu mobile build."""
+"""Android Android offline runtime bootstrap for the GaoshuAI FastAPI app."""
 from __future__ import annotations
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+import os
+import shutil
+from pathlib import Path
+
 import uvicorn
 
-app = FastAPI(title="Gaoshu Android PoC")
-_started = False
+_HOME = Path(os.environ.get("HOME") or os.environ.get("TMPDIR") or ".")
+_data_value = os.environ.get("GAOSHU_DATA_DIR")
+DATA_DIR = Path(_data_value) if _data_value else (_HOME / "gaoshu-data")
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+os.environ["GAOSHU_DATA_DIR"] = str(DATA_DIR)
+
+# Offline independent-account build: no share/survey gate and no 8100 dependency.
+os.environ.setdefault("GAOSHU_ACCESS_GATE", "0")
 
 
-@app.get("/", response_class=HTMLResponse)
-def index() -> str:
-    return """<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>高数 Android 运行时验证</title></head>
-<body style="font-family: sans-serif; padding: 24px">
-<h1>Python 运行时启动成功</h1>
-<p>FastAPI + Uvicorn 已在 Android 本机回环端口运行。</p>
-<p>下一步将接入现有高数 AI 学习包后端与静态前端。</p>
-</body></html>"""
+def _seed_data() -> None:
+    """Copy bundled seed JSON into writable app data on first run."""
+    seed = Path(__file__).resolve().parent / "seed" / "data"
+    if not seed.exists():
+        return
+    for item in seed.iterdir():
+        target = DATA_DIR / item.name
+        if item.is_dir():
+            if not target.exists():
+                shutil.copytree(item, target)
+        elif item.is_file() and not target.exists():
+            shutil.copy2(item, target)
 
 
-@app.get("/api/health")
-def health() -> dict:
-    return {"ok": True, "python": "android", "platform": "android-poc"}
+_seed_data()
+
+# Import after GAOSHU_DATA_DIR / access-gate env are set; app.config reads them at import.
+from app.main import app  # noqa: E402
 
 
 def start_server(port: int = 8765) -> None:
-    global _started
-    if _started:
-        return
-    _started = True
     uvicorn.run(
         app,
         host="127.0.0.1",

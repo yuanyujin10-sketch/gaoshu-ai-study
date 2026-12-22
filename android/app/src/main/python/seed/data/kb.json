@@ -1,0 +1,2243 @@
+{
+ "sources": {
+  "textbook": "高等数学（同济第七版·上册）.md",
+  "exercise": "高等数学习题全解指南（同济第七版·上册）.md",
+  "lecture": "高等数学(上)速成课 · 书面化全稿.md"
+ },
+ "chapters": [
+  {
+   "title": "第一章 函数与极限",
+   "num": "一",
+   "sections": [
+    {
+     "title": "第一节 映射与函数",
+     "line_start": 594,
+     "line_end": 1436,
+     "id": "ch1-s1",
+     "exercise_title": "习题1-1 映射与函数",
+     "exercise_line": [
+      325,
+      923
+     ]
+    },
+    {
+     "title": "第二节 数列的极限",
+     "line_start": 1437,
+     "line_end": 1750,
+     "id": "ch1-s2",
+     "exercise_title": "习题1-2 数列的极限",
+     "exercise_line": [
+      924,
+      1057
+     ]
+    },
+    {
+     "title": "第三节 函数的极限",
+     "line_start": 1751,
+     "line_end": 2026,
+     "id": "ch1-s3",
+     "exercise_title": "习题1-3 函数的极限",
+     "exercise_line": [
+      1058,
+      1199
+     ]
+    },
+    {
+     "title": "第四节 无穷小与无穷大",
+     "line_start": 2027,
+     "line_end": 2162,
+     "id": "ch1-s4",
+     "exercise_title": "习题1-4 无穷小与无穷大",
+     "exercise_line": [
+      1200,
+      1295
+     ]
+    },
+    {
+     "title": "第五节 极限运算法则",
+     "line_start": 2163,
+     "line_end": 2484,
+     "id": "ch1-s5",
+     "exercise_title": "习题1-5 极限运算法则",
+     "exercise_line": [
+      1296,
+      1391
+     ]
+    },
+    {
+     "title": "第六节 极限存在准则 两个重要极限",
+     "line_start": 2485,
+     "line_end": 2696,
+     "id": "ch1-s6",
+     "exercise_title": "习题1-6 极限存在准则 两个重要极限",
+     "exercise_line": [
+      1392,
+      1477
+     ]
+    },
+    {
+     "title": "第七节 无穷小的比较",
+     "line_start": 2697,
+     "line_end": 2818,
+     "id": "ch1-s7",
+     "exercise_title": "习题1-7 无穷小的比较",
+     "exercise_line": [
+      1478,
+      1537
+     ]
+    },
+    {
+     "title": "第八节 函数的连续性与间断点",
+     "line_start": 2819,
+     "line_end": 3042,
+     "id": "ch1-s8",
+     "exercise_title": "习题1-8 函数的连续性与间断点",
+     "exercise_line": [
+      1538,
+      1721
+     ]
+    },
+    {
+     "title": "第九节 连续函数的运算与初等函数的连续性",
+     "line_start": 3043,
+     "line_end": 3212,
+     "id": "ch1-s9",
+     "exercise_title": "习题1-9 连续函数的运算与初等函数的连续性",
+     "exercise_line": [
+      1722,
+      1827
+     ]
+    },
+    {
+     "title": "第十节 闭区间上连续函数的性质",
+     "line_start": 3213,
+     "line_end": 3402,
+     "id": "ch1-s10",
+     "exercise_title": "习题1-10 闭区间上连续函数的性质",
+     "exercise_line": [
+      1828,
+      1919
+     ]
+    }
+   ],
+   "id": "ch1",
+   "line_start": 594,
+   "line_end": 3402
+  },
+  {
+   "title": "第二章 导数与微分",
+   "num": "二",
+   "sections": [
+    {
+     "title": "第一节 导数概念",
+     "line_start": 3511,
+     "line_end": 3904,
+     "id": "ch2-s1",
+     "exercise_title": "习题2-1 导数概念",
+     "exercise_line": [
+      2154,
+      2337
+     ]
+    },
+    {
+     "title": "第二节 函数的求导法则",
+     "line_start": 3905,
+     "line_end": 4248,
+     "id": "ch2-s2",
+     "exercise_title": "习题2-2 函数的求导法则",
+     "exercise_line": [
+      2338,
+      2483
+     ]
+    },
+    {
+     "title": "第三节 高阶导数",
+     "line_start": 4249,
+     "line_end": 4410,
+     "id": "ch2-s3",
+     "exercise_title": "习题2-3 高阶导数",
+     "exercise_line": [
+      2484,
+      2599
+     ]
+    },
+    {
+     "title": "第四节 隐函数及由参数方程所确定的函数的导数 相关变化率",
+     "line_start": 4411,
+     "line_end": 4706,
+     "id": "ch2-s4",
+     "exercise_title": "习题2-4 隐函数及由参数方程所确定的函数的导数 相关变化率",
+     "exercise_line": [
+      2600,
+      2793
+     ]
+    },
+    {
+     "title": "第五节 函数的微分",
+     "line_start": 4707,
+     "line_end": 5134,
+     "id": "ch2-s5",
+     "exercise_title": "习题2-5 函数的微分",
+     "exercise_line": [
+      2794,
+      2911
+     ]
+    }
+   ],
+   "id": "ch2",
+   "line_start": 3511,
+   "line_end": 5134
+  },
+  {
+   "title": "第三章 微分中值定理与导数的应用",
+   "num": "三",
+   "sections": [
+    {
+     "title": "第一节 微分中值定理",
+     "line_start": 5249,
+     "line_end": 5516,
+     "id": "ch3-s1",
+     "exercise_title": "习题3-1 微分中值定理",
+     "exercise_line": [
+      3116,
+      3267
+     ]
+    },
+    {
+     "title": "第二节 洛必达法则",
+     "line_start": 5517,
+     "line_end": 5678,
+     "id": "ch3-s2",
+     "exercise_title": "习题3-2 洛必达法则",
+     "exercise_line": [
+      3268,
+      3337
+     ]
+    },
+    {
+     "title": "第三节 泰勒公式",
+     "line_start": 5679,
+     "line_end": 5876,
+     "id": "ch3-s3",
+     "exercise_title": "习题3-3 泰勒公式",
+     "exercise_line": [
+      3338,
+      3423
+     ]
+    },
+    {
+     "title": "第四节 函数的单调性与曲线的凹凸性",
+     "line_start": 5877,
+     "line_end": 6198,
+     "id": "ch3-s4",
+     "exercise_title": "习题3-4 函数的单调性与曲线的凹凸性",
+     "exercise_line": [
+      3424,
+      3773
+     ]
+    },
+    {
+     "title": "第五节 函数的极值与最大值最小值",
+     "line_start": 6199,
+     "line_end": 6588,
+     "id": "ch3-s5",
+     "exercise_title": "习题3-5 函数的极值与最大值最小值",
+     "exercise_line": [
+      3774,
+      4081
+     ]
+    },
+    {
+     "title": "第六节 函数图形的描绘",
+     "line_start": 6589,
+     "line_end": 6748,
+     "id": "ch3-s6",
+     "exercise_title": "习题3-6 函数图形的描绘",
+     "exercise_line": [
+      4082,
+      4219
+     ]
+    },
+    {
+     "title": "第七节 曲率",
+     "line_start": 6749,
+     "line_end": 7046,
+     "id": "ch3-s7",
+     "exercise_title": "习题3-7 曲率",
+     "exercise_line": [
+      4220,
+      4329
+     ]
+    },
+    {
+     "title": "第八节 方程的近似解",
+     "line_start": 7047,
+     "line_end": 7200,
+     "id": "ch3-s8",
+     "exercise_title": "习题3-8 方程的近似解",
+     "exercise_line": [
+      4330,
+      4413
+     ]
+    }
+   ],
+   "id": "ch3",
+   "line_start": 5249,
+   "line_end": 7200
+  },
+  {
+   "title": "第四章 不定积分",
+   "num": "四",
+   "sections": [
+    {
+     "title": "第一节 不定积分的概念与性质",
+     "line_start": 7299,
+     "line_end": 7582,
+     "id": "ch4-s1",
+     "exercise_title": "习题4-1 不定积分的概念与性质",
+     "exercise_line": [
+      4718,
+      4837
+     ]
+    },
+    {
+     "title": "第二节 换元积分法",
+     "line_start": 7583,
+     "line_end": 7946,
+     "id": "ch4-s2",
+     "exercise_title": "习题4-2 换元积分法",
+     "exercise_line": [
+      4838,
+      4959
+     ]
+    },
+    {
+     "title": "第三节 分部积分法",
+     "line_start": 7947,
+     "line_end": 8072,
+     "id": "ch4-s3",
+     "exercise_title": "习题4-3 分部积分法",
+     "exercise_line": [
+      4960,
+      5023
+     ]
+    },
+    {
+     "title": "第四节 有理函数的积分",
+     "line_start": 8073,
+     "line_end": 8214,
+     "id": "ch4-s4",
+     "exercise_title": "习题4-4 有理函数的积分",
+     "exercise_line": [
+      5024,
+      5087
+     ]
+    },
+    {
+     "title": "第五节 积分表的使用",
+     "line_start": 8215,
+     "line_end": 8298,
+     "id": "ch4-s5",
+     "exercise_title": "习题4-5 积分表的使用",
+     "exercise_line": [
+      5088,
+      5155
+     ]
+    }
+   ],
+   "id": "ch4",
+   "line_start": 7299,
+   "line_end": 8298
+  },
+  {
+   "title": "第五章 定积分",
+   "num": "五",
+   "sections": [
+    {
+     "title": "第一节 定积分的概念与性质",
+     "line_start": 8347,
+     "line_end": 8782,
+     "id": "ch5-s1",
+     "exercise_title": "习题5-1 定积分的概念与性质",
+     "exercise_line": [
+      5338,
+      5535
+     ]
+    },
+    {
+     "title": "第二节 微积分基本公式",
+     "line_start": 8783,
+     "line_end": 9066,
+     "id": "ch5-s2",
+     "exercise_title": "习题5-2 微积分基本公式",
+     "exercise_line": [
+      5536,
+      5681
+     ]
+    },
+    {
+     "title": "第三节 定积分的换元法和分部积分法",
+     "line_start": 9067,
+     "line_end": 9298,
+     "id": "ch5-s3",
+     "exercise_title": "习题5-3 定积分的换元法和分部积分法",
+     "exercise_line": [
+      5682,
+      5829
+     ]
+    },
+    {
+     "title": "第四节 反常积分",
+     "line_start": 9299,
+     "line_end": 9516,
+     "id": "ch5-s4",
+     "exercise_title": "习题5-4 反常积分",
+     "exercise_line": [
+      5830,
+      5997
+     ]
+    },
+    {
+     "title": "＊第五节 反常积分的审敛法 Γ函数",
+     "line_start": 9517,
+     "line_end": 9800,
+     "id": "ch5-s5",
+     "exercise_title": null,
+     "exercise_line": null
+    }
+   ],
+   "id": "ch5",
+   "line_start": 8347,
+   "line_end": 9800
+  },
+  {
+   "title": "第六章 定积分的应用",
+   "num": "六",
+   "sections": [
+    {
+     "title": "第一节 定积分的元素法",
+     "line_start": 9941,
+     "line_end": 10012,
+     "id": "ch6-s1",
+     "exercise_title": null,
+     "exercise_line": null
+    },
+    {
+     "title": "第二节 定积分在几何学上的应用",
+     "line_start": 10013,
+     "line_end": 10534,
+     "id": "ch6-s2",
+     "exercise_title": "习题6-2 定积分在几何学上的应用",
+     "exercise_line": [
+      6330,
+      6717
+     ]
+    },
+    {
+     "title": "第三节 定积分在物理学上的应用",
+     "line_start": 10535,
+     "line_end": 10728,
+     "id": "ch6-s3",
+     "exercise_title": "习题6-3 定积分在物理学上的应用",
+     "exercise_line": [
+      6718,
+      6869
+     ]
+    }
+   ],
+   "id": "ch6",
+   "line_start": 9941,
+   "line_end": 10728
+  },
+  {
+   "title": "第七章 微分方程",
+   "num": "七",
+   "sections": [
+    {
+     "title": "第一节 微分方程的基本概念",
+     "line_start": 10815,
+     "line_end": 11016,
+     "id": "ch7-s1",
+     "exercise_title": "习题7-1 微分方程的基本概念",
+     "exercise_line": [
+      7094,
+      7205
+     ]
+    },
+    {
+     "title": "第二节 可分离变量的微分方程",
+     "line_start": 11017,
+     "line_end": 11220,
+     "id": "ch7-s2",
+     "exercise_title": "习题7-2 可分离变量的微分方程",
+     "exercise_line": [
+      7206,
+      7401
+     ]
+    },
+    {
+     "title": "第三节 齐次方程",
+     "line_start": 11221,
+     "line_end": 11404,
+     "id": "ch7-s3",
+     "exercise_title": "习题7-3 齐次方程",
+     "exercise_line": [
+      7402,
+      7623
+     ]
+    },
+    {
+     "title": "第四节 一阶线性微分方程",
+     "line_start": 11405,
+     "line_end": 11616,
+     "id": "ch7-s4",
+     "exercise_title": "习题7-4 一阶线性微分方程",
+     "exercise_line": [
+      7624,
+      7835
+     ]
+    },
+    {
+     "title": "第五节 可降阶的高阶微分方程",
+     "line_start": 11617,
+     "line_end": 11894,
+     "id": "ch7-s5",
+     "exercise_title": "习题7-5 可降阶的高阶微分方程",
+     "exercise_line": [
+      7836,
+      8033
+     ]
+    },
+    {
+     "title": "第六节 高阶线性微分方程",
+     "line_start": 11895,
+     "line_end": 12226,
+     "id": "ch7-s6",
+     "exercise_title": "习题7-6 高阶线性微分方程",
+     "exercise_line": [
+      8034,
+      8229
+     ]
+    },
+    {
+     "title": "第七节 常系数齐次线性微分方程",
+     "line_start": 12227,
+     "line_end": 12580,
+     "id": "ch7-s7",
+     "exercise_title": "习题7-7 常系数齐次线性微分方程",
+     "exercise_line": [
+      8230,
+      8379
+     ]
+    },
+    {
+     "title": "第八节 常系数非齐次线性微分方程",
+     "line_start": 12581,
+     "line_end": 12852,
+     "id": "ch7-s8",
+     "exercise_title": "习题7-8 常系数非齐次线性微分方程",
+     "exercise_line": [
+      8380,
+      8693
+     ]
+    },
+    {
+     "title": "＊第九节 欧拉方程",
+     "line_start": 12853,
+     "line_end": 12912,
+     "id": "ch7-s9",
+     "exercise_title": "习题7-9 欧拉方程",
+     "exercise_line": [
+      8694,
+      8821
+     ]
+    },
+    {
+     "title": "＊第十节 常系数线性微分方程组解法举例",
+     "line_start": 12913,
+     "line_end": 13014,
+     "id": "ch7-s10",
+     "exercise_title": "习题7-10 常系数线性微分方程组解法举例",
+     "exercise_line": [
+      8822,
+      8995
+     ]
+    }
+   ],
+   "id": "ch7",
+   "line_start": 10815,
+   "line_end": 13014
+  }
+ ],
+ "lectures": [
+  {
+   "id": "g01",
+   "title": "第一讲：极限与连续（一）",
+   "chapter_ids": [
+    "ch1"
+   ],
+   "section_count": 12,
+   "sections": [
+    {
+     "time": "",
+     "title": "速成课定位与七种未定式"
+    },
+    {
+     "time": "",
+     "title": "等价无穷小"
+    },
+    {
+     "time": "",
+     "title": "无穷小替换原则与 $\\dfrac{0}{0}$ 型例题一"
+    },
+    {
+     "time": "",
+     "title": "$\\dfrac{0}{0}$ 型例题二"
+    },
+    {
+     "time": "",
+     "title": "$\\dfrac{\\infty}{\\infty}$ 型与“抓大头”"
+    },
+    {
+     "time": "",
+     "title": "“抓大头”变式与 $0\\cdot\\infty$ 型"
+    },
+    {
+     "time": "",
+     "title": "$\\infty-\\infty$ 型与倒代换"
+    },
+    {
+     "time": "",
+     "title": "$1^{\\infty}$ 型与万能公式"
+    },
+    {
+     "time": "",
+     "title": "$0^{0}$ 型与 $\\infty^{0}$ 型"
+    },
+    {
+     "time": "",
+     "title": "数列极限：$n$ 项和的夹逼准则"
+    },
+    {
+     "time": "",
+     "title": "递推数列的单调性"
+    },
+    {
+     "time": "",
+     "title": "有界性与递推数列的极限"
+    }
+   ]
+  },
+  {
+   "id": "g02",
+   "title": "第二讲：极限与连续（二）——函数的连续性、间断点及分类",
+   "chapter_ids": [
+    "ch1"
+   ],
+   "section_count": 6,
+   "sections": [
+    {
+     "time": "",
+     "title": "题型一：函数的连续性"
+    },
+    {
+     "time": "",
+     "title": "间断点的概念与第一类间断点"
+    },
+    {
+     "time": "",
+     "title": "第二类间断点：无穷间断点与振荡间断点"
+    },
+    {
+     "time": "",
+     "title": "题型二：求可去间断点的个数（一）——找无定义点与 x=0"
+    },
+    {
+     "time": "",
+     "title": "题型二：求可去间断点的个数（二）——非零因子先求与 x=1 处的极限"
+    },
+    {
+     "time": "",
+     "title": "题型二：求可去间断点的个数（三）——x=-1、x=2 及结论"
+    }
+   ]
+  },
+  {
+   "id": "g04",
+   "title": "第三讲：导数与微分（六种题型）",
+   "chapter_ids": [
+    "ch2"
+   ],
+   "section_count": 18,
+   "sections": [
+    {
+     "time": "",
+     "title": "第三讲总览与题型一：分段函数的连续、可导"
+    },
+    {
+     "time": "",
+     "title": "导数的定义与左、右导数"
+    },
+    {
+     "time": "",
+     "title": "例：分段函数在分段点处的连续与可导"
+    },
+    {
+     "time": "",
+     "title": "基本求导公式与复合函数求导"
+    },
+    {
+     "time": "",
+     "title": "题型二：隐函数的概念"
+    },
+    {
+     "time": "",
+     "title": "例：隐函数求导与常见错误"
+    },
+    {
+     "time": "",
+     "title": "在一点处求导数值的两种方法"
+    },
+    {
+     "time": "",
+     "title": "隐函数的二阶导数"
+    },
+    {
+     "time": "",
+     "title": "题型三：参数方程求导公式"
+    },
+    {
+     "time": "",
+     "title": "例：含隐式方程的参数方程求导"
+    },
+    {
+     "time": "",
+     "title": "题型四：对数求导法的适用对象与原理"
+    },
+    {
+     "time": "",
+     "title": "例（1）：连乘、连除、开方函数的求导"
+    },
+    {
+     "time": "",
+     "title": "例（2）：幂指函数的求导"
+    },
+    {
+     "time": "",
+     "title": "题型五：函数的微分"
+    },
+    {
+     "time": "",
+     "title": "例：方程 $2^{xy}=x+y$ 确定的函数的微分"
+    },
+    {
+     "time": "",
+     "title": "题型六：高阶导数记号与莱布尼茨公式"
+    },
+    {
+     "time": "",
+     "title": "例：$x^2e^{2x}$ 的 100 阶导数"
+    },
+    {
+     "time": "",
+     "title": "求 $f^{(100)}(0)$"
+    }
+   ]
+  },
+  {
+   "id": "g05",
+   "title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+   "chapter_ids": [
+    "ch3"
+   ],
+   "section_count": 15,
+   "sections": [
+    {
+     "time": "",
+     "title": "本讲概览与两类题型"
+    },
+    {
+     "time": "",
+     "title": "罗尔中值定理"
+    },
+    {
+     "time": "",
+     "title": "罗尔定理的几何意义"
+    },
+    {
+     "time": "",
+     "title": "复杂结论与辅助函数的构造"
+    },
+    {
+     "time": "",
+     "title": "公式法情形一：右端为一次式"
+    },
+    {
+     "time": "",
+     "title": "公式法情形二：乘积的导数"
+    },
+    {
+     "time": "",
+     "title": "难以直接观察的情形：同乘因子"
+    },
+    {
+     "time": "",
+     "title": "积分因子"
+    },
+    {
+     "time": "",
+     "title": "公式法情形三：含 $g'(x)f(x)$ 的项"
+    },
+    {
+     "time": "",
+     "title": "公式法情形四、五：一般系数与常系数"
+    },
+    {
+     "time": "",
+     "title": "公式法小结与适用条件"
+    },
+    {
+     "time": "",
+     "title": "引例的辅助函数"
+    },
+    {
+     "time": "",
+     "title": "引例的验证与结论"
+    },
+    {
+     "time": "",
+     "title": "第二类题型与拉格朗日中值定理"
+    },
+    {
+     "time": "",
+     "title": "用拉格朗日定理证明例题"
+    }
+   ]
+  },
+  {
+   "id": "g06",
+   "title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+   "chapter_ids": [
+    "ch3"
+   ],
+   "section_count": 10,
+   "sections": [
+    {
+     "time": "",
+     "title": "本节题型与经典不等式"
+    },
+    {
+     "time": "",
+     "title": "方法一：利用单调性证明不等式"
+    },
+    {
+     "time": "",
+     "title": "方法二：利用拉格朗日中值定理证明不等式"
+    },
+    {
+     "time": "",
+     "title": "函数的性态与综合例题"
+    },
+    {
+     "time": "",
+     "title": "单调性、凹凸性、极值点与拐点"
+    },
+    {
+     "time": "",
+     "title": "例题第一步：定义域与导数的零点"
+    },
+    {
+     "time": "",
+     "title": "列表判号，求极值与拐点"
+    },
+    {
+     "time": "",
+     "title": "三类渐近线及斜渐近线的求法"
+    },
+    {
+     "time": "",
+     "title": "例题：三类渐近线的判定"
+    },
+    {
+     "time": "",
+     "title": "其他考点：切线、法线与曲率"
+    }
+   ]
+  },
+  {
+   "id": "g07",
+   "title": "第六讲：不定积分（一）",
+   "chapter_ids": [
+    "ch4"
+   ],
+   "section_count": 17,
+   "sections": [
+    {
+     "time": "",
+     "title": "从求导到原函数：不定积分的引入"
+    },
+    {
+     "time": "",
+     "title": "整体思想与基本积分表"
+    },
+    {
+     "time": "",
+     "title": "微分号后可以加常数"
+    },
+    {
+     "time": "",
+     "title": "例：$\\int x^2\\sqrt{x^3+1}\\,dx$"
+    },
+    {
+     "time": "",
+     "title": "常见凑微分公式"
+    },
+    {
+     "time": "",
+     "title": "例1、例2：凑微分法的规范步骤"
+    },
+    {
+     "time": "",
+     "title": "例：$\\int\\frac{dx}{1+e^x}$ 的三种凑法"
+    },
+    {
+     "time": "",
+     "title": "三角函数的六边形关系"
+    },
+    {
+     "time": "",
+     "title": "例：$\\int\\tan^3x\\,dx$"
+    },
+    {
+     "time": "",
+     "title": "例：同除 $\\cos^2x$ 的技巧"
+    },
+    {
+     "time": "",
+     "title": "第二换元法：遇到根号先去根号"
+    },
+    {
+     "time": "",
+     "title": "三角代换的三种类型"
+    },
+    {
+     "time": "",
+     "title": "一次根式整体代换与最小公倍数代换"
+    },
+    {
+     "time": "",
+     "title": "例1：$\\sqrt{1-x^2}$ 型与倒三角形裂项"
+    },
+    {
+     "time": "",
+     "title": "例2：$\\sqrt{x^2+1}$ 型"
+    },
+    {
+     "time": "",
+     "title": "例3：两个根号与最小公倍数代换"
+    },
+    {
+     "time": "",
+     "title": ":10　　本讲收尾与练习建议"
+    }
+   ]
+  },
+  {
+   "id": "g08",
+   "title": "第六讲：不定积分（二）",
+   "chapter_ids": [
+    "ch4"
+   ],
+   "section_count": 15,
+   "sections": [
+    {
+     "time": "",
+     "title": "分部积分法与凑微分原则"
+    },
+    {
+     "time": "",
+     "title": "口诀“反对幂三指”"
+    },
+    {
+     "time": "",
+     "title": "例1：幂函数乘指数函数与快速积分法"
+    },
+    {
+     "time": "",
+     "title": "快速积分法的适用条件与书写"
+    },
+    {
+     "time": "",
+     "title": "例2：幂函数乘三角函数"
+    },
+    {
+     "time": "",
+     "title": "例3：指数函数乘三角函数与循环移项"
+    },
+    {
+     "time": "",
+     "title": "指数函数乘三角函数的秒杀公式"
+    },
+    {
+     "time": "",
+     "title": "有理函数与裂项法"
+    },
+    {
+     "time": "",
+     "title": "例1：分母可因式分解的裂项"
+    },
+    {
+     "time": "",
+     "title": "例2：分子为一次式的裂项"
+    },
+    {
+     "time": "",
+     "title": "例3：分母不能因式分解时配方"
+    },
+    {
+     "time": "",
+     "title": "例4：分子为一次式时凑分母的导数"
+    },
+    {
+     "time": "",
+     "title": "万能公式"
+    },
+    {
+     "time": "",
+     "title": "方法一：万能公式法"
+    },
+    {
+     "time": "",
+     "title": "方法二：乘 $1-\\sin x$ 与结果不唯一"
+    }
+   ]
+  },
+  {
+   "id": "g09",
+   "title": "第七讲：定积分及其应用（一）",
+   "chapter_ids": [
+    "ch5",
+    "ch6"
+   ],
+   "section_count": 12,
+   "sections": [
+    {
+     "time": "",
+     "title": "定积分求极限：数列极限与夹逼准则的尝试"
+    },
+    {
+     "time": "",
+     "title": "定积分的定义：曲边梯形面积与 n 项和"
+    },
+    {
+     "time": "",
+     "title": "用定积分定义求数列极限的三步法"
+    },
+    {
+     "time": "",
+     "title": "变上限积分求导与洛必达法则"
+    },
+    {
+     "time": "",
+     "title": "题型二：换元法、对称区间与奇偶性"
+    },
+    {
+     "time": "",
+     "title": "三角代换与华里士公式"
+    },
+    {
+     "time": "",
+     "title": "换元法综合例题"
+    },
+    {
+     "time": "",
+     "title": "分部积分法与\"反对幂三指\""
+    },
+    {
+     "time": "",
+     "title": "分部积分例一：根式作整体代换"
+    },
+    {
+     "time": "",
+     "title": "分部积分例二：幂函数乘反三角函数"
+    },
+    {
+     "time": "",
+     "title": "分部积分例三：先降幂再分部"
+    },
+    {
+     "time": "",
+     "title": "被积函数含变限积分的分部积分"
+    }
+   ]
+  },
+  {
+   "id": "g10",
+   "title": "第七讲：定积分及其应用（二）",
+   "chapter_ids": [
+    "ch5",
+    "ch6"
+   ],
+   "section_count": 17,
+   "sections": [
+    {
+     "time": "",
+     "title": "反常积分的两类：无穷限积分与瑕积分"
+    },
+    {
+     "time": "",
+     "title": "无穷限积分的敛散性结论"
+    },
+    {
+     "time": "",
+     "title": "瑕积分的敛散性结论与口诀"
+    },
+    {
+     "time": "",
+     "title": "抓大头与等价无穷小"
+    },
+    {
+     "time": "",
+     "title": "三个敛散性判断例题"
+    },
+    {
+     "time": "",
+     "title": "混合型反常积分的拆分"
+    },
+    {
+     "time": "",
+     "title": "定积分求面积：x型区域与y型区域"
+    },
+    {
+     "time": "",
+     "title": "极坐标面积公式与元素法"
+    },
+    {
+     "time": "",
+     "title": "例：曲线 $\\sqrt{x}+\\sqrt{y}=1$ 围成的面积"
+    },
+    {
+     "time": "",
+     "title": "四种常见特殊曲线"
+    },
+    {
+     "time": "",
+     "title": "例：双纽线的面积"
+    },
+    {
+     "time": "",
+     "title": "旋转体体积的截面法"
+    },
+    {
+     "time": "",
+     "title": "x型区域绕y轴的柱壳公式"
+    },
+    {
+     "time": "",
+     "title": "例：正弦曲线绕x轴旋转的体积"
+    },
+    {
+     "time": "",
+     "title": "同题绕y轴旋转的体积"
+    },
+    {
+     "time": "",
+     "title": "例：对数曲线的切线绕直线 $x=e$ 旋转"
+    },
+    {
+     "time": "",
+     "title": "弧长与旋转体侧面积公式小结"
+    }
+   ]
+  },
+  {
+   "id": "g11",
+   "title": "第八讲：微分方程",
+   "chapter_ids": [
+    "ch7"
+   ],
+   "section_count": 15,
+   "sections": [
+    {
+     "time": "",
+     "title": "微分方程的三种题型与可分离变量方程"
+    },
+    {
+     "time": "",
+     "title": "齐次方程的标准形式与换元法"
+    },
+    {
+     "time": "",
+     "title": "例1：可分离变量方程"
+    },
+    {
+     "time": "",
+     "title": "例2：齐次方程"
+    },
+    {
+     "time": "",
+     "title": "关于积分是否加绝对值"
+    },
+    {
+     "time": "",
+     "title": "一阶线性方程的标准形式与线性含义"
+    },
+    {
+     "time": "",
+     "title": "一阶线性方程的通解公式与特例"
+    },
+    {
+     "time": "",
+     "title": "积分因子法与通解公式的推导"
+    },
+    {
+     "time": "",
+     "title": "例3：一阶线性方程"
+    },
+    {
+     "time": "",
+     "title": "二阶常系数齐次线性方程与特征方程"
+    },
+    {
+     "time": "",
+     "title": "特征根的三种情形与通解形式"
+    },
+    {
+     "time": "",
+     "title": "例4：齐次方程的三种情形"
+    },
+    {
+     "time": "",
+     "title": "非齐次方程的解结构与待定系数法"
+    },
+    {
+     "time": "",
+     "title": "例5：右端为指数乘多项式"
+    },
+    {
+     "time": "",
+     "title": "例6：右端为指数乘三角函数"
+    }
+   ]
+  }
+ ],
+ "lecture_topics_by_chapter": {
+  "ch1": [
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "速成课定位与七种未定式"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "等价无穷小"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "无穷小替换原则与 $\\dfrac{0}{0}$ 型例题一"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "$\\dfrac{0}{0}$ 型例题二"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "$\\dfrac{\\infty}{\\infty}$ 型与“抓大头”"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "“抓大头”变式与 $0\\cdot\\infty$ 型"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "$\\infty-\\infty$ 型与倒代换"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "$1^{\\infty}$ 型与万能公式"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "$0^{0}$ 型与 $\\infty^{0}$ 型"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "数列极限：$n$ 项和的夹逼准则"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "递推数列的单调性"
+   },
+   {
+    "lecture_id": "g01",
+    "lecture_title": "第一讲：极限与连续（一）",
+    "time": "",
+    "title": "有界性与递推数列的极限"
+   },
+   {
+    "lecture_id": "g02",
+    "lecture_title": "第二讲：极限与连续（二）——函数的连续性、间断点及分类",
+    "time": "",
+    "title": "题型一：函数的连续性"
+   },
+   {
+    "lecture_id": "g02",
+    "lecture_title": "第二讲：极限与连续（二）——函数的连续性、间断点及分类",
+    "time": "",
+    "title": "间断点的概念与第一类间断点"
+   },
+   {
+    "lecture_id": "g02",
+    "lecture_title": "第二讲：极限与连续（二）——函数的连续性、间断点及分类",
+    "time": "",
+    "title": "第二类间断点：无穷间断点与振荡间断点"
+   },
+   {
+    "lecture_id": "g02",
+    "lecture_title": "第二讲：极限与连续（二）——函数的连续性、间断点及分类",
+    "time": "",
+    "title": "题型二：求可去间断点的个数（一）——找无定义点与 x=0"
+   },
+   {
+    "lecture_id": "g02",
+    "lecture_title": "第二讲：极限与连续（二）——函数的连续性、间断点及分类",
+    "time": "",
+    "title": "题型二：求可去间断点的个数（二）——非零因子先求与 x=1 处的极限"
+   },
+   {
+    "lecture_id": "g02",
+    "lecture_title": "第二讲：极限与连续（二）——函数的连续性、间断点及分类",
+    "time": "",
+    "title": "题型二：求可去间断点的个数（三）——x=-1、x=2 及结论"
+   }
+  ],
+  "ch2": [
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "第三讲总览与题型一：分段函数的连续、可导"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "导数的定义与左、右导数"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "例：分段函数在分段点处的连续与可导"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "基本求导公式与复合函数求导"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "题型二：隐函数的概念"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "例：隐函数求导与常见错误"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "在一点处求导数值的两种方法"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "隐函数的二阶导数"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "题型三：参数方程求导公式"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "例：含隐式方程的参数方程求导"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "题型四：对数求导法的适用对象与原理"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "例（1）：连乘、连除、开方函数的求导"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "例（2）：幂指函数的求导"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "题型五：函数的微分"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "例：方程 $2^{xy}=x+y$ 确定的函数的微分"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "题型六：高阶导数记号与莱布尼茨公式"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "例：$x^2e^{2x}$ 的 100 阶导数"
+   },
+   {
+    "lecture_id": "g04",
+    "lecture_title": "第三讲：导数与微分（六种题型）",
+    "time": "",
+    "title": "求 $f^{(100)}(0)$"
+   }
+  ],
+  "ch3": [
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "本讲概览与两类题型"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "罗尔中值定理"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "罗尔定理的几何意义"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "复杂结论与辅助函数的构造"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "公式法情形一：右端为一次式"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "公式法情形二：乘积的导数"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "难以直接观察的情形：同乘因子"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "积分因子"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "公式法情形三：含 $g'(x)f(x)$ 的项"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "公式法情形四、五：一般系数与常系数"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "公式法小结与适用条件"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "引例的辅助函数"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "引例的验证与结论"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "第二类题型与拉格朗日中值定理"
+   },
+   {
+    "lecture_id": "g05",
+    "lecture_title": "第四讲：微分中值定理及导数的应用（一）——罗尔定理与拉格朗日定理",
+    "time": "",
+    "title": "用拉格朗日定理证明例题"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "本节题型与经典不等式"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "方法一：利用单调性证明不等式"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "方法二：利用拉格朗日中值定理证明不等式"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "函数的性态与综合例题"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "单调性、凹凸性、极值点与拐点"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "例题第一步：定义域与导数的零点"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "列表判号，求极值与拐点"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "三类渐近线及斜渐近线的求法"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "例题：三类渐近线的判定"
+   },
+   {
+    "lecture_id": "g06",
+    "lecture_title": "第五讲：微分中值定理及导数的应用（二）——不等式证明与函数的性态",
+    "time": "",
+    "title": "其他考点：切线、法线与曲率"
+   }
+  ],
+  "ch4": [
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "从求导到原函数：不定积分的引入"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "整体思想与基本积分表"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "微分号后可以加常数"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "例：$\\int x^2\\sqrt{x^3+1}\\,dx$"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "常见凑微分公式"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "例1、例2：凑微分法的规范步骤"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "例：$\\int\\frac{dx}{1+e^x}$ 的三种凑法"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "三角函数的六边形关系"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "例：$\\int\\tan^3x\\,dx$"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "例：同除 $\\cos^2x$ 的技巧"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "第二换元法：遇到根号先去根号"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "三角代换的三种类型"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "一次根式整体代换与最小公倍数代换"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "例1：$\\sqrt{1-x^2}$ 型与倒三角形裂项"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "例2：$\\sqrt{x^2+1}$ 型"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": "例3：两个根号与最小公倍数代换"
+   },
+   {
+    "lecture_id": "g07",
+    "lecture_title": "第六讲：不定积分（一）",
+    "time": "",
+    "title": ":10　　本讲收尾与练习建议"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "分部积分法与凑微分原则"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "口诀“反对幂三指”"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "例1：幂函数乘指数函数与快速积分法"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "快速积分法的适用条件与书写"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "例2：幂函数乘三角函数"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "例3：指数函数乘三角函数与循环移项"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "指数函数乘三角函数的秒杀公式"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "有理函数与裂项法"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "例1：分母可因式分解的裂项"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "例2：分子为一次式的裂项"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "例3：分母不能因式分解时配方"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "例4：分子为一次式时凑分母的导数"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "万能公式"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "方法一：万能公式法"
+   },
+   {
+    "lecture_id": "g08",
+    "lecture_title": "第六讲：不定积分（二）",
+    "time": "",
+    "title": "方法二：乘 $1-\\sin x$ 与结果不唯一"
+   }
+  ],
+  "ch5": [
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "定积分求极限：数列极限与夹逼准则的尝试"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "定积分的定义：曲边梯形面积与 n 项和"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "用定积分定义求数列极限的三步法"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "变上限积分求导与洛必达法则"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "题型二：换元法、对称区间与奇偶性"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "三角代换与华里士公式"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "换元法综合例题"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "分部积分法与\"反对幂三指\""
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "分部积分例一：根式作整体代换"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "分部积分例二：幂函数乘反三角函数"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "分部积分例三：先降幂再分部"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "被积函数含变限积分的分部积分"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "反常积分的两类：无穷限积分与瑕积分"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "无穷限积分的敛散性结论"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "瑕积分的敛散性结论与口诀"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "抓大头与等价无穷小"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "三个敛散性判断例题"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "混合型反常积分的拆分"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "定积分求面积：x型区域与y型区域"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "极坐标面积公式与元素法"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "例：曲线 $\\sqrt{x}+\\sqrt{y}=1$ 围成的面积"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "四种常见特殊曲线"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "例：双纽线的面积"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "旋转体体积的截面法"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "x型区域绕y轴的柱壳公式"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "例：正弦曲线绕x轴旋转的体积"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "同题绕y轴旋转的体积"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "例：对数曲线的切线绕直线 $x=e$ 旋转"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "弧长与旋转体侧面积公式小结"
+   }
+  ],
+  "ch6": [
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "定积分求极限：数列极限与夹逼准则的尝试"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "定积分的定义：曲边梯形面积与 n 项和"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "用定积分定义求数列极限的三步法"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "变上限积分求导与洛必达法则"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "题型二：换元法、对称区间与奇偶性"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "三角代换与华里士公式"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "换元法综合例题"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "分部积分法与\"反对幂三指\""
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "分部积分例一：根式作整体代换"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "分部积分例二：幂函数乘反三角函数"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "分部积分例三：先降幂再分部"
+   },
+   {
+    "lecture_id": "g09",
+    "lecture_title": "第七讲：定积分及其应用（一）",
+    "time": "",
+    "title": "被积函数含变限积分的分部积分"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "反常积分的两类：无穷限积分与瑕积分"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "无穷限积分的敛散性结论"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "瑕积分的敛散性结论与口诀"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "抓大头与等价无穷小"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "三个敛散性判断例题"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "混合型反常积分的拆分"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "定积分求面积：x型区域与y型区域"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "极坐标面积公式与元素法"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "例：曲线 $\\sqrt{x}+\\sqrt{y}=1$ 围成的面积"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "四种常见特殊曲线"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "例：双纽线的面积"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "旋转体体积的截面法"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "x型区域绕y轴的柱壳公式"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "例：正弦曲线绕x轴旋转的体积"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "同题绕y轴旋转的体积"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "例：对数曲线的切线绕直线 $x=e$ 旋转"
+   },
+   {
+    "lecture_id": "g10",
+    "lecture_title": "第七讲：定积分及其应用（二）",
+    "time": "",
+    "title": "弧长与旋转体侧面积公式小结"
+   }
+  ],
+  "ch7": [
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "微分方程的三种题型与可分离变量方程"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "齐次方程的标准形式与换元法"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "例1：可分离变量方程"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "例2：齐次方程"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "关于积分是否加绝对值"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "一阶线性方程的标准形式与线性含义"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "一阶线性方程的通解公式与特例"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "积分因子法与通解公式的推导"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "例3：一阶线性方程"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "二阶常系数齐次线性方程与特征方程"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "特征根的三种情形与通解形式"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "例4：齐次方程的三种情形"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "非齐次方程的解结构与待定系数法"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "例5：右端为指数乘多项式"
+   },
+   {
+    "lecture_id": "g11",
+    "lecture_title": "第八讲：微分方程",
+    "time": "",
+    "title": "例6：右端为指数乘三角函数"
+   }
+  ]
+ },
+ "stats": {
+  "chapters": 7,
+  "sections": 46,
+  "exercise_sets": 51,
+  "lectures": 10,
+  "lecture_topics": 137
+ }
+}

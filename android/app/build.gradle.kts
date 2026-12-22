@@ -11,10 +11,10 @@ android {
         applicationId = "com.viberteach.gaoshu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-poc"
+        versionCode = 2
+        versionName = "0.2.0-poc"
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -49,6 +49,19 @@ chaquopy {
             install("wheels/click-8.1.7-py3-none-any.whl")
             install("wheels/colorama-0.4.6-py2.py3-none-any.whl")
             install("wheels/typing_extensions-4.12.2-py3-none-any.whl")
+            install("wheels/httpx-0.27.2-py3-none-any.whl")
+            install("wheels/httpcore-1.0.7-py3-none-any.whl")
+            install("wheels/certifi-2024.8.30-py3-none-any.whl")
+            install("wheels/python_multipart-0.0.9-py3-none-any.whl")
+            install("wheels/pypdf-4.3.1-py3-none-any.whl")
+            install("wheels/cryptography-42.0.8-0-cp312-cp312-android_24_arm64_v8a.whl")
+            install("wheels/cffi-1.17.1-1-cp312-cp312-android_24_arm64_v8a.whl")
+            install("wheels/pycparser-2.22-py3-none-any.whl")
+            install("wheels/numpy-1.26.2-0-cp312-cp312-android_21_arm64_v8a.whl")
+            install("wheels/pillow-11.0.0-0-cp312-cp312-android_24_arm64_v8a.whl")
+            install("wheels/lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl")
+            install("wheels/python_pptx-0.6.23-py3-none-any.whl")
+            install("wheels/XlsxWriter-3.2.0-py3-none-any.whl")
         }
     }
 }
