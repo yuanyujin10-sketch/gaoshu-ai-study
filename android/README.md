@@ -7,20 +7,22 @@
 已接入真实的 `v1.1.4-local` 后端、静态前端、本地独立账号、内置题库/知识库/题卡截图；
 APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实页面。
 
-**尚未在真机/模拟器上验证启动**（主机 emulator 的 WHPX 启动崩溃、TCG 启动挂起），且以下功能还在替换中：
+**已在小米平板 6（Android 14 / API 34，arm64-v8a）完成真机验证**（2026-12-22），包括首次启动、注册/登录、题库、教材、AI 老师、学习报告、复习计划、模拟卷、ML Kit OCR、原生 PDF、文件选择器和 Vosk 离线语音。验证记录、修复项和已知限制见 [`docs/真机验证记录.md`](../docs/真机验证记录.md)。
 
-- 教材逐页阅读已用预渲染页图解决；自定义 PDF 上传解析和自定义题库切题已接入原生 PdfRenderer + ML Kit OCR，但尚未真机验证
-- OCR 已接入 ML Kit 中文离线模型，但尚未真机验证
-- 语音已接入 Vosk 离线模型 + 系统 `SpeechRecognizer` 回退，但尚未真机验证
-- 模拟卷抽题需要的题目/解析拆分图现在会尝试用 ML Kit OCR 生成，但尚未真机验证；PDF 生成器已有 Pillow 降级版；PDF 保存/外部打开已接入 FileProvider 原生桥
-- 旧版 `.doc/.ppt` 转换
+仍存在的现实限制：
+
+- 旧版 `.doc/.ppt` 转换仍不支持（需要另存为 `.docx`/`.pptx` 或 PDF/图片）
+- 题卡素材仍有 37 张缺完整题卡图；模拟卷 PDF 使用 Pillow 图片 PDF 降级生成
+- 本轮只验证了 arm64-v8a 真机；x86_64 构建选项保留但未在本轮实际运行
 
 当前 APK：
 `app/build/outputs/apk/debug/app-debug.apk`
 - 包名：`com.viberteach.gaoshu`
 - 版本：`0.10.0-poc`
 - ABI：默认 arm64-v8a；`-PtargetAbi=x86_64` 可构建 x86_64 模拟器版（未验证）
-- 大小约 454 MB（含内置题卡截图、845 张教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型）
+- 本轮真机 APK：`D:\dsh\tmp\GaoshuAI-Android-0.10.0-arm64-debug.apk`
+- 大小：356,323,495 字节；SHA-256：`66152302A5D0B73B153EA09A185F9119B52098693E66DCDD309743CF7C164A63`
+- 大小说明：包含题卡截图、845 张教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型及原生运行库
 
 ## 已完成的本地化改动
 
@@ -39,6 +41,12 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - 语音接入 Vosk Android 0.3.75 + JNA 5.18.1 + 中文小模型，离线优先，系统 `SpeechRecognizer` 回退。
 - Pydantic 使用 v1；现有少量 `.model_dump()` 已兼容改成 `.dict()`。
 - 纯 Python 与 Android 原生 wheel 都放在 `app/wheels/`，构建时不访问 PyPI。
+- 本地会话 token 和 API Key 改由 Android Keystore AES-GCM（`SecureStore.java`）保存，移除了 cryptography/cffi 及 libffi 依赖。
+- 补齐 NumPy/Pillow/lxml 所需的 Chaquopy 运行库：`chaquopy-openblas`、`libgfortran`、`libcxx`、`freetype`、`libjpeg`、`libxml2`、`libxslt`，并在 `app/src/main/jniLibs/` 保留对应 ABI 运行库。
+- Vosk 模型根目录增加 `uuid` 标记；`sync-vosk-model.ps1` 会自动补。
+- Android 语音通过 `GaoshuNative` 桥接 Vosk/系统语音结果，修复前端未接收原生语音事件的问题。
+- Python 本地服务增加进程级启动保护，Activity 重建时不再重复绑定 8765。
+- 关键本地表增加 `sync_uuid`、`updated_at`、`deleted_at`、`schema_version` 字段，新增行由触发器补齐；仍不做云同步。
 
 ## 本地工具链（工作区便携方式）
 
@@ -49,6 +57,8 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - Python 3.12：系统 Python 安装目录
 
 工具链位于工作区，不写入现有服务目录或系统服务。
+
+本次真机验证实际使用：JDK 17 `D:\Android\jdk`、Android SDK 34 `D:\Android\Sdk`、Gradle 8.9 `D:\Android\gradle-8.9`、Python 3.12 `D:\Python312\python.exe`。可参考下方的环境变量命令；换成自己的路径即可。
 
 ## 构建
 
@@ -73,8 +83,8 @@ $env:GAOSHU_PYTHON='C:\Users\Administrator\AppData\Local\Programs\Python\Python3
 - 默认构建 arm64-v8a；如需 x86_64 模拟器版，加 `-PtargetAbi=x86_64`。x86_64 原生 wheel 已放入 `app/wheels/`，但 x86_64 构建与运行尚未验证。
 - `build.gradle.kts` 的 Chaquopy Python 路径可由 `GAOSHU_PYTHON` 覆盖；换机器时必须设置成该机的 Python 3.12。
 - 交接后继续开发的完整提示词见 `docs/交接提示词.md`。
-- 构建阶段仍需本机 Clash 代理（Gradle 插件/依赖下载）；代理端口写在
-  `gradle.properties` 的 `systemProp.*` 中。
+- 依赖 wheel 已离线放在 `app/wheels/`；首次构建仍要下载 Gradle/Android 插件依赖。
+  `gradle.properties` 不再写死本机代理，按自己网络环境配置即可。
 - 大型内置资产 `app/src/main/python/seed/data/question_crops/`（约 269 MB）从主工程
   `C:\dsww\gaoshu-ai-study\data\question_crops` 本地同步，未提交进本仓库的 Git；
   可用 `tools/sync-mobile-data.ps1` 重新同步。

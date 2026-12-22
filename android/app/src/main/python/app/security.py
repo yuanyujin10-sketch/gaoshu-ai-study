@@ -4,7 +4,17 @@ import hmac
 import os
 import secrets
 
-from cryptography.fernet import Fernet, InvalidToken
+try:
+    # Chaquopy exposes Java to Python. The Android build stores secrets through
+    # Android Keystore instead of dragging cffi/libffi into the APK.
+    from java import jclass
+
+    _ANDROID_SECURE_STORE = jclass("com.viberteach.gaoshu.SecureStore")
+except Exception:
+    _ANDROID_SECURE_STORE = None
+
+if _ANDROID_SECURE_STORE is None:
+    from cryptography.fernet import Fernet, InvalidToken
 
 from .config import DATA_DIR, SECRET_PATH
 
@@ -50,7 +60,7 @@ def new_redeem_code(prefix: str = "G") -> str:
     )
 
 
-def _fernet() -> Fernet:
+def _fernet():
     env_key = os.environ.get("GAOSHU_SECRET_KEY")
     if env_key:
         return Fernet(env_key.encode())
@@ -60,10 +70,18 @@ def _fernet() -> Fernet:
 
 
 def encrypt_secret(plain: str) -> str:
+    if _ANDROID_SECURE_STORE is not None:
+        return str(_ANDROID_SECURE_STORE.encrypt(plain))
     return _fernet().encrypt(plain.encode("utf-8")).decode("ascii")
 
 
 def decrypt_secret(token: str) -> str | None:
+    if _ANDROID_SECURE_STORE is not None:
+        try:
+            value = _ANDROID_SECURE_STORE.decrypt(token)
+            return None if value is None else str(value)
+        except Exception:
+            return None
     try:
         return _fernet().decrypt(token.encode("ascii")).decode("utf-8")
     except (InvalidToken, ValueError):

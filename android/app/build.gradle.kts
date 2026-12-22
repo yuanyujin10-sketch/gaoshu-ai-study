@@ -55,8 +55,8 @@ chaquopy {
                 ?: "C:/Users/Administrator/AppData/Local/Programs/Python/Python312/python.exe"
         )
         pip {
-            // All current wheels are pure Python (py3-none-any); install them
-            // offline so builds do not depend on PyPI/Chaquopy network access.
+            // Offline wheels: pure Python plus Chaquopy native support wheels.
+            // --no-deps keeps builds independent of PyPI/Chaquopy pip access.
             options("--no-index", "--no-deps")
             install("wheels/fastapi-0.115.0-py3-none-any.whl")
             install("wheels/starlette-0.38.6-py3-none-any.whl")
@@ -76,14 +76,24 @@ chaquopy {
             install("wheels/pypdf-4.3.1-py3-none-any.whl")
             install("wheels/pycparser-2.22-py3-none-any.whl")
             if (targetAbi == "x86_64") {
-                install("wheels/cryptography-42.0.8-0-cp312-cp312-android_24_x86_64.whl")
-                install("wheels/cffi-1.17.1-1-cp312-cp312-android_24_x86_64.whl")
+                install("wheels/chaquopy_openblas-0.2.20-5-py3-none-android_21_x86_64.whl")
+                install("wheels/chaquopy_libgfortran-4.9-0-py3-none-android_21_x86_64.whl")
+                install("wheels/chaquopy_libcxx-11000-0-py3-none-android_21_x86_64.whl")
+                install("wheels/chaquopy_freetype-2.9.1-2-py3-none-android_21_x86_64.whl")
+                install("wheels/chaquopy_libjpeg-1.5.3-1-py3-none-android_21_x86_64.whl")
+                install("wheels/chaquopy_libxml2-2.9.8-2-py3-none-android_21_x86_64.whl")
+                install("wheels/chaquopy_libxslt-1.1.32-2-py3-none-android_21_x86_64.whl")
                 install("wheels/numpy-1.26.2-0-cp312-cp312-android_21_x86_64.whl")
                 install("wheels/pillow-11.0.0-0-cp312-cp312-android_24_x86_64.whl")
                 install("wheels/lxml-5.3.0-0-cp312-cp312-android_24_x86_64.whl")
             } else {
-                install("wheels/cryptography-42.0.8-0-cp312-cp312-android_24_arm64_v8a.whl")
-                install("wheels/cffi-1.17.1-1-cp312-cp312-android_24_arm64_v8a.whl")
+                install("wheels/chaquopy_openblas-0.2.20-5-py3-none-android_21_arm64_v8a.whl")
+                install("wheels/chaquopy_libgfortran-4.9-0-py3-none-android_21_arm64_v8a.whl")
+                install("wheels/chaquopy_libcxx-11000-0-py3-none-android_21_arm64_v8a.whl")
+                install("wheels/chaquopy_freetype-2.9.1-2-py3-none-android_21_arm64_v8a.whl")
+                install("wheels/chaquopy_libjpeg-1.5.3-1-py3-none-android_21_arm64_v8a.whl")
+                install("wheels/chaquopy_libxml2-2.9.8-2-py3-none-android_21_arm64_v8a.whl")
+                install("wheels/chaquopy_libxslt-1.1.32-2-py3-none-android_21_arm64_v8a.whl")
                 install("wheels/numpy-1.26.2-0-cp312-cp312-android_21_arm64_v8a.whl")
                 install("wheels/pillow-11.0.0-0-cp312-cp312-android_24_arm64_v8a.whl")
                 install("wheels/lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl")

@@ -30,3 +30,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $AssetDir 'am\final.mdl'))) {
 } else {
     Write-Output "Vosk model already present at $AssetDir"
 }
+
+# Vosk Android's StorageService.sync() expects a UUID marker at the model root.
+# The upstream vosk-model-small-cn-0.22 zip does not ship one.
+$uuidPath = Join-Path $AssetDir 'uuid'
+if (-not (Test-Path -LiteralPath $uuidPath)) {
+    Set-Content -LiteralPath $uuidPath -Value 'b6e8d4d2-4e4a-4d5f-9f7a-0a3d8f2c1b6e' -Encoding Ascii
+    Write-Output "added Vosk uuid marker"
+}

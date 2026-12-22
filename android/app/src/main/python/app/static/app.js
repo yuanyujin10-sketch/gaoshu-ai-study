@@ -347,7 +347,19 @@ let voiceBusy = false;
 let voiceRecorder = null;
 let voiceStream = null;
 let voiceChunks = [];
-const nativeVoice = !!(window.chrome && window.chrome.webview);
+const webviewNativeVoice = !!(window.chrome && window.chrome.webview);
+const androidNativeVoice = !!(window.GaoshuNative && typeof window.GaoshuNative.postMessage === 'function');
+const nativeVoice = webviewNativeVoice || androidNativeVoice;
+
+function postNativeVoice(type) {
+  if (webviewNativeVoice) {
+    window.chrome.webview.postMessage({ type });
+    return;
+  }
+  if (androidNativeVoice) {
+    window.GaoshuNative.postMessage(JSON.stringify({ type }));
+  }
+}
 
 function isVoiceTarget(el) {
   if (!el || !el.matches) return false;
@@ -555,47 +567,53 @@ function initVoiceInput() {
   document.addEventListener('focusin', (ev) => {
     if (isVoiceTarget(ev.target)) voiceTarget = ev.target;
   });
-  if (nativeVoice && !window.__nativeVoiceBound) {
+  const handleNativeVoiceEvent = (ev) => {
+    let data = ev && ev.data;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch (e) { return; }
+    }
+    if (!data || !data.type) return;
+    if (data.type === 'voice-state') {
+      if (data.state === 'listening') {
+        voiceListening = true;
+        voiceBusy = true;
+        setVoiceButton('🔴 正在听…', true);
+      } else {
+        voiceListening = false;
+        voiceBusy = false;
+        setVoiceButton('🎤 语音输入', false);
+      }
+    } else if (data.type === 'voice-result') {
+      voiceListening = false;
+      voiceBusy = false;
+      setVoiceButton('🎤 语音输入', false);
+      const text = (data.text || '').trim();
+      if (text) {
+        insertVoiceText(text);
+        toast('语音已填入', 'success');
+      } else {
+        toast('没有识别出文字，请靠近麦克风再说一次', 'error');
+      }
+    } else if (data.type === 'voice-error') {
+      voiceListening = false;
+      voiceBusy = false;
+      setVoiceButton('🎤 语音输入', false);
+      toast('语音识别失败：' + (data.message || '请检查麦克风'), 'error');
+    }
+  };
+  if (webviewNativeVoice && !window.__nativeVoiceBound) {
     window.__nativeVoiceBound = true;
-    window.chrome.webview.addEventListener('message', (ev) => {
-      let data = ev && ev.data;
-      if (typeof data === 'string') {
-        try { data = JSON.parse(data); } catch (e) { return; }
-      }
-      if (!data || !data.type) return;
-      if (data.type === 'voice-state') {
-        if (data.state === 'listening') {
-          voiceListening = true;
-          voiceBusy = true;
-          setVoiceButton('🔴 正在听…', true);
-        } else {
-          voiceListening = false;
-          voiceBusy = false;
-          setVoiceButton('🎤 语音输入', false);
-        }
-      } else if (data.type === 'voice-result') {
-        voiceListening = false;
-        voiceBusy = false;
-        setVoiceButton('🎤 语音输入', false);
-        const text = (data.text || '').trim();
-        if (text) {
-          insertVoiceText(text);
-          toast('语音已填入', 'success');
-        } else {
-          toast('没有识别出文字，请靠近麦克风再说一次', 'error');
-        }
-      } else if (data.type === 'voice-error') {
-        voiceListening = false;
-        voiceBusy = false;
-        setVoiceButton('🎤 语音输入', false);
-        toast('语音识别失败：' + (data.message || '请检查麦克风'), 'error');
-      }
-    });
+    window.chrome.webview.addEventListener('message', handleNativeVoiceEvent);
+  }
+  if (androidNativeVoice) {
+    window.__gaoshuNativeDispatch = (raw) => {
+      try { handleNativeVoiceEvent({ data: raw }); } catch (e) { /* 忽略单个事件失败 */ }
+    };
   }
   btn.onclick = () => {
     if (nativeVoice) {
       if (voiceListening || voiceBusy) {
-        try { window.chrome.webview.postMessage({ type: 'voice-stop' }); } catch (e) { /* 忽略 */ }
+        try { postNativeVoice('voice-stop'); } catch (e) { /* 忽略 */ }
         voiceListening = false;
         voiceBusy = false;
         setVoiceButton('🎤 语音输入', false);
@@ -604,8 +622,8 @@ function initVoiceInput() {
       if (!voiceTarget) { toast('先点一下要填写的输入框，再点语音输入', 'error'); return; }
       voiceBusy = true;
       setVoiceButton('正在准备麦克风…', true);
-      try { window.chrome.webview.postMessage({ type: 'voice-start' }); }
-      catch (e) { voiceBusy = false; setVoiceButton('🎤 语音输入', false); toast('桌面语音启动失败', 'error'); }
+      try { postNativeVoice('voice-start'); }
+      catch (e) { voiceBusy = false; setVoiceButton('🎤 语音输入', false); toast('语音启动失败，请检查麦克风权限', 'error'); }
       return;
     }
     if (voiceRecorder && voiceRecorder.state === 'recording') {

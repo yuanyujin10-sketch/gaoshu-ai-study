@@ -16,7 +16,8 @@ android/app/src/main/python/__pycache__/
 android/app/src/main/python/seed/data/question_crops/
 android/app/src/main/python/seed/data/page_cache/
 android/app/src/main/python/data/
-android/app/src/main/assets/model-cn/
+android/app/src/main/assets/model-cn/*
+!android/app/src/main/assets/model-cn/uuid
 render-*.log
 emulator*.log
 sdk*.log

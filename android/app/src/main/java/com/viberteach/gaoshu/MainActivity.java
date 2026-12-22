@@ -41,6 +41,7 @@ import java.util.ArrayList;
 public class MainActivity extends Activity {
     private static final String TAG = "GaoshuAndroid";
     private static final int PORT = 8765;
+    private static boolean pythonServerStarted = false;
     private static final int REQ_FILE_CHOOSER = 2001;
     private static final int REQ_AUDIO_PERMISSION = 2002;
 
@@ -104,14 +105,17 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
 
-        Thread pythonThread = new Thread(() -> {
-            try {
-                Python.getInstance().getModule("mobile_main").callAttr("start_server", PORT);
-            } catch (Throwable t) {
-                Log.e(TAG, "Python server failed", t);
-            }
-        }, "gaoshu-python");
-        pythonThread.start();
+        if (!pythonServerStarted) {
+            pythonServerStarted = true;
+            Thread pythonThread = new Thread(() -> {
+                try {
+                    Python.getInstance().getModule("mobile_main").callAttr("start_server", PORT);
+                } catch (Throwable t) {
+                    Log.e(TAG, "Python server failed", t);
+                }
+            }, "gaoshu-python");
+            pythonThread.start();
+        }
 
         Thread waitThread = new Thread(() -> {
             for (int i = 0; i < 160; i++) {
