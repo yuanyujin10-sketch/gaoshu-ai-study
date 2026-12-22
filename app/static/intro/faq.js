@@ -29,6 +29,25 @@
       `
     },
     {
+      id: 'edge-slow',
+      label: 'Edge 下载很慢',
+      title: 'Edge 下载很慢、Chrome 正常？',
+      html: `
+        <p>如果同一个官网安装包在 Chrome 下载正常、Edge 很慢，通常不是文件损坏，也不一定是小主机本身的问题。Edge 的下载安全检查、安全 DNS、HTTP/3（QUIC）或系统代理路径都可能导致差异。</p>
+        <h4>最快的办法</h4>
+        <p>先用 Chrome 下载同一个官网安装包，下载完成后正常安装即可；安装包内容和账号数据不受浏览器影响。</p>
+        <h4>Edge 可以这样排查</h4>
+        <ol>
+          <li>打开 Edge「设置 → 隐私、搜索和服务 → 安全性」，临时关闭「Microsoft Defender SmartScreen」和「增强 Microsoft Edge 的安全性」，下载完再打开。</li>
+          <li>在同一设置页关闭「使用安全 DNS」，重新下载测试。</li>
+          <li>在地址栏打开 <code>edge://flags/#enable-quic</code>，将 Experimental QUIC protocol 设为 Disabled，重启 Edge 再试；这只是排查 HTTP/3 线路问题。</li>
+          <li>检查系统代理/VPN：如果开着代理，先用 Chrome 或关闭代理对比；如果关闭代理后能下，就换一个稳定节点。</li>
+          <li>仍然慢时，用支持断点续传的下载工具下载这个 456MB 的完整安装包。</li>
+        </ol>
+        <div class="faq-note">临时关闭安全功能只用于这次下载，完成后请重新打开。只运行官网下载且 SHA-256 匹配的安装包。</div>
+      `
+    },
+    {
       id: 'space',
       label: '安装目录与空间',
       title: '安装时选哪个目录，需要多少空间',
