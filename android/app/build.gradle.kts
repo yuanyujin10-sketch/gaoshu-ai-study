@@ -3,6 +3,9 @@ plugins {
     id("com.chaquo.python")
 }
 
+// Default is the phone/tablet build; pass -PtargetAbi=x86_64 for an emulator build.
+val targetAbi = (findProperty("targetAbi") as String?) ?: "arm64-v8a"
+
 android {
     namespace = "com.viberteach.gaoshu"
     compileSdk = 34
@@ -11,10 +14,10 @@ android {
         applicationId = "com.viberteach.gaoshu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.9.0-poc"
+        versionCode = 10
+        versionName = "0.10.0-poc"
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf(targetAbi)
         }
     }
 
@@ -47,7 +50,10 @@ configurations.all {
 chaquopy {
     defaultConfig {
         version = "3.12"
-        buildPython("C:/Users/Administrator/AppData/Local/Programs/Python/Python312/python.exe")
+        buildPython(
+            System.getenv("GAOSHU_PYTHON")
+                ?: "C:/Users/Administrator/AppData/Local/Programs/Python/Python312/python.exe"
+        )
         pip {
             // All current wheels are pure Python (py3-none-any); install them
             // offline so builds do not depend on PyPI/Chaquopy network access.
@@ -68,12 +74,20 @@ chaquopy {
             install("wheels/certifi-2024.8.30-py3-none-any.whl")
             install("wheels/python_multipart-0.0.9-py3-none-any.whl")
             install("wheels/pypdf-4.3.1-py3-none-any.whl")
-            install("wheels/cryptography-42.0.8-0-cp312-cp312-android_24_arm64_v8a.whl")
-            install("wheels/cffi-1.17.1-1-cp312-cp312-android_24_arm64_v8a.whl")
             install("wheels/pycparser-2.22-py3-none-any.whl")
-            install("wheels/numpy-1.26.2-0-cp312-cp312-android_21_arm64_v8a.whl")
-            install("wheels/pillow-11.0.0-0-cp312-cp312-android_24_arm64_v8a.whl")
-            install("wheels/lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl")
+            if (targetAbi == "x86_64") {
+                install("wheels/cryptography-42.0.8-0-cp312-cp312-android_24_x86_64.whl")
+                install("wheels/cffi-1.17.1-1-cp312-cp312-android_24_x86_64.whl")
+                install("wheels/numpy-1.26.2-0-cp312-cp312-android_21_x86_64.whl")
+                install("wheels/pillow-11.0.0-0-cp312-cp312-android_24_x86_64.whl")
+                install("wheels/lxml-5.3.0-0-cp312-cp312-android_24_x86_64.whl")
+            } else {
+                install("wheels/cryptography-42.0.8-0-cp312-cp312-android_24_arm64_v8a.whl")
+                install("wheels/cffi-1.17.1-1-cp312-cp312-android_24_arm64_v8a.whl")
+                install("wheels/numpy-1.26.2-0-cp312-cp312-android_21_arm64_v8a.whl")
+                install("wheels/pillow-11.0.0-0-cp312-cp312-android_24_arm64_v8a.whl")
+                install("wheels/lxml-5.3.0-0-cp312-cp312-android_24_arm64_v8a.whl")
+            }
             install("wheels/python_pptx-0.6.23-py3-none-any.whl")
             install("wheels/python_docx-1.1.2-py3-none-any.whl")
             install("wheels/XlsxWriter-3.2.0-py3-none-any.whl")

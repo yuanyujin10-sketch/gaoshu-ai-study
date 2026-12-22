@@ -2,6 +2,8 @@
 .tools/
 .tmp/
 .android-user/
+.avd/
+.emulator-home/
 __pycache__/
 build-*.log
 android/.gradle/
@@ -16,6 +18,8 @@ android/app/src/main/python/seed/data/page_cache/
 android/app/src/main/python/data/
 android/app/src/main/assets/model-cn/
 render-*.log
+emulator*.log
+sdk*.log
 *.apk
 *.aab
 *.idsig

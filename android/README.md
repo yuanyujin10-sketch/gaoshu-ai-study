@@ -7,7 +7,7 @@
 已接入真实的 `v1.1.4-local` 后端、静态前端、本地独立账号、内置题库/知识库/题卡截图；
 APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实页面。
 
-**尚未在真机/模拟器上验证启动**（本机虚拟化未开启），且以下功能还在替换中：
+**尚未在真机/模拟器上验证启动**（主机 emulator 的 WHPX 启动崩溃、TCG 启动挂起），且以下功能还在替换中：
 
 - 教材逐页阅读已用预渲染页图解决；自定义 PDF 上传解析和自定义题库切题已接入原生 PdfRenderer + ML Kit OCR，但尚未真机验证
 - OCR 已接入 ML Kit 中文离线模型，但尚未真机验证
@@ -18,8 +18,8 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 当前 APK：
 `app/build/outputs/apk/debug/app-debug.apk`
 - 包名：`com.viberteach.gaoshu`
-- 版本：`0.9.0-poc`
-- ABI：arm64-v8a
+- 版本：`0.10.0-poc`
+- ABI：默认 arm64-v8a；`-PtargetAbi=x86_64` 可构建 x86_64 模拟器版（未验证）
 - 大小约 454 MB（含内置题卡截图、845 张教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型）
 
 ## 已完成的本地化改动
@@ -62,6 +62,7 @@ $env:GRADLE_USER_HOME='C:\dsww\toolchains\gradle-home'
 $env:TEMP='C:\dsww\gaoshu-android\.tmp'
 $env:TMP=$env:TEMP
 $env:GRADLE_OPTS='-Djava.io.tmpdir=C:\dsww\gaoshu-android\.tmp -Dfile.encoding=UTF-8'
+$env:GAOSHU_PYTHON='C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe'
 & 'C:\dsww\toolchains\gradle-8.7\bin\gradle.bat' :app:assembleDebug --no-daemon
 ```
 
@@ -69,7 +70,9 @@ $env:GRADLE_OPTS='-Djava.io.tmpdir=C:\dsww\gaoshu-android\.tmp -Dfile.encoding=U
 
 - Android 构建曾因用户目录下 `.android`/临时目录访问受限而失败；当前使用工作区内的
   `ANDROID_USER_HOME`、`TEMP/TMP`，不依赖用户目录。
-- 只构建 arm64-v8a；x86_64 原生依赖暂未打包。
+- 默认构建 arm64-v8a；如需 x86_64 模拟器版，加 `-PtargetAbi=x86_64`。x86_64 原生 wheel 已放入 `app/wheels/`，但 x86_64 构建与运行尚未验证。
+- `build.gradle.kts` 的 Chaquopy Python 路径可由 `GAOSHU_PYTHON` 覆盖；换机器时必须设置成该机的 Python 3.12。
+- 交接后继续开发的完整提示词见 `docs/交接提示词.md`。
 - 构建阶段仍需本机 Clash 代理（Gradle 插件/依赖下载）；代理端口写在
   `gradle.properties` 的 `systemProp.*` 中。
 - 大型内置资产 `app/src/main/python/seed/data/question_crops/`（约 269 MB）从主工程
