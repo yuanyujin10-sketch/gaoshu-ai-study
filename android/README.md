@@ -20,7 +20,7 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - 包名：`com.viberteach.gaoshu`
 - 版本：`0.10.0-poc`
 - ABI：默认 arm64-v8a；`-PtargetAbi=x86_64` 可构建 x86_64 模拟器版（未验证）
-- 本轮真机 APK：`D:\dsh\tmp\GaoshuAI-Android-0.10.0-arm64-debug.apk`
+- 本轮真机 APK：`D:\dswork\gaoshu-android\dist\GaoshuAI-Android-0.10.0-arm64-debug.apk`
 - 大小：356,323,199 字节；SHA-256：`28F2BAD10DD029A340589CDEB2D5333ED0E25567E3E034419A8CB0CD9B42C987`
 - 大小说明：包含题卡截图、845 张教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型及原生运行库
 
