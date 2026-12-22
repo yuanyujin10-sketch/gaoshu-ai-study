@@ -1,0 +1,109 @@
+package com.viberteach.gaoshu;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Rect;
+
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.concurrent.TimeUnit;
+
+public final class NativeBridge {
+    private static Context appContext;
+    private static TextRecognizer recognizer;
+    private static final Object OCR_LOCK = new Object();
+
+    private NativeBridge() {
+    }
+
+    public static void setContext(Context context) {
+        if (context != null) {
+            appContext = context.getApplicationContext();
+        }
+    }
+
+    /**
+     * Recognize Chinese/Latin text with ML Kit. Returns JSON:
+     * {"width":W,"height":H,"text":"...","lines":[{"text":"...","x0":..,"y0":..,"x1":..,"y1":..}]}
+     * The method is blocking and must be called from a worker thread.
+     */
+    public static String ocrImage(String path) {
+        if (appContext == null) {
+            return errorJson("context unavailable");
+        }
+        Bitmap bitmap = null;
+        try {
+            bitmap = BitmapFactory.decodeFile(path);
+            if (bitmap == null) {
+                return errorJson("cannot decode image");
+            }
+            InputImage image = InputImage.fromBitmap(bitmap, 0);
+            Text result;
+            synchronized (OCR_LOCK) {
+                if (recognizer == null) {
+                    recognizer = TextRecognition.getClient(
+                            new ChineseTextRecognizerOptions.Builder().build()
+                    );
+                }
+                result = Tasks.await(recognizer.process(image), 60, TimeUnit.SECONDS);
+            }
+            JSONObject root = new JSONObject();
+            root.put("width", bitmap.getWidth());
+            root.put("height", bitmap.getHeight());
+            JSONArray lines = new JSONArray();
+            StringBuilder allText = new StringBuilder();
+            for (Text.TextBlock block : result.getTextBlocks()) {
+                for (Text.Line line : block.getLines()) {
+                    String text = line.getText();
+                    if (text == null) {
+                        continue;
+                    }
+                    JSONObject item = new JSONObject();
+                    item.put("text", text);
+                    Rect box = line.getBoundingBox();
+                    if (box != null) {
+                        item.put("x0", box.left);
+                        item.put("y0", box.top);
+                        item.put("x1", box.right);
+                        item.put("y1", box.bottom);
+                    }
+                    lines.put(item);
+                    if (allText.length() > 0) {
+                        allText.append('\n');
+                    }
+                    allText.append(text);
+                }
+            }
+            root.put("lines", lines);
+            root.put("text", allText.toString());
+            return root.toString();
+        } catch (Exception e) {
+            return errorJson(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        } finally {
+            if (bitmap != null) {
+                bitmap.recycle();
+            }
+        }
+    }
+
+    private static String errorJson(String message) {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("error", message);
+            root.put("lines", new JSONArray());
+            root.put("text", "");
+            return root.toString();
+        } catch (Exception e) {
+            return "{\"error\":\"ocr_failed\",\"lines\":[],\"text\":\"\"}";
+        }
+    }
+}

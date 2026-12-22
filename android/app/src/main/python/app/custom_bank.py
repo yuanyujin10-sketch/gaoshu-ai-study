@@ -363,6 +363,32 @@ def _line_entries_from_pdf(page, scale: float) -> list[dict]:
 
 def _line_entries_from_ocr(img) -> list[dict]:
     try:
+        from . import mobile_native
+
+        native = mobile_native.ocr_entries(img)
+        if native:
+            native_out = []
+            for item in native:
+                text = _clean_text(str(item.get("text") or "")).strip()
+                if not text:
+                    continue
+                try:
+                    native_out.append(
+                        {
+                            "text": text,
+                            "x0": float(item["x0"]),
+                            "y0": float(item["y0"]),
+                            "x1": float(item["x1"]),
+                            "y1": float(item["y1"]),
+                        }
+                    )
+                except (KeyError, TypeError, ValueError):
+                    continue
+            if native_out:
+                return native_out
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         import numpy as np
         from .extract import _OCR_LOCK, _get_ocr
 

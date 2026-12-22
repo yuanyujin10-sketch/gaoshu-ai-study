@@ -11,8 +11,8 @@ android {
         applicationId = "com.viberteach.gaoshu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0-poc"
+        versionCode = 6
+        versionName = "0.6.0-poc"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -28,6 +28,10 @@ android {
             isMinifyEnabled = false
         }
     }
+}
+
+dependencies {
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 }
 
 chaquopy {

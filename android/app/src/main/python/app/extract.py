@@ -48,6 +48,14 @@ def _get_ocr():
 def _ocr_pil(img) -> str:
     """对一张 PIL 图片做整页 OCR，返回按原顺序拼接的文字。"""
     try:
+        from . import mobile_native
+
+        native_text = mobile_native.ocr_text(img)
+        if native_text:
+            return native_text
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         import numpy as np
 
         with _OCR_LOCK:

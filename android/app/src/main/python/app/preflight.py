@@ -240,11 +240,24 @@ def run_preflight(user: dict, deep: bool = False) -> dict:
     except Exception as e:  # noqa: BLE001
         items.append(_item("本机组件", "extractors", "资料解析组件", "fail", f"缺少依赖：{e}（请运行 update.cmd）"))
 
-    ocr_import_ok = False
+    ocr_available = False
+    ocr_name = "RapidOCR"
     try:
-        import rapidocr_onnxruntime  # noqa: F401
+        from . import mobile_native
 
-        ocr_import_ok = True
+        if mobile_native.native_available():
+            ocr_available = True
+            ocr_name = "Android ML Kit OCR"
+    except Exception:  # noqa: BLE001
+        pass
+    if not ocr_available:
+        try:
+            import rapidocr_onnxruntime  # noqa: F401
+
+            ocr_available = True
+        except Exception:  # noqa: BLE001
+            pass
+    if ocr_available:
         if deep:
             try:
                 from PIL import Image
@@ -255,14 +268,14 @@ def run_preflight(user: dict, deep: bool = False) -> dict:
                     text = _ocr_pil(img)
                 got = "42" in (text or "")
                 items.append(_item("本机组件", "ocr", "本地 OCR", "ok" if got else "fail",
-                                   "识别测试图：" + (text or "").strip()[:50] if got else "本地 OCR 没有读出测试图里的 42"))
+                                   "识别测试图：" + (text or "").strip()[:50] if got else f"{ocr_name} 没有读出测试图里的 42"))
             except Exception as e:  # noqa: BLE001
                 items.append(_item("本机组件", "ocr", "本地 OCR", "fail", f"OCR 测试失败：{e}"))
         else:
             items.append(_item("本机组件", "ocr", "本地 OCR", "ok",
-                               "RapidOCR 已安装；点击「一键检测全部」可真实识别一张测试图"))
-    except Exception:  # noqa: BLE001
-        items.append(_item("本机组件", "ocr", "本地 OCR", "fail", "RapidOCR 未安装；扫描版 PDF/图片无法本地识别"))
+                               f"{ocr_name} 可用；点击「一键检测全部」可真实识别一张测试图"))
+    else:
+        items.append(_item("本机组件", "ocr", "本地 OCR", "fail", "本地 OCR 未安装；扫描版 PDF/图片无法本地识别"))
 
     pdf_ok = False
     try:

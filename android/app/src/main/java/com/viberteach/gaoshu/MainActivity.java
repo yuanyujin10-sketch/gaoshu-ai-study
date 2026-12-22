@@ -1,38 +1,90 @@
 package com.viberteach.gaoshu;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.Log;
+import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import com.chaquo.python.Python;
 
+import org.json.JSONObject;
+
 import java.net.Socket;
+import java.util.ArrayList;
 
 public class MainActivity extends Activity {
     private static final String TAG = "GaoshuAndroid";
     private static final int PORT = 8765;
+    private static final int REQ_FILE_CHOOSER = 2001;
+    private static final int REQ_AUDIO_PERMISSION = 2002;
 
     private WebView web;
+    private ValueCallback<Uri[]> filePathCallback;
+    private SpeechRecognizer speechRecognizer;
+    private boolean pendingVoiceStart = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        NativeBridge.setContext(getApplicationContext());
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        web.addJavascriptInterface(new VoiceBridge(), "GaoshuNative");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(
+                    WebView view,
+                    ValueCallback<Uri[]> callback,
+                    WebChromeClient.FileChooserParams params
+            ) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                Intent intent;
+                try {
+                    intent = params.createIntent();
+                } catch (Exception e) {
+                    intent = new Intent(Intent.ACTION_GET_CONTENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                }
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "选择文件"), REQ_FILE_CHOOSER);
+                } catch (ActivityNotFoundException e) {
+                    filePathCallback = null;
+                    callback.onReceiveValue(null);
+                    return false;
+                }
+                return true;
             }
         });
         setContentView(web);
@@ -70,8 +122,218 @@ public class MainActivity extends Activity {
         waitThread.start();
     }
 
+    private class VoiceBridge {
+        @JavascriptInterface
+        public void postMessage(String json) {
+            try {
+                JSONObject object = new JSONObject(json);
+                String type = object.optString("type");
+                if ("voice-start".equals(type)) {
+                    runOnUiThread(MainActivity.this::handleVoiceStart);
+                } else if ("voice-stop".equals(type)) {
+                    runOnUiThread(MainActivity.this::handleVoiceStop);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "bad native voice message", e);
+            }
+        }
+    }
+
+    private void handleVoiceStart() {
+        if (speechRecognizer == null) {
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                dispatchVoiceError("本机没有可用的系统语音识别服务");
+                return;
+            }
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                @Override
+                public void onReadyForSpeech(Bundle params) {
+                    dispatchVoice("{\"type\":\"voice-state\",\"state\":\"listening\"}");
+                }
+
+                @Override
+                public void onBeginningOfSpeech() {
+                }
+
+                @Override
+                public void onRmsChanged(float rmsdB) {
+                }
+
+                @Override
+                public void onBufferReceived(byte[] buffer) {
+                }
+
+                @Override
+                public void onEndOfSpeech() {
+                }
+
+                @Override
+                public void onError(int error) {
+                    dispatchVoiceError(voiceErrorMessage(error));
+                }
+
+                @Override
+                public void onResults(Bundle results) {
+                    ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    String text = "";
+                    if (matches != null && !matches.isEmpty() && matches.get(0) != null) {
+                        text = matches.get(0).trim();
+                    }
+                    if (text.isEmpty()) {
+                        dispatchVoiceError("没有识别出文字，请靠近麦克风再说一次");
+                    } else {
+                        try {
+                            JSONObject payload = new JSONObject();
+                            payload.put("type", "voice-result");
+                            payload.put("text", text);
+                            dispatchVoice(payload.toString());
+                        } catch (Exception e) {
+                            dispatchVoiceError("语音结果处理失败");
+                        }
+                    }
+                }
+
+                @Override
+                public void onPartialResults(Bundle partialResults) {
+                }
+
+                @Override
+                public void onEvent(int eventType, Bundle params) {
+                }
+            });
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingVoiceStart = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO_PERMISSION);
+            return;
+        }
+        startVoiceRecognition();
+    }
+
+    private void startVoiceRecognition() {
+        if (speechRecognizer == null) {
+            dispatchVoiceError("语音识别组件不可用");
+            return;
+        }
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        speechRecognizer.startListening(intent);
+        dispatchVoice("{\"type\":\"voice-state\",\"state\":\"listening\"}");
+    }
+
+    private void handleVoiceStop() {
+        if (speechRecognizer != null) {
+            speechRecognizer.stopListening();
+        }
+    }
+
+    private String voiceErrorMessage(int error) {
+        switch (error) {
+            case SpeechRecognizer.ERROR_NO_MATCH:
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
+                return "没有听到声音，请再说一次";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                return "没有麦克风权限";
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
+                return "系统语音识别服务暂时不可用";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
+                return "语音识别正在忙，请稍后再试";
+            case SpeechRecognizer.ERROR_AUDIO:
+                return "麦克风录音失败";
+            default:
+                return "语音识别失败，请检查系统语音服务或麦克风";
+        }
+    }
+
+    private void dispatchVoiceError(String message) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("type", "voice-error");
+            payload.put("message", message);
+            dispatchVoice(payload.toString());
+        } catch (Exception e) {
+            Log.w(TAG, "voice error payload failed", e);
+        }
+    }
+
+    private void dispatchVoice(String json) {
+        if (web == null) {
+            return;
+        }
+        String quoted = JSONObject.quote(json);
+        runOnUiThread(() -> {
+            if (web != null) {
+                web.evaluateJavascript(
+                        "window.__gaoshuNativeDispatch && window.__gaoshuNativeDispatch(" + quoted + ");",
+                        null
+                );
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_FILE_CHOOSER) {
+            return;
+        }
+        Uri[] results = null;
+        if (resultCode == RESULT_OK && data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                results = new Uri[clip.getItemCount()];
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    results[i] = clip.getItemAt(i).getUri();
+                }
+            } else if (data.getData() != null) {
+                results = new Uri[]{data.getData()};
+            }
+        }
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_AUDIO_PERMISSION) {
+            return;
+        }
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (pendingVoiceStart) {
+            pendingVoiceStart = false;
+            if (granted) {
+                startVoiceRecognition();
+            } else {
+                dispatchVoiceError("没有麦克风权限，请在系统设置中允许本应用使用麦克风");
+            }
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        if (speechRecognizer != null) {
+            speechRecognizer.destroy();
+            speechRecognizer = null;
+        }
         if (web != null) {
             web.destroy();
             web = null;

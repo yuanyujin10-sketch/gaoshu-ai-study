@@ -157,6 +157,32 @@
 <div id="toast" class="toast hidden"></div>
 <div id="modal-root"></div>
 <div id="child-modal-root"></div>
+<script>
+  /* Android WebView shim: reuse the desktop VoiceBridge message protocol. */
+  (function () {
+    if (!window.GaoshuNative || (window.chrome && window.chrome.webview)) return;
+    var listeners = [];
+    window.chrome = window.chrome || {};
+    window.chrome.webview = {
+      postMessage: function (obj) {
+        try { window.GaoshuNative.postMessage(JSON.stringify(obj || {})); } catch (e) { /* ignore */ }
+      },
+      addEventListener: function (type, callback) {
+        if (type === 'message' && typeof callback === 'function') listeners.push(callback);
+      }
+    };
+    window.__gaoshuNativeDispatch = function (payload) {
+      var data = payload;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch (e) { return; }
+      }
+      var event = { data: data };
+      for (var i = 0; i < listeners.length; i++) {
+        try { listeners[i](event); } catch (e) { /* ignore listener failure */ }
+      }
+    };
+  })();
+</script>
 <script src="/static/app.js?v=20261221-23"></script>
 </body>
 </html>

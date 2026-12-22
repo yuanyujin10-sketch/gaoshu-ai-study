@@ -433,6 +433,36 @@ _solution_templates: list[tuple[str, np.ndarray]] | None = None
 _solution_templates_lock = threading.Lock()
 
 
+def _native_solution_marker(img: np.ndarray) -> float | None:
+    """Fallback for Android: use ML Kit lines when OpenCV/RapidOCR are unavailable."""
+    try:
+        from PIL import Image
+        from . import mobile_native
+
+        entries = mobile_native.ocr_entries(Image.fromarray(img))
+    except Exception:  # noqa: BLE001
+        return None
+    if not entries:
+        return None
+    h, w = img.shape[:2]
+    candidates: list[float] = []
+    for item in entries:
+        text = re.sub(r"\s+", "", str(item.get("text") or ""))
+        if not QUESTION_SPLIT_RE.match(text):
+            continue
+        try:
+            x0 = float(item.get("x0"))
+            y0 = float(item.get("y0"))
+        except (TypeError, ValueError):
+            continue
+        if y0 < max(18.0, h * 0.025):
+            continue
+        if x0 > w * 0.36:
+            continue
+        candidates.append(y0)
+    return min(candidates) if candidates else None
+
+
 def _get_solution_templates() -> list[tuple[str, np.ndarray]]:
     global _solution_templates
     if _solution_templates is None:
@@ -556,10 +586,19 @@ def question_image(card_id: str) -> bool:
         return False
     h, w = img.shape[:2]
     # 绝大多数题卡用模板就能定位“解/证”，不用等整图 OCR。
-    fast = _fast_solution_marker(img)
+    fast = None
+    try:
+        fast = _fast_solution_marker(img)
+    except Exception:  # noqa: BLE001
+        fast = None
     if fast is not None:
         top = max(1, int(fast[1]) - 8)
         if top >= 20 and _save_question_image(card_id, img, top, f"template:{fast[3]}"):
+            return True
+    native_y = _native_solution_marker(img)
+    if native_y is not None:
+        top = max(1, int(native_y) - 8)
+        if top >= 20 and _save_question_image(card_id, img, top, "mlkit"):
             return True
     result = None
     try:

@@ -10,17 +10,17 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 **尚未在真机/模拟器上验证启动**（本机虚拟化未开启），且以下功能还在替换中：
 
 - 教材逐页阅读已用预渲染页图解决；但自定义 PDF 上传/切题仍需原生 PDF 渲染桥
-- OCR（RapidOCR/onnxruntime 无 Android wheel）
-- 语音输入（vosk 无 Android wheel）
-- 模拟卷抽题需要的题目/解析拆分图（OpenCV/RapidOCR 无 Android wheel）；PDF 生成器已有 Pillow 降级版
-- 自定义题库 PDF 切题、旧版 `.doc/.ppt` 转换
+- OCR 已接入 ML Kit 中文离线模型，但尚未真机验证
+- 语音已接入系统 `SpeechRecognizer`，但离线质量取决于设备的离线语音模型
+- 模拟卷抽题需要的题目/解析拆分图现在会尝试用 ML Kit OCR 生成，但尚未真机验证；PDF 生成器已有 Pillow 降级版
+- 旧版 `.doc/.ppt` 转换
 
 当前 APK：
 `app/build/outputs/apk/debug/app-debug.apk`
 - 包名：`com.viberteach.gaoshu`
-- 版本：`0.4.0-poc`
+- 版本：`0.6.0-poc`
 - ABI：arm64-v8a
-- 大小约 382 MB（含内置题卡截图和 845 张教材/习题页图）
+- 大小约 399 MB（含内置题卡截图、845 张教材/习题页图、ML Kit OCR 模型）
 
 ## 已完成的本地化改动
 
@@ -32,6 +32,8 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - 静态前端、题库、知识库、AI 提示词、题卡截图已纳入 Android Python 资源。
 - 预渲染 442 页教材 + 403 页习题全解，接入题卡原书页和知识点拼页；不依赖 `pypdfium2`。
 - 模拟卷 PDF 生成加入 Pillow 图片 PDF 降级实现；无 PyMuPDF 时仍可写 PDF。
+- `MainActivity` 增加文件选择器、返回键、麦克风权限和系统 `SpeechRecognizer` 语音桥。
+- 新增 ML Kit 中文 OCR（`NativeBridge.ocrImage`）并接入资料解析、自定义题库 OCR、题卡拆题标记和自检。
 - Pydantic 使用 v1；现有少量 `.model_dump()` 已兼容改成 `.dict()`。
 - 纯 Python 与 Android 原生 wheel 都放在 `app/wheels/`，构建时不访问 PyPI。
 
