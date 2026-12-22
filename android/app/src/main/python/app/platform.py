@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from pathlib import Path
 
+from . import android_cloud
 from .config import DATA_DIR, SESSION_DAYS
 from .db import connect
 from .deps import public_user
@@ -73,6 +75,35 @@ class LocalTokenStore:
         pass
 
 
+_account_sync_lock = threading.Lock()
+_account_sync_started = False
+
+
+def trigger_account_sync() -> None:
+    """One background mirror of local accounts to the 8100 account service."""
+    global _account_sync_started
+    if not android_cloud.enabled():
+        return
+    with _account_sync_lock:
+        if _account_sync_started:
+            return
+        _account_sync_started = True
+
+    def run() -> None:
+        global _account_sync_started
+        try:
+            with connect() as conn:
+                rows = conn.execute("SELECT * FROM users WHERE is_admin = 0").fetchall()
+            android_cloud.push_accounts(rows)
+        except Exception:
+            pass
+        finally:
+            with _account_sync_lock:
+                _account_sync_started = False
+
+    threading.Thread(target=run, name="gaoshu-account-sync", daemon=True).start()
+
+
 class PlatformService:
     def __init__(self, store: LocalTokenStore | None = None):
         self.store = store or LocalTokenStore()
@@ -113,15 +144,48 @@ class PlatformService:
         return public_user(user)
 
     def _authenticate(self, username: str, password: str) -> dict:
+        username = (username or "").strip()
         with connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM users WHERE username = ?", ((username or "").strip(),)
-            ).fetchone()
-        if not row or not verify_password(password or "", row["password_hash"]):
-            raise PlatformError("bad_credentials", "用户名或密码错误", 401)
-        if row["is_admin"]:
+            row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        local_ok = bool(row) and verify_password(password or "", row["password_hash"])
+        if local_ok:
+            if row["is_admin"]:
+                raise PlatformError("admin_not_allowed", "本地版不接受管理员账号登录", 403)
+            return public_user(row)
+        # 本机数据被清掉/换设备后，用 8100 上的同一账号恢复本机账号。
+        if android_cloud.enabled():
+            cloud_user = android_cloud.verify_account(username, password or "")
+            if cloud_user:
+                row = self._ensure_local_cloud_user(username, password or "")
+                return public_user(row)
+        if row and row["is_admin"]:
             raise PlatformError("admin_not_allowed", "本地版不接受管理员账号登录", 403)
-        return public_user(row)
+        raise PlatformError("bad_credentials", "用户名或密码错误", 401)
+
+    def _ensure_local_cloud_user(self, username: str, password: str):
+        """用云端验证通过的账号重建本机用户；只保存本机密码摘要，不保存明文。"""
+        with connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+            if row:
+                if row["is_admin"]:
+                    raise PlatformError("admin_not_allowed", "本地版不接受管理员账号登录", 403)
+                conn.execute(
+                    "UPDATE users SET password_hash = ?, last_login_at = ? WHERE id = ?",
+                    (hash_password(password), now_iso(), row["id"]),
+                )
+                conn.commit()
+                return conn.execute("SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone()
+            code = new_referral_code()
+            while conn.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
+                code = new_referral_code()
+            cur = conn.execute(
+                "INSERT INTO users (username, password_hash, email, recovery_question, "
+                "recovery_answer_hash, is_admin, referral_code, plan, created_at) "
+                "VALUES (?, ?, NULL, NULL, NULL, 0, ?, 'forever', ?)",
+                (username, hash_password(password), code, now_iso()),
+            )
+            conn.commit()
+            return conn.execute("SELECT * FROM users WHERE id = ?", (int(cur.lastrowid),)).fetchone()
 
     def login(self, payload: dict) -> dict:
         return self._authenticate(payload.get("username", ""), payload.get("password", ""))
@@ -160,6 +224,14 @@ class PlatformService:
             user_id = int(cur.lastrowid)
             conn.commit()
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        # Mirror to the 8100 account service in the background. Offline
+        # registration still works; the next app launch retries in bulk.
+        threading.Thread(
+            target=android_cloud.push_account,
+            args=(row,),
+            name="gaoshu-account-push",
+            daemon=True,
+        ).start()
         return public_user(row)
 
     def start_local_session(self, server_user: dict) -> tuple[str, dict]:

@@ -1491,6 +1491,12 @@ function bindAuth() {
         stopPlatformRegistrationPolling();
         $('#login-form').classList.add('hidden');
         $('#register-form').classList.add('hidden');
+        // Android 本地版不再用“先分享才能注册”；账号会在联网时同步到官网。
+        if (window.GaoshuNative) {
+          $('#platform-reg-panel').classList.add('hidden');
+          platformShowRegisterForm();
+          return;
+        }
         $('#platform-reg-panel').classList.remove('hidden');
         platformStartRegistration();
         return;
@@ -1498,7 +1504,7 @@ function bindAuth() {
       stopPlatformRegistrationPolling();
       $('#platform-reg-panel').classList.add('hidden');
       $('#login-form').classList.toggle('hidden', name !== 'login');
-      if (!state.platformMode) $('#register-form').classList.toggle('hidden', name !== 'register');
+      $('#register-form').classList.toggle('hidden', name !== 'register');
     };
   });
 
@@ -1666,8 +1672,17 @@ function buildSidebar() {
     '<img src="/static/intro/qq-group.png?v=2" alt="QQ群二维码"></a>' +
     '<div class="sidebar-qq-text"><strong>加入QQ群</strong><span>617896063</span><small>扫码进群</small></div>' +
     '</div>';
+  const recommend = '<div style="margin:12px 14px;padding:12px;border-radius:12px;background:linear-gradient(135deg,#eef2ff,#f5f3ff);font-size:12px;line-height:1.65;color:#4b5563">' +
+    '<strong style="display:block;color:#243b8f;margin-bottom:3px">推荐给同学</strong>' +
+    '觉得好用的话，欢迎把高数 AI 学习包推荐给身边正在备考高数的朋友。' +
+    '</div>';
+  const donate = '<div style="margin:0 14px 24px;padding:14px;border-radius:14px;background:#fff;border:1px solid #e5e7eb;text-align:center">' +
+    '<strong style="display:block;color:#243b8f;margin-bottom:4px">支持作者</strong>' +
+    '<img src="/static/donate-wechat.jpg" alt="微信打赏二维码" style="width:180px;max-width:100%;border-radius:8px;margin:6px auto;display:block">' +
+    '<p style="font-size:11px;line-height:1.65;color:#6b7280;text-align:left;margin:8px 0 0">做这个软件熬了三个通宵，也烧了不少 Token。如果它用着舒服、对你有帮助，欢迎扫码打赏支持后续维护；如果收支平衡，还会继续做更多系列作品。</p>' +
+    '</div>';
   sb.innerHTML = main +
-    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>' + qq;
+    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>' + recommend + qq + donate;
   $$('.nav-item', sb).forEach((b) => {
     b.onclick = () => { sb.classList.remove('open'); showView(b.dataset.view); };
   });

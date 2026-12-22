@@ -5,6 +5,7 @@ plugins {
 
 // Default is the phone/tablet build; pass -PtargetAbi=x86_64 for an emulator build.
 val targetAbi = (findProperty("targetAbi") as String?) ?: "arm64-v8a"
+val androidSyncToken = System.getenv("GAOSHU_ANDROID_SYNC_TOKEN") ?: ""
 
 android {
     namespace = "com.viberteach.gaoshu"
@@ -14,11 +15,16 @@ android {
         applicationId = "com.viberteach.gaoshu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 11
-        versionName = "0.10.0"
+        versionCode = 12
+        versionName = "0.10.1"
         ndk {
             abiFilters += listOf(targetAbi)
         }
+        buildConfigField("String", "ANDROID_SYNC_TOKEN", "\"$androidSyncToken\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

@@ -1,20 +1,28 @@
-# Android 0.10.0 发行说明
+# Android 0.10.1 发行说明
 
 ## 产物
 
 - 包名：`com.viberteach.gaoshu`
-- 版本：`0.10.0`，versionCode `11`
+- 版本：`0.10.1`，versionCode `12`
 - ABI：`arm64-v8a`
 - 最低系统：Android 7.0（API 24）
-- 文件：`dist/GaoshuAI-Android-0.10.0.apk`
-- 大小：354,461,903 字节（约 338 MiB）
-- SHA-256：`5F9BE660ED73755B6C5111F60AC8295B2B0D3D8679D48AFE2B4037143219CF9B`
+- 文件：`dist/GaoshuAI-Android-0.10.1.apk`
+- 大小：354,560,207 字节（约 338 MiB）
+- SHA-256：`C481BB84B8331A2E533339E81AD5805369FE6956612AEE06225D31DBD7926C84`
 - 签名：正式 release 签名，APK Signature Scheme v2 + v3；证书 `CN=Gaoshu AI, OU=Gaoshu, O=Gaoshu, L=Shanghai, ST=Shanghai, C=CN`，RSA 4096。
 
 ## 官网发行地址
 
-- 下载页：`https://viberteach.com/static/intro/android-0.10.0.html`
-- APK：`https://viberteach.com/downloads/GaoshuAI-Android-0.10.0-release.apk`
+- 下载页：`https://viberteach.com/static/intro/android-0.10.1.html`
+- APK：`https://viberteach.com/downloads/GaoshuAI-Android-0.10.1-release.apk`
+
+## 0.10.1 更新
+
+- 本地账号会在联网时镜像到 8100 账号服务，后台用户列表可以看到 Android 注册用户。
+- 本机数据丢失/换设备后，登录会尝试用云端账号验证并重建本机账号（仍需原密码）。
+- Android 注册不再显示“先分享才能注册”的旧面板，注册直接进行；旧的分享门槛不再作为 Android 注册条件。
+- 侧栏新增“推荐给同学”提示和左下角“支持作者”微信打赏二维码模块。
+- API Key 和学习数据仍只保存在本机，不会随账号同步上传。
 
 官网 `/intro` 下载页已经加上「下载 Android 版」按钮，指向独立下载页；Windows 下载按钮保持不变。目前还没有发公告，也没有在站内做额外推广。
 

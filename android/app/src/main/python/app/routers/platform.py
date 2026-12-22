@@ -46,6 +46,7 @@ def platform_build():
 
 @router.get("/session")
 def platform_session():
+    platform.trigger_account_sync()
     svc = platform.service()
     try:
         svc.health()

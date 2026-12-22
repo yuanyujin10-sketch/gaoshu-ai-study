@@ -16,13 +16,14 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - 本轮只验证了 arm64-v8a 真机；x86_64 构建选项保留但未在本轮实际运行
 
 当前正式发行 APK：
-`dist/GaoshuAI-Android-0.10.0.apk`
+`dist/GaoshuAI-Android-0.10.1.apk`
 - 包名：`com.viberteach.gaoshu`
-- 版本：`0.10.0`（versionCode 11）
+- 版本：`0.10.1`（versionCode 12）
 - ABI：arm64-v8a；`-PtargetAbi=x86_64` 的模拟器构建选项保留但未验证
-- 官网下载页：`https://viberteach.com/static/intro/android-0.10.0.html`
-- 官网直链：`https://viberteach.com/downloads/GaoshuAI-Android-0.10.0-release.apk`
-- 大小：354,461,903 字节；SHA-256：`5F9BE660ED73755B6C5111F60AC8295B2B0D3D8679D48AFE2B4037143219CF9B`
+- 官网下载页：`https://viberteach.com/static/intro/android-0.10.1.html`
+- 官网直链：`https://viberteach.com/downloads/GaoshuAI-Android-0.10.1-release.apk`
+- 大小：354,560,207 字节；SHA-256：`C481BB84B8331A2E533339E81AD5805369FE6956612AEE06225D31DBD7926C84`
+- 0.10.1 新增：联网时镜像本地账号到 8100 后台、本机数据丢失后可用云端账号恢复、Android 注册不显示“先分享”面板、侧栏推荐语与微信打赏模块。
 - 签名：本机正式 release 签名（v2/v3；证书 `CN=Gaoshu AI`）；签名文件和密码不提交 Git
 - 大小说明：包含题卡截图、845 张教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型及原生运行库
 
