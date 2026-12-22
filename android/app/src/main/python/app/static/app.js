@@ -2939,6 +2939,21 @@ async function downloadAuthFile(url, filename) {
     const res = await fetch(url, { headers: { Authorization: 'Bearer ' + state.token } });
     if (!res.ok) throw new Error('文件下载失败');
     const blob = await res.blob();
+    if (window.GaoshuNative && window.GaoshuNative.openFileBase64) {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      window.GaoshuNative.openFileBase64(
+        btoa(binary),
+        String(filename || 'download.pdf'),
+        blob.type || 'application/octet-stream'
+      );
+      toast('文件已交给系统打开', 'success');
+      return;
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = String(filename || 'download.pdf').replace(/[\\/:*?"<>|]/g, '_');

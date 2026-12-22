@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.util.Base64;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
@@ -20,11 +21,16 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import androidx.core.content.FileProvider;
 
 import com.chaquo.python.Python;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.net.Socket;
 import java.util.ArrayList;
 
@@ -136,6 +142,42 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 Log.w(TAG, "bad native voice message", e);
             }
+        }
+
+        @JavascriptInterface
+        public void openFileBase64(String base64, String filename, String mime) {
+            runOnUiThread(() -> openBase64File(base64, filename, mime));
+        }
+    }
+
+    private void openBase64File(String base64, String filename, String mime) {
+        try {
+            String safe = filename == null ? "" : filename.trim();
+            safe = safe.replaceAll("[^\\p{L}\\p{N}._-]", "_");
+            if (safe.isEmpty()) {
+                safe = "download.pdf";
+            }
+            if (safe.length() > 120) {
+                safe = safe.substring(safe.length() - 120);
+            }
+            String type = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime.trim();
+            byte[] bytes = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
+            File dir = new File(getCacheDir(), "shared");
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IllegalStateException("无法创建缓存目录");
+            }
+            File file = new File(dir, safe);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write(bytes);
+            }
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, type);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(Intent.createChooser(intent, "打开文件"));
+        } catch (Exception e) {
+            Log.e(TAG, "open downloaded file failed", e);
+            Toast.makeText(this, "没有可打开该文件的阅读器，或文件保存失败", Toast.LENGTH_LONG).show();
         }
     }
 

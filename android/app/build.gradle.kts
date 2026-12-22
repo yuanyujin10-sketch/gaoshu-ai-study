@@ -11,8 +11,8 @@ android {
         applicationId = "com.viberteach.gaoshu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.7.0-poc"
+        versionCode = 8
+        versionName = "0.8.0-poc"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -32,6 +32,14 @@ android {
 
 dependencies {
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("androidx.core:core:1.13.1")
+}
+
+configurations.all {
+    // Kotlin 1.8's main stdlib already contains the JDK7/JDK8 classes. The old
+    // transitive kotlin-stdlib-jdk7/jdk8 1.6.21 jars conflict with ML Kit's 1.8.22 stdlib.
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk7")
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk8")
 }
 
 chaquopy {
