@@ -6,6 +6,9 @@ build-poc*.log
 android/.gradle/
 android/**/build/
 android/local.properties
+android/app/pip-metadata-*/
+android/app/pip-unpack-*/
+android/app/src/main/python/__pycache__/
 *.apk
 *.aab
 *.idsig
