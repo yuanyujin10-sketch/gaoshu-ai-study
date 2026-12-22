@@ -1,0 +1,11 @@
+# Local build output and toolchain artifacts
+android/.gradle/
+android/**/build/
+android/local.properties
+*.apk
+*.aab
+*.idsig
+captures/
+
+# Reference worktree is not part of the Android project
+reference/
