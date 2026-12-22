@@ -115,6 +115,15 @@ def source_page_image(user_id: int, source_id: int, page_no: int) -> tuple[bytes
     if ext != ".pdf":
         return None, ""
     try:
+        from . import mobile_native
+
+        if mobile_native.native_available():
+            rendered = mobile_native.render_pdf_page(p, page_no, 1.7)
+            if rendered:
+                return rendered, "image/jpeg"
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         import pymupdf
     except Exception:  # noqa: BLE001
         return None, ""
@@ -608,6 +617,10 @@ def _slice_pdf(data: bytes, cfg: dict | None = None) -> list[dict]:
     try:
         import pymupdf
     except Exception as e:  # noqa: BLE001
+        from . import mobile_native
+
+        if mobile_native.native_available():
+            return _slice_pdf_native(data, cfg)
         raise CustomBankError("缺少 PyMuPDF，无法读取 PDF 页面") from e
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
@@ -652,6 +665,48 @@ def _slice_pdf(data: bytes, cfg: dict | None = None) -> list[dict]:
     return items
 
 
+def _slice_pdf_native(data: bytes, cfg: dict | None = None) -> list[dict]:
+    """Android fallback: PdfRenderer images + ML Kit OCR (no PyMuPDF)."""
+    from . import mobile_native
+
+    path = None
+    items: list[dict] = []
+    last: dict | None = None
+    skip_answers = False
+    try:
+        path = mobile_native.write_temp_pdf(data)
+        page_count = mobile_native.pdf_page_count(path)
+        if page_count <= 0:
+            raise CustomBankError("PDF 无法打开或已加密")
+        for page_no in range(1, min(page_count, MAX_CUSTOM_PAGES) + 1):
+            if len(items) >= MAX_CUSTOM_ITEMS:
+                break
+            img = mobile_native.render_pdf_page_pil(path, page_no, 1.7)
+            if img is None:
+                continue
+            lines = _line_entries_from_ocr(img)
+            starts = sum(1 for line in lines if _question_start(line["text"]))
+            if cfg and starts < 2 and len(lines) >= 6:
+                ranges = _vision_question_ranges(img, cfg)
+                if len(ranges) >= 2:
+                    new_items = _items_from_vision(img, ranges, lines, page_no)
+                    if new_items:
+                        items.extend(new_items)
+                        last = new_items[-1]
+                        continue
+            new_items, last, skip_answers = _items_from_page(
+                img, lines, page_no, last, skip_answers
+            )
+            items.extend(new_items)
+        return items
+    finally:
+        if path:
+            try:
+                Path(path).unlink()
+            except OSError:
+                pass
+
+
 def _slice_image(data: bytes, cfg: dict | None = None) -> list[dict]:
     try:
         img = Image.open(io.BytesIO(data)).convert("RGB")
@@ -682,7 +737,23 @@ def source_file_page_count(filename: str, data: bytes) -> int:
             doc.close()
             return n
         except Exception:  # noqa: BLE001
-            return 0
+            pass
+        path = None
+        try:
+            from . import mobile_native
+
+            if mobile_native.native_available():
+                path = mobile_native.write_temp_pdf(data)
+                return mobile_native.pdf_page_count(path)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            if path:
+                try:
+                    Path(path).unlink()
+                except OSError:
+                    pass
+        return 0
     return 0
 
 

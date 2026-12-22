@@ -98,6 +98,37 @@ def _ocr_image(data: bytes, vision_ocr=None) -> str:
     return text
 
 
+def _ocr_pdf_pages_native(data: bytes, pages: list[str], need: list[int], vision_ocr=None) -> None:
+    from . import mobile_native
+
+    if not mobile_native.native_available():
+        return
+    path = None
+    try:
+        path = mobile_native.write_temp_pdf(data)
+        for idx in need[:MAX_OCR_PAGES]:
+            img = mobile_native.render_pdf_page_pil(path, idx + 1, 1.5)
+            if img is None:
+                continue
+            text = _ocr_pil(img)
+            if len(text.strip()) < 5 and vision_ocr:
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                fallback = _vision_fallback(vision_ocr, buf.getvalue(), "image/png")
+                if len(fallback) > len(text.strip()):
+                    text = fallback
+            if len(text.strip()) > len((pages[idx] or "").strip()):
+                pages[idx] = text
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        if path:
+            try:
+                Path(path).unlink()
+            except OSError:
+                pass
+
+
 def _ocr_pdf_pages(data: bytes, pages: list[str], vision_ocr=None) -> None:
     """补全没有文字层的 PDF 页：逐页渲染 -> 本地 OCR -> 视觉模型兜底。"""
     need = [i for i, t in enumerate(pages) if len((t or "").strip()) < 12]
@@ -106,6 +137,7 @@ def _ocr_pdf_pages(data: bytes, pages: list[str], vision_ocr=None) -> None:
     try:
         import pypdfium2 as pdfium
     except Exception:  # noqa: BLE001
+        _ocr_pdf_pages_native(data, pages, need, vision_ocr)
         return
     try:
         doc = pdfium.PdfDocument(io.BytesIO(data))

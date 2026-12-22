@@ -3,7 +3,11 @@ package com.viberteach.gaoshu;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.pdf.PdfRenderer;
+import android.os.ParcelFileDescriptor;
 
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
@@ -15,12 +19,15 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.concurrent.TimeUnit;
 
 public final class NativeBridge {
     private static Context appContext;
     private static TextRecognizer recognizer;
     private static final Object OCR_LOCK = new Object();
+    private static final Object PDF_LOCK = new Object();
 
     private NativeBridge() {
     }
@@ -89,6 +96,103 @@ public final class NativeBridge {
         } catch (Exception e) {
             return errorJson(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         } finally {
+            if (bitmap != null) {
+                bitmap.recycle();
+            }
+        }
+    }
+
+    public static int pdfPageCount(String path) {
+        ParcelFileDescriptor descriptor = null;
+        PdfRenderer renderer = null;
+        try {
+            descriptor = ParcelFileDescriptor.open(new File(path), ParcelFileDescriptor.MODE_READ_ONLY);
+            synchronized (PDF_LOCK) {
+                renderer = new PdfRenderer(descriptor);
+                return renderer.getPageCount();
+            }
+        } catch (Exception e) {
+            return 0;
+        } finally {
+            if (renderer != null) {
+                try {
+                    renderer.close();
+                } catch (Exception ignored) {
+                }
+            }
+            if (descriptor != null) {
+                try {
+                    descriptor.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Render one zero-based PDF page to JPEG. Returns false on any failure
+     * (encrypted PDFs, invalid page index, invalid scale, read-only output).
+     */
+    public static boolean renderPdfPageToJpeg(
+            String pdfPath,
+            int pageIndex,
+            double scale,
+            String outPath
+    ) {
+        if (scale <= 0 || scale > 6) {
+            return false;
+        }
+        ParcelFileDescriptor descriptor = null;
+        PdfRenderer renderer = null;
+        PdfRenderer.Page page = null;
+        Bitmap bitmap = null;
+        try {
+            descriptor = ParcelFileDescriptor.open(new File(pdfPath), ParcelFileDescriptor.MODE_READ_ONLY);
+            synchronized (PDF_LOCK) {
+                renderer = new PdfRenderer(descriptor);
+                if (pageIndex < 0 || pageIndex >= renderer.getPageCount()) {
+                    return false;
+                }
+                page = renderer.openPage(pageIndex);
+                int width = (int) Math.ceil(page.getWidth() * scale);
+                int height = (int) Math.ceil(page.getHeight() * scale);
+                if (width <= 0 || height <= 0 || width > 12000 || height > 16000) {
+                    return false;
+                }
+                bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bitmap);
+                canvas.drawColor(Color.WHITE);
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+            }
+            File out = new File(outPath);
+            File parent = out.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                return false;
+            }
+            try (FileOutputStream stream = new FileOutputStream(out)) {
+                return bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream);
+            }
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (page != null) {
+                try {
+                    page.close();
+                } catch (Exception ignored) {
+                }
+            }
+            if (renderer != null) {
+                try {
+                    renderer.close();
+                } catch (Exception ignored) {
+                }
+            }
+            if (descriptor != null) {
+                try {
+                    descriptor.close();
+                } catch (Exception ignored) {
+                }
+            }
             if (bitmap != null) {
                 bitmap.recycle();
             }

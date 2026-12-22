@@ -1,6 +1,7 @@
 """Python access to Android native capabilities (ML Kit OCR and later PDF/voice)."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import tempfile
@@ -80,3 +81,65 @@ def ocr_text(image) -> str:
         if line:
             lines.append(line)
     return "\n".join(lines)
+
+
+def _pdf_temp_path(suffix: str) -> str:
+    base = Path(os.environ.get("HOME") or tempfile.gettempdir()) / "pdf_tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    fd, path = tempfile.mkstemp(prefix="pdf_", suffix=suffix, dir=str(base))
+    os.close(fd)
+    return path
+
+
+def write_temp_pdf(data: bytes) -> str:
+    path = _pdf_temp_path(".pdf")
+    Path(path).write_bytes(data)
+    return path
+
+
+def pdf_page_count(path) -> int:
+    try:
+        bridge = _get_bridge()
+        return int(bridge.pdfPageCount(str(path)))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def render_pdf_page(path, page_no: int, scale: float = 1.7) -> bytes | None:
+    """Render a 1-based PDF page to JPEG on Android; returns None on failure."""
+    if int(page_no) < 1:
+        return None
+    try:
+        bridge = _get_bridge()
+    except Exception:  # noqa: BLE001
+        return None
+    out_path = None
+    try:
+        out_path = _pdf_temp_path(".jpg")
+        ok = bridge.renderPdfPageToJpeg(str(path), int(page_no) - 1, float(scale), out_path)
+        if not ok:
+            return None
+        data = Path(out_path).read_bytes()
+        return data if data else None
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        if out_path:
+            try:
+                Path(out_path).unlink()
+            except OSError:
+                pass
+
+
+def render_pdf_page_pil(path, page_no: int, scale: float = 1.7):
+    data = render_pdf_page(path, page_no, scale)
+    if not data:
+        return None
+    try:
+        from PIL import Image
+
+        image = Image.open(io.BytesIO(data))
+        image.load()
+        return image.convert("RGB")
+    except Exception:  # noqa: BLE001
+        return None
