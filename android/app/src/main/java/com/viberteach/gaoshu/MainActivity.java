@@ -18,6 +18,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -67,11 +68,25 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        // Local FastAPI assets change with each APK update; never let the
+        // WebView reuse an older cached index.html/app.js.
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.addJavascriptInterface(new VoiceBridge(), "GaoshuNative");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return openExternalUrlIfNeeded(request.getUrl().toString());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return openExternalUrlIfNeeded(url);
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -192,6 +207,30 @@ public class MainActivity extends Activity {
             Log.e(TAG, "open downloaded file failed", e);
             Toast.makeText(this, "没有可打开该文件的阅读器，或文件保存失败", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private boolean openExternalUrlIfNeeded(String url) {
+        if (url == null || url.isEmpty()) {
+            return false;
+        }
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (("http".equals(scheme) || "https".equals(scheme))
+                && ("127.0.0.1".equals(host) || "localhost".equals(host))
+                && uri.getPort() == PORT) {
+            return false;
+        }
+        if ("about".equals(scheme) || "javascript".equals(scheme)) {
+            return false;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (Exception e) {
+            Log.w(TAG, "cannot open external url", e);
+            Toast.makeText(this, "无法打开外部链接，请确认已安装浏览器", Toast.LENGTH_LONG).show();
+        }
+        return true;
     }
 
     private void initVoskAsync() {

@@ -943,8 +943,8 @@ function showApp() {
 
 async function startupFlow() {
   if (!state.token) return;
-  const opened = await maybeOnboardApiKey();
-  if (opened) return;
+  // Android uses the persistent key hint in the app shell; it does not show
+  // the desktop-style API-key onboarding modal after registration.
   await continueAfterOnboarding();
 }
 
@@ -997,7 +997,26 @@ function showNormalApp() {
   if (EMBED) { openEmbeddedView(); loadAIHistories(); return; }
   showView('dashboard');
   loadAIHistories();
+  refreshKeyHint();
   setTimeout(checkClientMessages, 1200);
+}
+
+async function refreshKeyHint() {
+  const hint = $('#key-hint');
+  if (!hint) return;
+  if (!state.token) {
+    hint.classList.add('hidden');
+    return;
+  }
+  const go = $('#key-hint-go');
+  if (go) go.onclick = () => showView('key');
+  try {
+    const acc = await api('/api/account');
+    const hasKey = !!(acc && acc.api_key && acc.api_key.has_key);
+    hint.classList.toggle('hidden', hasKey);
+  } catch (e) {
+    hint.classList.add('hidden');
+  }
 }
 
 function newerVersion(a, b) {
@@ -5050,6 +5069,7 @@ function openFeedbackComposer(prefill) {
 
 /* ============================================================ 我的 API Key */
 async function viewKey() {
+  refreshKeyHint();
   const [acc, prov] = await Promise.all([api('/api/account'), api('/api/account/providers')]);
   state.account = acc;
   state.providers = prov.providers;

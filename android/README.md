@@ -21,7 +21,7 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - 版本：`0.10.0-poc`
 - ABI：默认 arm64-v8a；`-PtargetAbi=x86_64` 可构建 x86_64 模拟器版（未验证）
 - 本轮真机 APK：`D:\dsh\tmp\GaoshuAI-Android-0.10.0-arm64-debug.apk`
-- 大小：356,323,495 字节；SHA-256：`66152302A5D0B73B153EA09A185F9119B52098693E66DCDD309743CF7C164A63`
+- 大小：356,323,199 字节；SHA-256：`28F2BAD10DD029A340589CDEB2D5333ED0E25567E3E034419A8CB0CD9B42C987`
 - 大小说明：包含题卡截图、845 张教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型及原生运行库
 
 ## 已完成的本地化改动
@@ -47,6 +47,9 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - Android 语音通过 `GaoshuNative` 桥接 Vosk/系统语音结果，修复前端未接收原生语音事件的问题。
 - Python 本地服务增加进程级启动保护，Activity 重建时不再重复绑定 8765。
 - 关键本地表增加 `sync_uuid`、`updated_at`、`deleted_at`、`schema_version` 字段，新增行由触发器补齐；仍不做云同步。
+- Android 注册后不再弹 API Key 引导层，改为 App 顶部常驻提示与「去配置」按钮；保存 Key 后自动隐藏。
+- DeepSeek 注册/获取 Key/充值等外部链接交给系统浏览器打开，App 页面保持不动，切回不丢当前页。
+- WebView 静态资源使用 `LOAD_NO_CACHE`，避免覆盖安装后继续加载缓存里的旧前端。
 
 ## 本地工具链（工作区便携方式）
 
