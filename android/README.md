@@ -22,8 +22,8 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - ABI：arm64-v8a；`-PtargetAbi=x86_64` 的模拟器构建选项保留但未验证
 - 官网下载页：`https://viberteach.com/static/intro/android-0.10.1.html`
 - 官网直链：`https://viberteach.com/downloads/GaoshuAI-Android-0.10.1-release.apk`
-- 大小：354,560,207 字节；SHA-256：`C481BB84B8331A2E533339E81AD5805369FE6956612AEE06225D31DBD7926C84`
-- 0.10.1 新增：联网时镜像本地账号到 8100 后台、本机数据丢失后可用云端账号恢复、Android 注册不显示“先分享”面板、侧栏推荐语与微信打赏模块。
+- 大小：354,581,415 字节；SHA-256：`6180D3FF418966A8EEEBAAB7D3F63B2D50554770AF1AB888957AC17B5A5A45A0`
+- 0.10.1 新增：联网时镜像本地账号到 8100 后台、本机数据丢失后可用云端账号恢复、Android 注册不显示“先分享”面板、侧栏推荐语与微信打赏模块；桌面版 `desktop/icon.ico` 的蓝色积分符号已作为 Android 启动图标（含自适应图标）。
 - 签名：本机正式 release 签名（v2/v3；证书 `CN=Gaoshu AI`）；签名文件和密码不提交 Git
 - 大小说明：包含题卡截图、845 张教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型及原生运行库
 

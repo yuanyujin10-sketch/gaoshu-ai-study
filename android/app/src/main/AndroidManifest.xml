@@ -8,6 +8,8 @@
     <application
         android:name="com.chaquo.python.android.PyApplication"
         android:label="高数 AI 学习包"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true"
         android:supportsRtl="true">
