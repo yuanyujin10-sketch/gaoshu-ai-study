@@ -11,8 +11,8 @@ android {
         applicationId = "com.viberteach.gaoshu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.8.0-poc"
+        versionCode = 9
+        versionName = "0.9.0-poc"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -33,6 +33,8 @@ android {
 dependencies {
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("androidx.core:core:1.13.1")
+    implementation("com.alphacephei:vosk-android:0.3.75")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
 }
 
 configurations.all {

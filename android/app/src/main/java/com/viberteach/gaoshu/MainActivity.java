@@ -28,6 +28,10 @@ import androidx.core.content.FileProvider;
 import com.chaquo.python.Python;
 
 import org.json.JSONObject;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.SpeechService;
+import org.vosk.android.StorageService;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -44,12 +48,17 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private SpeechRecognizer speechRecognizer;
     private boolean pendingVoiceStart = false;
+    private Model voskModel;
+    private SpeechService voskService;
+    private boolean usingVosk = false;
+    private boolean voskInitStarted = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         NativeBridge.setContext(getApplicationContext());
+        initVoskAsync();
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -181,7 +190,158 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void initVoskAsync() {
+        if (voskInitStarted) {
+            return;
+        }
+        voskInitStarted = true;
+        new Thread(() -> {
+            try {
+                File dir = new File(getFilesDir(), "model-cn");
+                String path;
+                if (new File(dir, ".ready").exists()) {
+                    path = dir.getAbsolutePath();
+                } else {
+                    path = StorageService.sync(getApplicationContext(), "model-cn", "model-cn");
+                    try (FileOutputStream marker = new FileOutputStream(new File(path, ".ready"))) {
+                        marker.write(1);
+                    }
+                }
+                Model model = new Model(path);
+                runOnUiThread(() -> voskModel = model);
+            } catch (Throwable t) {
+                Log.w(TAG, "Vosk model init failed; will fall back to system speech", t);
+            }
+        }, "gaoshu-vosk-init").start();
+    }
+
     private void handleVoiceStart() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingVoiceStart = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO_PERMISSION);
+            return;
+        }
+        startVoiceRecognition();
+    }
+
+    private void startVoiceRecognition() {
+        if (voskModel != null) {
+            startVoskRecognition();
+        } else {
+            startSystemVoiceRecognition();
+        }
+    }
+
+    private void startVoskRecognition() {
+        try {
+            if (voskService != null) {
+                voskService.shutdown();
+                voskService = null;
+            }
+            Recognizer recognizer = new Recognizer(voskModel, 16000.0f);
+            SpeechService service = new SpeechService(recognizer, 16000.0f);
+            voskService = service;
+            usingVosk = true;
+            boolean started = service.startListening(new org.vosk.android.RecognitionListener() {
+                @Override
+                public void onPartialResult(String hypothesis) {
+                }
+
+                @Override
+                public void onResult(String hypothesis) {
+                    if (!usingVosk) {
+                        return;
+                    }
+                    String text = voskText(hypothesis);
+                    if (!text.isEmpty()) {
+                        finishVosk(text);
+                    }
+                }
+
+                @Override
+                public void onFinalResult(String hypothesis) {
+                    if (!usingVosk) {
+                        return;
+                    }
+                    String text = voskText(hypothesis);
+                    if (!text.isEmpty()) {
+                        finishVosk(text);
+                    } else {
+                        finishVoskVoice();
+                        dispatchVoiceError("没有识别出文字，请靠近麦克风再说一次");
+                    }
+                }
+
+                @Override
+                public void onError(Exception e) {
+                    Log.w(TAG, "Vosk recognition error", e);
+                    if (usingVosk) {
+                        finishVoskVoice();
+                        dispatchVoiceError("离线语音识别失败，请检查麦克风");
+                    }
+                }
+
+                @Override
+                public void onTimeout() {
+                    if (usingVosk) {
+                        finishVoskVoice();
+                        dispatchVoiceError("没有听到声音，请再说一次");
+                    }
+                }
+            });
+            if (!started) {
+                finishVoskVoice();
+                startSystemVoiceRecognition();
+                return;
+            }
+            dispatchVoice("{\"type\":\"voice-state\",\"state\":\"listening\"}");
+        } catch (Throwable t) {
+            Log.e(TAG, "Vosk start failed", t);
+            finishVoskVoice();
+            startSystemVoiceRecognition();
+        }
+    }
+
+    private String voskText(String hypothesis) {
+        try {
+            JSONObject object = new JSONObject(hypothesis);
+            return object.optString("text", "").trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void finishVosk(String text) {
+        finishVoskVoice();
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("type", "voice-result");
+            payload.put("text", text);
+            dispatchVoice(payload.toString());
+        } catch (Exception e) {
+            dispatchVoiceError("语音结果处理失败");
+        }
+    }
+
+    private void finishVoskVoice() {
+        usingVosk = false;
+        final SpeechService service = voskService;
+        voskService = null;
+        if (service != null) {
+            runOnUiThread(() -> {
+                try {
+                    service.stop();
+                } catch (Exception ignored) {
+                }
+                try {
+                    service.shutdown();
+                } catch (Exception ignored) {
+                }
+            });
+        }
+    }
+
+    private void startSystemVoiceRecognition() {
         if (speechRecognizer == null) {
             if (!SpeechRecognizer.isRecognitionAvailable(this)) {
                 dispatchVoiceError("本机没有可用的系统语音识别服务");
@@ -245,15 +405,10 @@ public class MainActivity extends Activity {
                 }
             });
         }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            pendingVoiceStart = true;
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO_PERMISSION);
-            return;
-        }
-        startVoiceRecognition();
+        startSystemRecognizerStart();
     }
 
-    private void startVoiceRecognition() {
+    private void startSystemRecognizerStart() {
         if (speechRecognizer == null) {
             dispatchVoiceError("语音识别组件不可用");
             return;
@@ -269,6 +424,9 @@ public class MainActivity extends Activity {
     }
 
     private void handleVoiceStop() {
+        if (usingVosk) {
+            finishVoskVoice();
+        }
         if (speechRecognizer != null) {
             speechRecognizer.stopListening();
         }
@@ -372,6 +530,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        finishVoskVoice();
+        if (voskModel != null) {
+            voskModel.close();
+            voskModel = null;
+        }
         if (speechRecognizer != null) {
             speechRecognizer.destroy();
             speechRecognizer = null;

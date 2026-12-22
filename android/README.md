@@ -11,16 +11,16 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 
 - 教材逐页阅读已用预渲染页图解决；自定义 PDF 上传解析和自定义题库切题已接入原生 PdfRenderer + ML Kit OCR，但尚未真机验证
 - OCR 已接入 ML Kit 中文离线模型，但尚未真机验证
-- 语音已接入系统 `SpeechRecognizer`，但离线质量取决于设备的离线语音模型
+- 语音已接入 Vosk 离线模型 + 系统 `SpeechRecognizer` 回退，但尚未真机验证
 - 模拟卷抽题需要的题目/解析拆分图现在会尝试用 ML Kit OCR 生成，但尚未真机验证；PDF 生成器已有 Pillow 降级版；PDF 保存/外部打开已接入 FileProvider 原生桥
 - 旧版 `.doc/.ppt` 转换
 
 当前 APK：
 `app/build/outputs/apk/debug/app-debug.apk`
 - 包名：`com.viberteach.gaoshu`
-- 版本：`0.8.0-poc`
+- 版本：`0.9.0-poc`
 - ABI：arm64-v8a
-- 大小约 399 MB（含内置题卡截图、845 张教材/习题页图、ML Kit OCR 模型）
+- 大小约 454 MB（含内置题卡截图、845 张教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型）
 
 ## 已完成的本地化改动
 
@@ -36,6 +36,7 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - 新增 ML Kit 中文 OCR（`NativeBridge.ocrImage`）并接入资料解析、自定义题库 OCR、题卡拆题标记和自检。
 - 新增原生 PdfRenderer 桥（`pdfPageCount` / `renderPdfPageToJpeg`），资料解析与自定义题库可在无 PyMuPDF 时走原生渲染 + OCR。
 - 下载文件在 Android 上通过 `FileProvider` 交给系统阅读器；加入 androidx core 与 Kotlin 重复类规避配置。
+- 语音接入 Vosk Android 0.3.75 + JNA 5.18.1 + 中文小模型，离线优先，系统 `SpeechRecognizer` 回退。
 - Pydantic 使用 v1；现有少量 `.model_dump()` 已兼容改成 `.dict()`。
 - 纯 Python 与 Android 原生 wheel 都放在 `app/wheels/`，构建时不访问 PyPI。
 
@@ -77,5 +78,7 @@ $env:GRADLE_OPTS='-Djava.io.tmpdir=C:\dsww\gaoshu-android\.tmp -Dfile.encoding=U
 - `app/src/main/python/seed/data/page_cache/`（约 73 MB，845 张教材/习题页图）由
   `tools/render-source-pages.py` 从教材 PDF 预渲染，同样未提交进 Git；复现时需在有
   pypdfium2 的主机 Python 中运行该脚本。
+- Vosk 中文模型位于 `app/src/main/assets/model-cn/`（约 65 MB），未提交进 Git；可用
+  `tools/sync-vosk-model.ps1` 下载并解包 `vosk-model-small-cn-0.22`。
 
 当前只构建调试 APK，不发行、不上传商店。
