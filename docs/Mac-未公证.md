@@ -1,6 +1,6 @@
 # macOS 未公证 DMG（MVP）
 
-> 状态：构建流程已加入；实际构建结果、文件大小和 SHA-256 以 GitHub Actions 运行记录和 Release 为准。  
+> 状态：第一版已构建并发布：GitHub Release `v1.1.4-mac-unsigned`（Actions run 51404912718），官网 Mac 下载页已更新。  
 > 原则：不交 Apple Developer 费用、不做 notarization、不上 Mac App Store、不做 iOS。
 
 ## 目标与范围
@@ -31,16 +31,25 @@
 - 分支：`feature/mac-unsigned`（不直接改 `main`）。
 - 工作流：`.github/workflows/mac-unsigned.yml`
 - Runner 与架构（2026-12 起）：
-  - 测试和两个架构的构建在**同一个 `macos-15-intel` job** 里顺序执行，只申请一个 macOS runner；
+  - 测试和两个架构的构建在**同一个 `macos-26-intel` job** 里顺序执行，只申请一个 macOS runner；
   - `x86_64`：原生构建并运行后端 smoke test；
   - `arm64`：在 Intel runner 上下载 arm64 Python 运行时和 arm64 wheels 交叉组装，Swift 目标为 `arm64-apple-macos12.0`；无法在 Intel 上启动 arm64 后端，因此跳过原生 smoke test（manifest 标记 `smoke_tested=false`）。
-- 2026-12 GitHub 免费 macOS runner 有容量问题：并行申请多个 macOS job 时，有的会排队约 15 分钟后被取消且没有 runner。因此工作流顺序执行测试和两个架构，不依赖 `macos-15` arm64 runner。
+- 2026-12 GitHub 免费 macOS runner 有容量问题：并行申请多个 macOS job 时，有的会排队约 15 分钟后被取消且没有 runner。因此工作流顺序执行测试和两个架构，不依赖 `macos-15` arm64 runner。最终成功的是 macOS 26 Intel runner。
 - 脚本：`mac/build_dmg.sh`
 - 产物：
   - `GaoshuAI-Mac-1.1.4-unsigned-arm64.dmg`
   - `GaoshuAI-Mac-1.1.4-unsigned-x86_64.dmg`
   - 每个 DMG 的 `.sha256` 和 `.manifest.json`
 - 不在工作流中配置 Apple 证书、App Store Connect、notarytool；不做公证。
+
+## 发布结果（2026-12-24）
+
+- 分支：`feature/mac-unsigned`；构建 commit `8b8817ddfc91fcbfbffb8c2d867f1add15d0e4c5`。
+- GitHub Actions run：`51404912718`（`macos-26-intel`，单 job：pytest → x86_64 原生构建与 smoke test → arm64 交叉组装），成功。
+- GitHub Release：<https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/tag/v1.1.4-mac-unsigned>（prerelease）。
+- Apple Silicon / arm64：`GaoshuAI-Mac-1.1.4-unsigned-arm64.dmg`，280,906,928 字节，SHA-256 `2b9a90c3ebf97215d33e5bc1579130882f9990eee393bb2cc3254a007dc29ab7`。
+- Intel / x86_64：`GaoshuAI-Mac-1.1.4-unsigned-x86_64.dmg`，322,249,090 字节，SHA-256 `a450dd18770a12ba2b122001caa6c40b467d886bceaef003880523f9760779d2`。
+- Apple 费用：0；无 Developer ID 签名、无公证、未上架 Mac App Store。
 
 本地 macOS 复现：
 
@@ -66,12 +75,12 @@ VERSION=1.1.4 bash mac/build_dmg.sh
 以 GitHub Actions 实际运行日志为准：
 
 - macOS runner 上运行 `pytest`（含新增 macOS 平台分支单测）。
-- 构建 arm64/x86_64 `.app` 与 DMG。
+- 同一个 run 构建 arm64/x86_64 `.app` 与 DMG；产物大小/SHA-256 写入 artifact、Release 和官网镜像 manifest。
 - ad-hoc 签名后用 `codesign --verify --deep --strict` 校验结构。
 - x86_64 运行 `.app` 的 `--smoke-test`：启动内置 Python/FastAPI，检查 `/api/health`、`/api/platform/build`、`/`，并确认退出后无残留 Python 进程。
 - arm64 交叉组装后用 `file` 检查 Swift 启动器和内置 Python 均为 arm64；做 ad-hoc 签名、`codesign --verify`、`hdiutil verify` 和挂载检查。**arm64 没有在 Apple Silicon 上启动过**。
 - `hdiutil verify` 校验 DMG，挂载后检查 App 可执行文件。
-- 产物大小、SHA-256、manifest 记录在 Actions artifact / Release。
+- 产物大小、SHA-256、manifest 记录在 Actions artifact / Release；官网镜像与 Release 的 SHA-256 一致。
 
 **没有 Mac 真机，以下未验证，交付时必须保留：**
 
@@ -85,7 +94,7 @@ VERSION=1.1.4 bash mac/build_dmg.sh
 ## 账号与注册语义
 
 - Mac 继续走 8100 平台账号，与 Windows 共用 `GAOSHU_PLATFORM_URL`（默认 `https://viberteach.com/account-api`）。
-- 目前 Mac 分支沿用 1.1.4 的“先分享 3 位访客再注册”流程；Windows 1.1.5 的无分享注册完成后，Mac 必须同步相同语义，不能单独发明另一套。
+- Windows 1.1.5 已上线无分享注册：8100 的 `/api/auth/register/client` 目前只接受 `X-Gaoshu-Client: windows-local` + `GaoshuAI-Local/` UA，官网 `/api/auth/register` 仍保留分享门槛。Mac 当前（从 1.1.4 出发）仍沿用分享流程，尚未切到无分享入口；后续 Mac 迭代要按同一语义同步，不能单独发明另一套。
 - 平台标识：Mac 上报 `platform=macos-local`，设备显示名为“macOS 本地版”；Windows 保持 `windows-local`。
 - 不输出账号列表、密码、API Key、session token。
 
@@ -98,12 +107,17 @@ VERSION=1.1.4 bash mac/build_dmg.sh
 
 ## 官网 Mac 下载页
 
-截至交接时，官网 `https://viberteach.com/intro` 只有 Windows 和 Android 入口，没有 Mac 入口；官网 8000 源码在主机上，本会话环境没有可用的主机 SSH 凭据，因此没有直接改官网。  
-构建并确认产物后，需要：
+已更新并验证（2026-12-24）：
 
-1. 在官网 Mac 下载页/介绍页加入两个架构的 DMG 和校验值；
-2. 文案明确“未公证、右键打开/系统设置放行、不要写双击无警告”；
-3. 不修改 Cloudflare Tunnel、DNS、8000/8100 其他路由；
-4. 保留旧版回滚路径。
-
-Release 产物下载地址可直接作为临时的 Mac 下载入口。
+- 主机 `C:\dsww\gaoshu-ai-study`：
+  - 新增 `app/static/intro/mac.html`（页面含 Gatekeeper 放行步骤、两个架构、SHA-256、未验证项）；
+  - 上传 DMG 到 `data/downloads/`；官网镜像使用 `-build4` 文件名，避开 Cloudflare 对同名旧文件的缓存；
+  - 在 `site_settings.intro` 的 body 前插入 Mac 下载链接；未改 CTA/download 字段，未重启 8000。
+  - 备份：`C:\dsww\gaoshu-server\backups\app-before-mac-link-20261224-024223.db` 和同时间戳的 `intro-before-mac-link-*.json`。
+- 验证：
+  - `https://viberteach.com/intro` 已包含 `/static/intro/mac.html` 链接；
+  - `https://viberteach.com/static/intro/mac.html` 返回 200，含两个正确 SHA-256；
+  - `https://viberteach.com/downloads/GaoshuAI-Mac-1.1.4-unsigned-arm64-build4.dmg` 和 `...-x86_64-build4.dmg` 返回 200，Content-Length 分别为 280,906,928 / 322,249,090；
+  - 主机直连 `http://100.84.198.61:8000/downloads/...` 同大小。
+- 未修改 8100 账号服务、Cloudflare Tunnel、DNS；Windows 安装器和更新清单未改。
+- GitHub Release 资产与官网镜像内容一致（SHA-256 相同）。
