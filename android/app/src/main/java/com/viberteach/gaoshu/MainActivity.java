@@ -2,13 +2,17 @@ package com.viberteach.gaoshu;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -34,9 +38,13 @@ import org.vosk.Recognizer;
 import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
 import java.net.Socket;
+import java.net.URL;
 import java.util.ArrayList;
 
 public class MainActivity extends Activity {
@@ -45,6 +53,8 @@ public class MainActivity extends Activity {
     private static boolean pythonServerStarted = false;
     private static final int REQ_FILE_CHOOSER = 2001;
     private static final int REQ_AUDIO_PERMISSION = 2002;
+    private static final String UPDATE_MANIFEST_URL = "https://viberteach.com/static/updates/latest.json";
+    private static final String UPDATE_PAGE_URL = "https://viberteach.com/intro";
 
     private WebView web;
     private ValueCallback<Uri[]> filePathCallback;
@@ -119,6 +129,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        new Handler(Looper.getMainLooper()).postDelayed(this::checkForAppUpdate, 2200);
 
         if (!pythonServerStarted) {
             pythonServerStarted = true;
@@ -207,6 +218,64 @@ public class MainActivity extends Activity {
             Log.e(TAG, "open downloaded file failed", e);
             Toast.makeText(this, "没有可打开该文件的阅读器，或文件保存失败", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void checkForAppUpdate() {
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(UPDATE_MANIFEST_URL);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                conn.setRequestMethod("GET");
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Cache-Control", "no-cache");
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) return;
+                StringBuilder body = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        body.append(line).append('\n');
+                    }
+                }
+                JSONObject root = new JSONObject(body.toString());
+                JSONObject app = root.optJSONObject("app");
+                if (app == null) return;
+                int latestCode = app.optInt("versionCode", 0);
+                if (latestCode <= BuildConfig.VERSION_CODE) return;
+                SharedPreferences prefs = getSharedPreferences("gaoshu_update", MODE_PRIVATE);
+                if (prefs.getInt("notified_version", 0) >= latestCode) return;
+                final String latestName = app.optString("versionName", String.valueOf(latestCode));
+                final String apkUrl = app.optString("url", "");
+                final long size = app.optLong("size", 0);
+                final String changelog = app.optString("changelog", "");
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    prefs.edit().putInt("notified_version", latestCode).apply();
+                    String msg = "当前版本：" + BuildConfig.VERSION_NAME
+                            + "\n最新版本：" + latestName;
+                    if (size > 0) msg += "\n更新包大小：约 " + (size / 1048576) + " MB";
+                    if (!changelog.isEmpty()) msg += "\n\n更新内容：\n" + changelog;
+                    msg += "\n\n点击“下载更新”会打开浏览器下载 APK，下载完成后安装即可。";
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("发现新版本")
+                            .setMessage(msg)
+                            .setPositiveButton("下载更新", (dialog, which) -> {
+                                String target = (apkUrl == null || apkUrl.isEmpty()) ? UPDATE_PAGE_URL : apkUrl;
+                                openExternalUrlIfNeeded(target);
+                            })
+                            .setNegativeButton("稍后", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                Log.d(TAG, "update check skipped: " + e.getMessage());
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }, "gaoshu-update-check").start();
     }
 
     private boolean openExternalUrlIfNeeded(String url) {

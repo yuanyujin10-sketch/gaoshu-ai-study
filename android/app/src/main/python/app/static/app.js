@@ -4374,6 +4374,9 @@ function initPanelWindow(panel) {
   if (!head) return;
   let maximized = false;
   let beforeMax = null;
+  let pinch = null;
+  let pinchActive = false;
+  let dragCancel = null;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const floatPanel = () => {
     const r = panel.getBoundingClientRect();
@@ -4424,6 +4427,7 @@ function initPanelWindow(panel) {
   head.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     if (ev.target.closest('button, a, input, textarea, select, .panel-resize')) return;
+    if (dragCancel) return;
     cancelMax();
     const r = floatPanel();
     const sx = ev.clientX;
@@ -4433,21 +4437,31 @@ function initPanelWindow(panel) {
     ev.preventDefault();
     head.setPointerCapture(ev.pointerId);
     const move = (e) => {
+      if (pinchActive) return;
       const left = Math.max(0, Math.min(window.innerWidth - 96, left0 + e.clientX - sx));
       const top = Math.max(0, Math.min(window.innerHeight - 48, top0 + e.clientY - sy));
       panel.style.left = left + 'px';
       panel.style.top = top + 'px';
     };
-    const up = (e) => {
+    const endDrag = (e) => {
       try { head.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
       head.removeEventListener('pointermove', move);
-      head.removeEventListener('pointerup', up);
-      head.removeEventListener('pointercancel', up);
+      head.removeEventListener('pointerup', endDrag);
+      head.removeEventListener('pointercancel', endDrag);
+      dragCancel = null;
+      keepInView();
+    };
+    dragCancel = () => {
+      try { head.releasePointerCapture(ev.pointerId); } catch (err) { /* 忽略 */ }
+      head.removeEventListener('pointermove', move);
+      head.removeEventListener('pointerup', endDrag);
+      head.removeEventListener('pointercancel', endDrag);
+      dragCancel = null;
       keepInView();
     };
     head.addEventListener('pointermove', move);
-    head.addEventListener('pointerup', up);
-    head.addEventListener('pointercancel', up);
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
   });
 
   handles.forEach((handle) => {
@@ -4496,6 +4510,54 @@ function initPanelWindow(panel) {
       handle.addEventListener('pointercancel', up);
     });
   });
+
+  const endPinch = (e) => {
+    if (!pinch) return;
+    if (e && e.touches && e.touches.length >= 2) return;
+    pinch = null;
+    pinchActive = false;
+    keepInView();
+  };
+  panel.addEventListener('touchstart', (e) => {
+    if (!e.touches || e.touches.length !== 2) return;
+    const t0 = e.touches[0];
+    const t1 = e.touches[1];
+    const distance = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    if (!distance) return;
+    e.preventDefault();
+    if (dragCancel) dragCancel();
+    cancelMax();
+    const r = floatPanel();
+    pinch = {
+      distance,
+      width: r.width,
+      height: r.height,
+      centerX: r.left + r.width / 2,
+      centerY: r.top + r.height / 2,
+    };
+    pinchActive = true;
+  }, { passive: false });
+  panel.addEventListener('touchmove', (e) => {
+    if (!pinch || !e.touches || e.touches.length < 2) return;
+    e.preventDefault();
+    const t0 = e.touches[0];
+    const t1 = e.touches[1];
+    const distance = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    if (!distance) return;
+    const scale = distance / pinch.distance;
+    const minW = Math.min(320, Math.max(220, window.innerWidth * 0.55));
+    const minH = Math.min(280, Math.max(160, window.innerHeight * 0.30));
+    const width = clamp(pinch.width * scale, minW, window.innerWidth - 8);
+    const height = clamp(pinch.height * scale, minH, window.innerHeight - 8);
+    const left = clamp(pinch.centerX - width / 2, 4, Math.max(4, window.innerWidth - width - 4));
+    const top = clamp(pinch.centerY - height / 2, 4, Math.max(4, window.innerHeight - height - 4));
+    panel.style.width = width + 'px';
+    panel.style.height = height + 'px';
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  }, { passive: false });
+  panel.addEventListener('touchend', endPinch, { passive: false });
+  panel.addEventListener('touchcancel', endPinch, { passive: false });
 
   if (maxBtn) {
     maxBtn.addEventListener('click', (ev) => {
