@@ -32,3 +32,5 @@ reference/
 # Release signing material must never be committed.
 *.keystore
 keystore-password*.txt
+
+dist/
