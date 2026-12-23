@@ -119,5 +119,5 @@ VERSION=1.1.4 bash mac/build_dmg.sh
   - `https://viberteach.com/static/intro/mac.html` 返回 200，含两个正确 SHA-256；
   - `https://viberteach.com/downloads/GaoshuAI-Mac-1.1.4-unsigned-arm64-build4.dmg` 和 `...-x86_64-build4.dmg` 返回 200，Content-Length 分别为 280,906,928 / 322,249,090；
   - 主机直连 `http://100.84.198.61:8000/downloads/...` 同大小。
-- 未修改 8100 账号服务、Cloudflare Tunnel、DNS；Windows 安装器和更新清单未改。
+- 本会话未修改 8100 账号服务、Cloudflare Tunnel、DNS，未重启 8000；Windows 安装器/更新清单由 Windows 1.1.5 会话更新，本次只新增 Mac 页面与入口。
 - GitHub Release 资产与官网镜像内容一致（SHA-256 相同）。
