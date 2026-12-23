@@ -6,7 +6,6 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -245,16 +244,21 @@ public class MainActivity extends Activity {
                 JSONObject app = root.optJSONObject("app");
                 if (app == null) return;
                 int latestCode = app.optInt("versionCode", 0);
-                if (latestCode <= BuildConfig.VERSION_CODE) return;
-                SharedPreferences prefs = getSharedPreferences("gaoshu_update", MODE_PRIVATE);
-                if (prefs.getInt("notified_version", 0) >= latestCode) return;
+                if (latestCode <= BuildConfig.VERSION_CODE) {
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(MainActivity.this,
+                                    "当前已是最新版本 " + BuildConfig.VERSION_NAME, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    return;
+                }
                 final String latestName = app.optString("versionName", String.valueOf(latestCode));
                 final String apkUrl = app.optString("url", "");
                 final long size = app.optLong("size", 0);
                 final String changelog = app.optString("changelog", "");
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    prefs.edit().putInt("notified_version", latestCode).apply();
                     String msg = "当前版本：" + BuildConfig.VERSION_NAME
                             + "\n最新版本：" + latestName;
                     if (size > 0) msg += "\n更新包大小：约 " + (size / 1048576) + " MB";
