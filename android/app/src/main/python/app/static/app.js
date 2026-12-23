@@ -4369,8 +4369,12 @@ function bringPanelFront(panel) {
 function initPanelWindow(panel) {
   if (!panel) return;
   const head = panel.querySelector('.ai-panel-head');
-  const handle = panel.querySelector('.panel-resize');
+  const handles = panel.querySelectorAll('.panel-resize');
+  const maxBtn = panel.querySelector('.panel-max-btn');
   if (!head) return;
+  let maximized = false;
+  let beforeMax = null;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const floatPanel = () => {
     const r = panel.getBoundingClientRect();
     panel.classList.add('floating');
@@ -4382,11 +4386,45 @@ function initPanelWindow(panel) {
     panel.style.bottom = 'auto';
     return r;
   };
+  const setMaxButton = () => {
+    if (!maxBtn) return;
+    maxBtn.textContent = maximized ? '⤡' : '⤢';
+    maxBtn.title = maximized ? '还原窗口' : '最大化窗口';
+  };
+  const cancelMax = () => {
+    if (!maximized) return;
+    maximized = false;
+    beforeMax = null;
+    setMaxButton();
+  };
+  const resetPanel = () => {
+    panel.classList.remove('floating');
+    ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    maximized = false;
+    beforeMax = null;
+    setMaxButton();
+  };
+  const keepInView = () => {
+    if (panel.classList.contains('hidden')) return;
+    if (!panel.classList.contains('floating')) return;
+    const r = panel.getBoundingClientRect();
+    const width = Math.min(parseFloat(panel.style.width) || r.width, window.innerWidth - 8);
+    const height = Math.min(parseFloat(panel.style.height) || r.height, window.innerHeight - 8);
+    const left = clamp(parseFloat(panel.style.left) || r.left, 4, Math.max(4, window.innerWidth - width - 4));
+    const top = clamp(parseFloat(panel.style.top) || r.top, 4, Math.max(4, window.innerHeight - height - 4));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+    panel.style.width = width + 'px';
+    panel.style.height = height + 'px';
+  };
+  window.addEventListener('resize', keepInView);
+  window.addEventListener('orientationchange', keepInView);
   panel.addEventListener('pointerdown', () => bringPanelFront(panel), true);
 
   head.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     if (ev.target.closest('button, a, input, textarea, select, .panel-resize')) return;
+    cancelMax();
     const r = floatPanel();
     const sx = ev.clientX;
     const sy = ev.clientY;
@@ -4395,8 +4433,8 @@ function initPanelWindow(panel) {
     ev.preventDefault();
     head.setPointerCapture(ev.pointerId);
     const move = (e) => {
-      const left = Math.max(0, Math.min(window.innerWidth - 120, left0 + e.clientX - sx));
-      const top = Math.max(0, Math.min(window.innerHeight - 60, top0 + e.clientY - sy));
+      const left = Math.max(0, Math.min(window.innerWidth - 96, left0 + e.clientX - sx));
+      const top = Math.max(0, Math.min(window.innerHeight - 48, top0 + e.clientY - sy));
       panel.style.left = left + 'px';
       panel.style.top = top + 'px';
     };
@@ -4405,15 +4443,17 @@ function initPanelWindow(panel) {
       head.removeEventListener('pointermove', move);
       head.removeEventListener('pointerup', up);
       head.removeEventListener('pointercancel', up);
+      keepInView();
     };
     head.addEventListener('pointermove', move);
     head.addEventListener('pointerup', up);
     head.addEventListener('pointercancel', up);
   });
 
-  if (handle) {
+  handles.forEach((handle) => {
     handle.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
+      cancelMax();
       const r = floatPanel();
       const sx = ev.clientX;
       const sy = ev.clientY;
@@ -4421,15 +4461,25 @@ function initPanelWindow(panel) {
       const top0 = r.top;
       const w0 = r.width;
       const h0 = r.height;
+      const dir = handle.dataset.resize === 'br' ? 'br' : 'bl';
       ev.preventDefault();
       ev.stopPropagation();
       handle.setPointerCapture(ev.pointerId);
       const move = (e) => {
-        let width = Math.max(320, w0 - (e.clientX - sx));
-        width = Math.min(width, window.innerWidth - 8);
-        const left = Math.max(0, Math.min(left0 + (w0 - width), window.innerWidth - width));
-        const height = Math.max(220, Math.min(window.innerHeight - top0, h0 + (e.clientY - sy)));
-        panel.style.left = left + 'px';
+        const minW = Math.min(320, Math.max(220, window.innerWidth * 0.55));
+        const minH = Math.min(280, Math.max(160, window.innerHeight * 0.30));
+        const maxH = window.innerHeight - top0 - 8;
+        let width;
+        let left;
+        if (dir === 'br') {
+          width = clamp(w0 + e.clientX - sx, minW, window.innerWidth - left0 - 8);
+          left = left0;
+        } else {
+          width = clamp(w0 - (e.clientX - sx), minW, Math.min(window.innerWidth - 8, w0 + left0));
+          left = left0 + (w0 - width);
+        }
+        const height = clamp(h0 + (e.clientY - sy), minH, maxH);
+        panel.style.left = Math.max(0, left) + 'px';
         panel.style.top = top0 + 'px';
         panel.style.width = width + 'px';
         panel.style.height = height + 'px';
@@ -4439,21 +4489,63 @@ function initPanelWindow(panel) {
         handle.removeEventListener('pointermove', move);
         handle.removeEventListener('pointerup', up);
         handle.removeEventListener('pointercancel', up);
+        keepInView();
       };
       handle.addEventListener('pointermove', move);
       handle.addEventListener('pointerup', up);
       handle.addEventListener('pointercancel', up);
     });
+  });
+
+  if (maxBtn) {
+    maxBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (maximized) {
+        if (beforeMax && beforeMax.floating) {
+          panel.classList.add('floating');
+          panel.style.left = beforeMax.left;
+          panel.style.top = beforeMax.top;
+          panel.style.width = beforeMax.width;
+          panel.style.height = beforeMax.height;
+          panel.style.right = 'auto';
+          panel.style.bottom = 'auto';
+        } else {
+          panel.classList.remove('floating');
+          ['left', 'right', 'top', 'bottom', 'width', 'height'].forEach((k) => panel.style.removeProperty(k));
+        }
+        maximized = false;
+        beforeMax = null;
+        setMaxButton();
+        keepInView();
+        return;
+      }
+      beforeMax = {
+        floating: panel.classList.contains('floating'),
+        left: panel.style.left,
+        top: panel.style.top,
+        width: panel.style.width,
+        height: panel.style.height,
+      };
+      panel.classList.add('floating');
+      panel.style.left = '8px';
+      panel.style.top = '8px';
+      panel.style.width = (window.innerWidth - 16) + 'px';
+      panel.style.height = (window.innerHeight - 16) + 'px';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+      maximized = true;
+      setMaxButton();
+      bringPanelFront(panel);
+    });
   }
 
   head.addEventListener('dblclick', (ev) => {
     if (ev.target.closest('button, a, input, textarea, select')) return;
-    panel.classList.remove('floating');
-    ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    resetPanel();
     toast('已恢复右侧停靠', 'success');
   });
 }
-
 function toggleCSPanel(open) {
   const panel = $('#cs-panel');
   if (!panel) return;
@@ -4466,7 +4558,9 @@ function toggleCSPanel(open) {
   document.body.classList.toggle('cs-open', open);
   const csFab = $('#cs-fab');
   if (csFab) csFab.classList.toggle('hidden', open || !state.token);
-  if (open) setTimeout(() => { const inp = $('#cs-input'); if (inp) inp.focus(); }, 60);
+  if (open && !window.matchMedia('(max-width: 920px)').matches) {
+    setTimeout(() => { const inp = $('#cs-input'); if (inp) inp.focus(); }, 60);
+  }
 }
 
 function initCSPanel() {
@@ -4540,7 +4634,10 @@ function toggleAIPanel(open) {
   document.body.classList.toggle('ai-open', open);
   if (open) {
     renderAIPanel();
-    setTimeout(() => { const inp = $('#ai-input'); if (inp) inp.focus(); }, 60);
+    // 手机/小屏不自动弹键盘，给拖动和调整窗口留出空间。
+    if (!window.matchMedia('(max-width: 920px)').matches) {
+      setTimeout(() => { const inp = $('#ai-input'); if (inp) inp.focus(); }, 60);
+    }
   }
 }
 

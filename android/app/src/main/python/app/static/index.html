@@ -114,6 +114,7 @@
     <div class="ai-panel-actions">
       <button id="ai-history-btn" class="btn small ghost" type="button" title="查看 AI 老师历史对话">历史</button>
       <button id="ai-new" class="btn small ghost" type="button" title="清空当前对话">新对话</button>
+      <button id="ai-max" class="btn small ghost panel-max-btn" type="button" title="最大化 / 还原">⤢</button>
       <button id="ai-close" class="btn small ghost" type="button" title="收起面板">✕</button>
     </div>
   </div>
@@ -130,8 +131,8 @@
     <input id="ai-image-input" type="file" accept="image/*" hidden>
     <span class="muted small">截图快捷键 Alt+A（被微信占用时用 Alt+Shift+A；页面需在前台）；也可拖入题卡/图片，或 Ctrl+V 粘贴截图</span>
   </div>
-  <div class="ai-suggest chips" id="ai-suggest"></div>
-  <div class="panel-resize" title="拖动调整面板大小；双击标题栏可恢复右侧停靠"></div>
+  <div class="panel-resize" data-resize="bl" title="拖动调整面板大小；双击标题栏可恢复右侧停靠"></div>
+  <div class="panel-resize" data-resize="br" title="拖动调整面板大小；双击标题栏可恢复右侧停靠"></div>
 </aside>
 <!-- 独立 AI 客服 / 反馈面板 -->
 <button id="cs-fab" class="cs-fab hidden" type="button" title="AI 客服：使用问题 / 反馈建议">💬 AI 客服</button>
@@ -154,7 +155,8 @@
     <button id="cs-send" class="btn primary" type="button">发送</button>
   </div>
   <div class="ai-suggest chips" id="cs-suggest"></div>
-  <div class="panel-resize" title="拖动调整面板大小；双击标题栏可恢复右侧停靠"></div>
+  <div class="panel-resize" data-resize="bl" title="拖动调整面板大小；双击标题栏可恢复右侧停靠"></div>
+  <div class="panel-resize" data-resize="br" title="拖动调整面板大小；双击标题栏可恢复右侧停靠"></div>
 </aside>
 <button id="ai-select-btn" class="ai-select-btn hidden" type="button">引用问 AI</button>
 
