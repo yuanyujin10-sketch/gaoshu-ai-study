@@ -30,9 +30,11 @@
 
 - 分支：`feature/mac-unsigned`（不直接改 `main`）。
 - 工作流：`.github/workflows/mac-unsigned.yml`
-- Runner 与架构：
-  - `macos-15` → Apple Silicon（arm64）
-  - `macos-15-intel` → Intel（x86_64）
+- Runner 与架构（2026-12 起）：
+  - 两个架构都在 `macos-15-intel` runner 构建；
+  - `x86_64`：原生构建并运行后端 smoke test；
+  - `arm64`：在 Intel runner 上下载 arm64 Python 运行时和 arm64 wheels 交叉组装，Swift 目标为 `arm64-apple-macos12.0`；无法在 Intel 上启动 arm64 后端，因此跳过原生 smoke test（manifest 标记 `smoke_tested=false`）。
+- 2026-12 GitHub 免费 macOS arm64 runner 有容量问题：任务排队约 15 分钟后常被取消且没有 runner。因此工作流不依赖 `macos-15` arm64 runner；测试也改在 `macos-15-intel` 上跑。
 - 脚本：`mac/build_dmg.sh`
 - 产物：
   - `GaoshuAI-Mac-1.1.4-unsigned-arm64.dmg`
@@ -66,7 +68,8 @@ VERSION=1.1.4 bash mac/build_dmg.sh
 - macOS runner 上运行 `pytest`（含新增 macOS 平台分支单测）。
 - 构建 arm64/x86_64 `.app` 与 DMG。
 - ad-hoc 签名后用 `codesign --verify --deep --strict` 校验结构。
-- 运行 `.app` 的 `--smoke-test`：启动内置 Python/FastAPI，检查 `/api/health`、`/api/platform/build`、`/`，并确认退出后无残留 Python 进程。
+- x86_64 运行 `.app` 的 `--smoke-test`：启动内置 Python/FastAPI，检查 `/api/health`、`/api/platform/build`、`/`，并确认退出后无残留 Python 进程。
+- arm64 交叉组装后用 `file` 检查 Swift 启动器和内置 Python 均为 arm64；做 ad-hoc 签名、`codesign --verify`、`hdiutil verify` 和挂载检查。**arm64 没有在 Apple Silicon 上启动过**。
 - `hdiutil verify` 校验 DMG，挂载后检查 App 可执行文件。
 - 产物大小、SHA-256、manifest 记录在 Actions artifact / Release。
 
@@ -74,7 +77,7 @@ VERSION=1.1.4 bash mac/build_dmg.sh
 
 - 未在真实 Mac 上验证 Gatekeeper 右键放行和“系统设置 → 隐私与安全性 → 仍要打开”。
 - 未验证 macOS 上 WKWebView 的完整兼容性（文件选择、拖拽、剪贴板、中文输入、窗口缩放）。
-- 未验证 Apple Silicon / Intel 真机运行。
+- 未验证 Apple Silicon / Intel 真机运行；arm64 只做了交叉组装和静态检查，x86_64 只在 GitHub runner 上做了后端 smoke test。
 - 未验证麦克风、屏幕录制、文件访问权限。
 - 未验证真实 8100 账号的登录/注册/设备冲突/问卷流程（runner 只做后端与本地页面烟测）。
 - 未验证系统代理、Apple Silicon 上 Python 原生库的实际加载（只验证了构建产物与 runner 烟测）。
