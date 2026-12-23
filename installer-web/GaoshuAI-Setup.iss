@@ -1,4 +1,5 @@
-﻿; 高数 AI 学习包 Windows 本地版 网页安装器
+; 高数 AI 学习包 Windows 本地版 网页安装器（历史配置）
+; 1.1.5 起主发布使用 GaoshuAI-Setup-Offline.iss；本配置保留作旧在线安装器参考，未随 1.1.5 发布。
 ; 安装器很小，运行时从主机镜像下载本地版压缩包并校验解压。
 
 #define AppName "高数 AI 学习包"

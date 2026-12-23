@@ -1,4 +1,4 @@
-﻿param(
+param(
   [Parameter(Mandatory = $true)][string]$Version,
   [string]$ZipPath = "",
   [string]$ExpectedSha256 = "",
@@ -6,7 +6,8 @@
   [string]$HostBase = "https://viberteach.com",
   [string]$InstallerAsset = "",
   [string]$InstallerUrl = "",
-  [switch]$SkipGitHub
+  [switch]$SkipGitHub,
+  [switch]$SkipPayload
 )
 
 $ErrorActionPreference = "Stop"
@@ -76,8 +77,10 @@ try {
   Add-Result "账号服务 /account-api/health" ($accountHealth.StatusCode -eq 200) ("status=" + $accountHealth.StatusCode)
   $hostSetup = Curl-Result $expectedSetupUrl -Head
   Add-Result "主机 Setup 资产" ($hostSetup.Code -eq "200") ("HTTP " + $hostSetup.Code)
-  $hostPayload = Curl-Result "$base/downloads/$payloadAsset" -Head
-  Add-Result "主机安装器载荷" ($hostPayload.Code -eq "200") ("HTTP " + $hostPayload.Code)
+  if (-not $SkipPayload) {
+    $hostPayload = Curl-Result "$base/downloads/$payloadAsset" -Head
+    Add-Result "主机安装器载荷" ($hostPayload.Code -eq "200") ("HTTP " + $hostPayload.Code)
+  }
 
   if (-not $SkipGitHub) {
     $gh = Curl-Result $repoAsset -Follow -Head

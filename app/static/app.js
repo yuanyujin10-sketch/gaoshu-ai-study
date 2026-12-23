@@ -645,7 +645,6 @@ const state = {
   account: null,
   providers: null,
   platformMode: false,
-  platformRegTimer: null,
 };
 
 function defaultQuizState() {
@@ -668,7 +667,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.4';
+const APP_VERSION = '1.1.5';
 
 function newAISessionId() {
   try {
@@ -895,7 +894,6 @@ function logoutLocal() {
   if (state.ai) { state.ai.messages = []; state.ai.sessionId = ''; }
   const aiSel = $('#ai-select-btn');
   if (aiSel) aiSel.classList.add('hidden');
-  stopPlatformRegistrationPolling();
   $('#app-view').classList.add('hidden');
   if (state.platformMode) {
     showPlatformAuth('', false);
@@ -993,16 +991,24 @@ function newerVersion(a, b) {
   return false;
 }
 
+let clientUpdateChecked = false;
+
 async function checkClientMessages() {
   if (!state.token || !state.user) return;
+  if (clientUpdateChecked) return;
+  clientUpdateChecked = true;
   let r;
   try { r = await api('/api/client/update'); } catch (e) { return; }
   if (!r || !r.ok) return;
   const a = r.announcement || {};
   const u = r.update || {};
   const annVisible = !!(a.active && a.id && localStorage.getItem('gs_announcement_seen') !== String(a.id));
-  const updateVisible = !!(u.version && newerVersion(u.version, APP_VERSION) && localStorage.getItem('gs_update_seen') !== String(u.version));
-  if (!annVisible && !updateVisible) return;
+  // 每次启动都提示新版本；不再用 localStorage 记住“已提醒过”。同一进程只检查一次。
+  const updateVisible = !!(u.version && newerVersion(u.version, APP_VERSION));
+  if (!annVisible && !updateVisible) {
+    toast('当前已是最新版本 ' + APP_VERSION);
+    return;
+  }
   const root = $('#modal-root');
   if (!root || root.querySelector('.notice-modal')) return;
   const safeUrl = /^https?:\/\//.test(u.download_url || '') ? u.download_url : '';
@@ -1024,7 +1030,6 @@ async function checkClientMessages() {
   root.innerHTML = html;
   $('#notice-close').onclick = () => {
     if (annVisible) localStorage.setItem('gs_announcement_seen', String(a.id));
-    if (updateVisible) localStorage.setItem('gs_update_seen', String(u.version));
     root.innerHTML = '';
   };
 }
@@ -1256,24 +1261,15 @@ function updateChip() {
   $('#user-chip').textContent = u ? (u.username + suffix) : '';
 }
 
-function stopPlatformRegistrationPolling() {
-  if (state.platformRegTimer) {
-    clearTimeout(state.platformRegTimer);
-    state.platformRegTimer = null;
-  }
-}
-
 function clearAuthForms() {
   [
     'login-username', 'login-password',
     'reg-username', 'reg-password', 'reg-email', 'reg-question', 'reg-answer', 'reg-ref',
     'forgot-username', 'forgot-answer', 'forgot-newpass',
-    'platform-share-link', 'platform-share-progress', 'platform-share-msg',
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
-    if (id === 'platform-share-progress' || id === 'platform-share-msg') el.textContent = '';
-    else el.value = '';
+    el.value = '';
   });
   const question = document.getElementById('forgot-question');
   if (question) question.textContent = '';
@@ -1285,16 +1281,13 @@ function showPlatformAuth(message, unavailable) {
   const auth = $('#auth-view');
   const tabs = document.querySelector('.auth-tabs');
   const banner = $('#platform-auth-banner');
-  const panel = $('#platform-reg-panel');
   const login = $('#login-form');
   const reg = $('#register-form');
   const forgot = $('#forgot-form');
-  stopPlatformRegistrationPolling();
   clearAuthForms();
   if (!auth) return;
   $('#app-view').classList.add('hidden');
   auth.classList.remove('hidden');
-  if (panel) panel.classList.add('hidden');
   if (reg) reg.classList.add('hidden');
   if (forgot) forgot.classList.add('hidden');
   const forgotLink = $('#link-forgot');
@@ -1348,10 +1341,7 @@ async function platformHandshake() {
 }
 
 function platformShowRegisterForm() {
-  stopPlatformRegistrationPolling();
-  const panel = $('#platform-reg-panel');
   const reg = $('#register-form');
-  if (panel) panel.classList.add('hidden');
   if (reg) reg.classList.remove('hidden');
   const ref = $('#reg-ref');
   if (ref && ref.closest('label')) ref.closest('label').classList.add('hidden');
@@ -1376,71 +1366,10 @@ async function platformRegisterSubmit(ev) {
       device_name: getDeviceName(),
     };
     const r = await api('/api/platform/register', { method: 'POST', body: payload });
-    stopPlatformRegistrationPolling();
-    $('#platform-reg-panel').classList.add('hidden');
     setSession(r.token, r.user);
     toast('注册成功，已自动登录', 'success');
   } catch (e) {
     toast(e.message || '注册失败', 'error');
-  }
-}
-
-function platformRenderRegistration(r) {
-  const link = r.share_link || '';
-  const linkEl = $('#platform-share-link');
-  if (linkEl) linkEl.value = link;
-  const visits = Number(r.share_visits || 0);
-  const required = Number(r.share_required || 3);
-  const progress = $('#platform-share-progress');
-  if (progress) {
-    progress.innerHTML = '<strong>' + visits + ' / ' + required + '</strong> 位独立访客已打开' +
-      (r.share_done ? ' <span class="tag green">已达到</span>' : '') +
-      (r.expires_at ? '<br><span class="muted small">凭证有效期至 ' + esc(String(r.expires_at).slice(0, 19).replace('T', ' ')) + '</span>' : '');
-  }
-  if (r.share_done) {
-    platformShowRegisterForm();
-  }
-}
-
-async function platformStartRegistration() {
-  stopPlatformRegistrationPolling();
-  clearAuthForms();
-  state.platformMode = true;
-  const panel = $('#platform-reg-panel');
-  const reg = $('#register-form');
-  if (panel) panel.classList.remove('hidden');
-  if (reg) reg.classList.add('hidden');
-  const msg = $('#platform-share-msg');
-  if (msg) msg.textContent = '正在生成专属分享链接…';
-  try {
-    const r = await api('/api/platform/registration/start', { method: 'POST', body: {} });
-    platformRenderRegistration(r);
-    if (!r.share_done) {
-      if (msg) msg.textContent = '需要 3 位不同访客在浏览器里真实打开链接；打开后会自动更新进度。';
-      state.platformRegTimer = setTimeout(platformPollRegistration, 3000);
-    }
-  } catch (e) {
-    if (msg) msg.textContent = e.message || '无法生成注册分享链接';
-  }
-}
-
-async function platformPollRegistration() {
-  if (!state.platformMode) return;
-  if (!$('#platform-reg-panel') || $('#platform-reg-panel').classList.contains('hidden')) return;
-  try {
-    const r = await api('/api/platform/registration/status');
-    platformRenderRegistration(r);
-    if (r.share_done) return;
-  } catch (e) {
-    const msg = $('#platform-share-msg');
-    if (e.status === 410) {
-      if (msg) msg.textContent = '注册分享凭证已过期，点「重新开始」生成新链接。';
-      return;
-    }
-    if (msg) msg.textContent = e.message || '查询进度失败';
-  }
-  if (state.platformMode && $('#platform-reg-panel') && !$('#platform-reg-panel').classList.contains('hidden')) {
-    state.platformRegTimer = setTimeout(platformPollRegistration, 3000);
   }
 }
 
@@ -1451,15 +1380,11 @@ function bindAuth() {
       $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
       $('#forgot-form').classList.add('hidden');
       if (state.platformMode && name === 'register') {
-        stopPlatformRegistrationPolling();
         $('#login-form').classList.add('hidden');
         $('#register-form').classList.add('hidden');
-        $('#platform-reg-panel').classList.remove('hidden');
-        platformStartRegistration();
+        platformShowRegisterForm();
         return;
       }
-      stopPlatformRegistrationPolling();
-      $('#platform-reg-panel').classList.add('hidden');
       $('#login-form').classList.toggle('hidden', name !== 'login');
       if (!state.platformMode) $('#register-form').classList.toggle('hidden', name !== 'register');
     };
@@ -1511,8 +1436,6 @@ function bindAuth() {
     try {
       const registerPath = state.platformMode ? '/api/platform/register' : '/api/auth/register';
       const r = await api(registerPath, { method: 'POST', body: payload });
-      stopPlatformRegistrationPolling();
-      $('#platform-reg-panel').classList.add('hidden');
       setSession(r.token, r.user);
       toast('注册成功，已自动登录', 'success');
     } catch (e) {
@@ -1566,26 +1489,11 @@ function bindAuth() {
   };
 
   $('#btn-logout').onclick = async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    const logoutPath = state.platformMode ? '/api/platform/logout' : '/api/auth/logout';
+    try { await api(logoutPath, { method: 'POST' }); } catch (e) { /* 忽略 */ }
     logoutLocal();
   };
   $('#menu-toggle').onclick = () => $('#sidebar').classList.toggle('open');
-  $('#platform-copy-link').onclick = () => {
-    const el = $('#platform-share-link');
-    if (el && el.value) copyText(el.value);
-  };
-  $('#platform-share-refresh').onclick = async () => {
-    const msg = $('#platform-share-msg');
-    try {
-      const r = await api('/api/platform/registration/status');
-      platformRenderRegistration(r);
-      if (msg && !r.share_done) msg.textContent = '进度已刷新。';
-    } catch (e) { if (msg) msg.textContent = e.message || '刷新失败'; }
-  };
-  $('#platform-share-restart').onclick = () => {
-    stopPlatformRegistrationPolling();
-    platformStartRegistration();
-  };
   // 使用事件委托：即使在 WebView/不同 Chromium 版本下也能可靠触发表单提交。
   document.addEventListener('click', (ev) => {
     const target = ev.target && ev.target.closest ? ev.target.closest('#platform-register-submit') : null;
@@ -1624,13 +1532,22 @@ function buildSidebar() {
     .filter((n) => !n.admin || (state.user && state.user.is_admin))
     .filter((n) => !(state.platformMode && n.id === 'billing'))
     .map(itemHtml).join('');
+  const recommend = '<div class="sidebar-note" aria-label="推荐给同学">' +
+    '<strong>推荐给同学</strong>' +
+    '觉得好用的话，欢迎把高数 AI 学习包推荐给身边正在备考高数的朋友。' +
+    '</div>';
   const qq = '<div class="sidebar-qq" aria-label="QQ群">' +
     '<a href="/static/intro/qq-group.png?v=2" target="_blank" rel="noopener">' +
     '<img src="/static/intro/qq-group.png?v=2" alt="QQ群二维码"></a>' +
     '<div class="sidebar-qq-text"><strong>加入QQ群</strong><span>617896063</span><small>扫码进群</small></div>' +
     '</div>';
+  const donate = '<div class="sidebar-donate" aria-label="支持作者">' +
+    '<strong>支持作者</strong>' +
+    '<img src="/static/donate-wechat.jpg" alt="微信打赏二维码">' +
+    '<p>做这个软件熬了三个通宵，也烧了不少 Token。如果它用着舒服、对你有帮助，欢迎扫码打赏支持后续维护；如果收支平衡，还会继续做更多系列作品。</p>' +
+    '</div>';
   sb.innerHTML = main +
-    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>' + qq;
+    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>' + recommend + qq + donate;
   $$('.nav-item', sb).forEach((b) => {
     b.onclick = () => { sb.classList.remove('open'); showView(b.dataset.view); };
   });
@@ -4228,10 +4145,6 @@ function solveResultHtml(r) {
 }
 
 /* ============================================================ 全局 AI 助手面板（AI 老师 + AI 客服，随处可调用 + 划选引用） */
-const AI_SUGGEST = {
-  teacher: ['这段话没看懂，帮我讲清楚', '这个考点的常考题型有哪些？', '给我出一道同类型例题并讲解', '这一步为什么可以这样做？'],
-  support: ['怎么配置 API Key？', '在哪里上传复习资料？', '怎么生成复习计划？', '拍照搜题用不了怎么办？'],
-};
 const AI_EMPTY = {
   teacher: '我是你的高数 AI 老师。<br>选中讲义或考点里的任意一段文字，点「引用问 AI」，就能针对它提问；<br>也可以直接在下面输入问题、上传/拖入图片，或把左边的题卡拖过来。我会结合当前页面、教材、习题和速成课回答。',
   support: '我是高数 AI 学习包的 AI 客服。<br>软件怎么用、功能在哪里、API Key 怎么配，都可以问我；<br>有不满或建议，点右上角「反馈 / 申诉」，我会整理成文档提交给开发者。',
@@ -4302,10 +4215,20 @@ function bringPanelFront(panel) {
 function initPanelWindow(panel) {
   if (!panel) return;
   const head = panel.querySelector('.ai-panel-head');
-  const handle = panel.querySelector('.panel-resize');
+  const handles = panel.querySelectorAll('.panel-resize');
+  const maxBtn = panel.querySelector('.panel-max-btn');
   if (!head) return;
-  const floatPanel = () => {
+  let maximized = false;
+  let beforeMax = null;
+  let desiredLeft = null;
+  let desiredTop = null;
+  let desiredWidth = null;
+  let desiredHeight = null;
+  let dragCancel = null;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const floatPanel = (captureSize = false) => {
     const r = panel.getBoundingClientRect();
+    const wasFloating = panel.classList.contains('floating');
     panel.classList.add('floating');
     panel.style.left = r.left + 'px';
     panel.style.top = r.top + 'px';
@@ -4313,13 +4236,70 @@ function initPanelWindow(panel) {
     panel.style.height = r.height + 'px';
     panel.style.right = 'auto';
     panel.style.bottom = 'auto';
+    if (!wasFloating || captureSize || desiredWidth == null || desiredHeight == null) {
+      desiredLeft = r.left;
+      desiredTop = r.top;
+      desiredWidth = r.width;
+      desiredHeight = r.height;
+    }
     return r;
   };
+  const setMaxButton = () => {
+    if (!maxBtn) return;
+    maxBtn.textContent = maximized ? '⤡' : '⤢';
+    maxBtn.title = maximized ? '还原窗口' : '最大化窗口';
+  };
+  const cancelMax = () => {
+    if (!maximized) return;
+    const r = panel.getBoundingClientRect();
+    desiredLeft = r.left;
+    desiredTop = r.top;
+    desiredWidth = r.width;
+    desiredHeight = r.height;
+    maximized = false;
+    beforeMax = null;
+    setMaxButton();
+  };
+  const resetPanel = () => {
+    panel.classList.remove('floating');
+    ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    desiredLeft = null;
+    desiredTop = null;
+    desiredWidth = null;
+    desiredHeight = null;
+    maximized = false;
+    beforeMax = null;
+    setMaxButton();
+  };
+  const keepInView = () => {
+    if (panel.classList.contains('hidden')) return;
+    if (!panel.classList.contains('floating')) return;
+    const r = panel.getBoundingClientRect();
+    const wantedWidth = desiredWidth != null ? desiredWidth : (parseFloat(panel.style.width) || r.width);
+    const wantedHeight = desiredHeight != null ? desiredHeight : (parseFloat(panel.style.height) || r.height);
+    const viewportHeight = Math.min(window.innerHeight, window.visualViewport ? window.visualViewport.height : window.innerHeight);
+    const width = Math.min(wantedWidth, window.innerWidth - 8);
+    const height = Math.min(wantedHeight, viewportHeight - 8);
+    const wantedLeft = desiredLeft != null ? desiredLeft : (parseFloat(panel.style.left) || r.left);
+    const wantedTop = desiredTop != null ? desiredTop : (parseFloat(panel.style.top) || r.top);
+    const left = clamp(wantedLeft, 4, Math.max(4, window.innerWidth - width - 4));
+    const top = clamp(wantedTop, 4, Math.max(4, viewportHeight - height - 4));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+    panel.style.width = width + 'px';
+    panel.style.height = height + 'px';
+  };
+  window.addEventListener('resize', keepInView);
+  window.addEventListener('orientationchange', keepInView);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', keepInView);
+  panel.addEventListener('focusout', () => setTimeout(keepInView, 300));
   panel.addEventListener('pointerdown', () => bringPanelFront(panel), true);
 
   head.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     if (ev.target.closest('button, a, input, textarea, select, .panel-resize')) return;
+    if (dragCancel) return;
+    cancelMax();
     const r = floatPanel();
     const sx = ev.clientX;
     const sy = ev.clientY;
@@ -4328,25 +4308,38 @@ function initPanelWindow(panel) {
     ev.preventDefault();
     head.setPointerCapture(ev.pointerId);
     const move = (e) => {
-      const left = Math.max(0, Math.min(window.innerWidth - 120, left0 + e.clientX - sx));
-      const top = Math.max(0, Math.min(window.innerHeight - 60, top0 + e.clientY - sy));
+      const left = Math.max(0, Math.min(window.innerWidth - 96, left0 + e.clientX - sx));
+      const top = Math.max(0, Math.min(window.innerHeight - 48, top0 + e.clientY - sy));
+      desiredLeft = left;
+      desiredTop = top;
       panel.style.left = left + 'px';
       panel.style.top = top + 'px';
     };
-    const up = (e) => {
+    const endDrag = (e) => {
       try { head.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
       head.removeEventListener('pointermove', move);
-      head.removeEventListener('pointerup', up);
-      head.removeEventListener('pointercancel', up);
+      head.removeEventListener('pointerup', endDrag);
+      head.removeEventListener('pointercancel', endDrag);
+      dragCancel = null;
+      keepInView();
+    };
+    dragCancel = () => {
+      try { head.releasePointerCapture(ev.pointerId); } catch (err) { /* 忽略 */ }
+      head.removeEventListener('pointermove', move);
+      head.removeEventListener('pointerup', endDrag);
+      head.removeEventListener('pointercancel', endDrag);
+      dragCancel = null;
+      keepInView();
     };
     head.addEventListener('pointermove', move);
-    head.addEventListener('pointerup', up);
-    head.addEventListener('pointercancel', up);
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
   });
 
-  if (handle) {
+  handles.forEach((handle) => {
     handle.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
+      cancelMax();
       const r = floatPanel();
       const sx = ev.clientX;
       const sy = ev.clientY;
@@ -4354,15 +4347,29 @@ function initPanelWindow(panel) {
       const top0 = r.top;
       const w0 = r.width;
       const h0 = r.height;
+      const dir = handle.dataset.resize === 'br' ? 'br' : 'bl';
       ev.preventDefault();
       ev.stopPropagation();
       handle.setPointerCapture(ev.pointerId);
       const move = (e) => {
-        let width = Math.max(320, w0 - (e.clientX - sx));
-        width = Math.min(width, window.innerWidth - 8);
-        const left = Math.max(0, Math.min(left0 + (w0 - width), window.innerWidth - width));
-        const height = Math.max(220, Math.min(window.innerHeight - top0, h0 + (e.clientY - sy)));
-        panel.style.left = left + 'px';
+        const minW = Math.min(320, Math.max(220, window.innerWidth * 0.55));
+        const minH = Math.min(280, Math.max(160, window.innerHeight * 0.30));
+        const maxH = window.innerHeight - top0 - 8;
+        let width;
+        let left;
+        if (dir === 'br') {
+          width = clamp(w0 + e.clientX - sx, minW, window.innerWidth - left0 - 8);
+          left = left0;
+        } else {
+          width = clamp(w0 - (e.clientX - sx), minW, Math.min(window.innerWidth - 8, w0 + left0));
+          left = left0 + (w0 - width);
+        }
+        const height = clamp(h0 + (e.clientY - sy), minH, maxH);
+        desiredLeft = Math.max(0, left);
+        desiredTop = top0;
+        desiredWidth = width;
+        desiredHeight = height;
+        panel.style.left = desiredLeft + 'px';
         panel.style.top = top0 + 'px';
         panel.style.width = width + 'px';
         panel.style.height = height + 'px';
@@ -4372,17 +4379,76 @@ function initPanelWindow(panel) {
         handle.removeEventListener('pointermove', move);
         handle.removeEventListener('pointerup', up);
         handle.removeEventListener('pointercancel', up);
+        keepInView();
       };
       handle.addEventListener('pointermove', move);
       handle.addEventListener('pointerup', up);
       handle.addEventListener('pointercancel', up);
     });
+  });
+
+  if (maxBtn) {
+    maxBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (maximized) {
+        if (beforeMax && beforeMax.floating) {
+          panel.classList.add('floating');
+          panel.style.left = beforeMax.left;
+          panel.style.top = beforeMax.top;
+          panel.style.width = beforeMax.width;
+          panel.style.height = beforeMax.height;
+          panel.style.right = 'auto';
+          panel.style.bottom = 'auto';
+          desiredLeft = beforeMax.desiredLeft;
+          desiredTop = beforeMax.desiredTop;
+          desiredWidth = beforeMax.desiredWidth;
+          desiredHeight = beforeMax.desiredHeight;
+        } else {
+          panel.classList.remove('floating');
+          ['left', 'right', 'top', 'bottom', 'width', 'height'].forEach((k) => panel.style.removeProperty(k));
+          desiredLeft = null;
+          desiredTop = null;
+          desiredWidth = null;
+          desiredHeight = null;
+        }
+        maximized = false;
+        beforeMax = null;
+        setMaxButton();
+        keepInView();
+        return;
+      }
+      beforeMax = {
+        floating: panel.classList.contains('floating'),
+        left: panel.style.left,
+        top: panel.style.top,
+        width: panel.style.width,
+        height: panel.style.height,
+        desiredLeft,
+        desiredTop,
+        desiredWidth,
+        desiredHeight,
+      };
+      panel.classList.add('floating');
+      panel.style.left = '8px';
+      panel.style.top = '8px';
+      panel.style.width = (window.innerWidth - 16) + 'px';
+      panel.style.height = (window.innerHeight - 16) + 'px';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+      desiredLeft = 8;
+      desiredTop = 8;
+      desiredWidth = window.innerWidth - 16;
+      desiredHeight = window.innerHeight - 16;
+      maximized = true;
+      setMaxButton();
+      bringPanelFront(panel);
+    });
   }
 
   head.addEventListener('dblclick', (ev) => {
     if (ev.target.closest('button, a, input, textarea, select')) return;
-    panel.classList.remove('floating');
-    ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    resetPanel();
     toast('已恢复右侧停靠', 'success');
   });
 }
@@ -4428,14 +4494,6 @@ function initCSPanel() {
 function updateAIModeUI() {
   const mode = state.ai.mode === 'support' ? 'support' : 'teacher';
   $$('[data-aimode]').forEach((b) => b.classList.toggle('active', b.dataset.aimode === mode));
-  const sug = $('#ai-suggest');
-  if (sug) {
-    sug.innerHTML = AI_SUGGEST[mode].map((q) =>
-      '<button class="chip" type="button" data-ai-q="' + esc(q) + '">' + esc(q) + '</button>').join('');
-    $$('#ai-suggest .chip').forEach((c) => {
-      c.onclick = () => { $('#ai-input').value = c.dataset.aiQ; aiSend(); };
-    });
-  }
   const fb = $('#ai-feedback-btn');
   if (fb) fb.classList.toggle('hidden', mode !== 'support');
   const tools = document.querySelector('.ai-input-tools');
@@ -5174,7 +5232,8 @@ async function viewAccount() {
   const dev = acc.active_device || {};
   const planLine = u.is_admin ? '管理员' : '免费使用';
   const passwordCard = state.platformMode
-    ? '<div class="card"><h3>账号密码</h3><p class="muted small">账号、密码和授权由主机账号服务管理，本机不保存密码。当前本地版请使用注册时的账号登录。</p></div>'
+    ? '<div class="card"><h3>账号密码</h3><p class="muted small">账号、密码和授权由主机账号服务管理，Windows 与 Android 共用该账号服务，本机不保存密码。</p>' +
+        '<p class="muted small" style="margin-top:8px">早期版本创建的“仅本机”旧账号如果尚未迁移，无法直接在其他设备登录。请使用管理员提供的迁移工具同步；迁移前本机学习数据仍保留，但跨端登录会失败。</p></div>'
     : '<div class="card"><h3>修改密码</h3>' +
         '<form id="pwd-form">' +
           '<label>原密码<input type="password" id="pwd-old" required autocomplete="current-password"></label>' +
@@ -5210,7 +5269,8 @@ async function viewAccount() {
     } catch (e) { toast(e.message, 'error'); }
   };
   $('#btn-account-logout').onclick = async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    const logoutPath = state.platformMode ? '/api/platform/logout' : '/api/auth/logout';
+    try { await api(logoutPath, { method: 'POST' }); } catch (e) { /* 忽略 */ }
     logoutLocal();
   };
 }
