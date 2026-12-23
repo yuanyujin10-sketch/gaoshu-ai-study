@@ -135,7 +135,7 @@ mkdir -p "$APP/Contents/Resources/runtime"
 ditto "$RUNTIME/python" "$APP/Contents/Resources/runtime/python"
 
 echo "Building Swift launcher for $TARGET_ARCH..."
-MACOSX_DEPLOYMENT_TARGET=12.0 xcrun --sdk macosx swiftc -O -target "$SWIFT_TARGET" \
+MACOSX_DEPLOYMENT_TARGET=12.0 xcrun --sdk macosx swiftc -O -swift-version 5 -target "$SWIFT_TARGET" \
   -o "$APP/Contents/MacOS/GaoshuAI" "$ROOT/mac/main.swift" \
   -framework AppKit -framework WebKit
 

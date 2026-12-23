@@ -13,10 +13,10 @@ permissions:
 
 jobs:
   mac:
-    # 2026-12 免费 macOS runner 有容量排队问题（arm64 和 intel 都出现过排队 15 分钟后
-    # 被取消）。这里只申请一个 macOS runner，测试和两个架构的构建顺序执行，避免多个
-    # macOS 任务互相抢机器。
-    runs-on: macos-15-intel
+    # 2026-12 免费 macOS runner 有容量排队问题（arm64 和 macOS 15 intel 都出现过排队
+    # 15 分钟后被取消）。这里只申请一个 macOS runner，测试和两个架构的构建顺序执行，
+    # 并尝试 macOS 26 intel 镜像；如果仍排队，可稍后重跑同一个 workflow。
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
