@@ -1,0 +1,26 @@
+name: concat-transfer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  concat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download chunks and assemble
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p parts
+          for i in 00 01 02 03 04 05 06 07; do
+            gh release download android-0.10.4-transfer --pattern "android_part_${i}" --dir parts --clobber
+          done
+          cat parts/android_part_00 parts/android_part_01 parts/android_part_02 parts/android_part_03 \
+              parts/android_part_04 parts/android_part_05 parts/android_part_06 parts/android_part_07 \
+              > GaoshuAI-Android-0.10.4.apk
+          sha256sum GaoshuAI-Android-0.10.4.apk
+          gh release upload android-0.10.4-transfer GaoshuAI-Android-0.10.4.apk --clobber
