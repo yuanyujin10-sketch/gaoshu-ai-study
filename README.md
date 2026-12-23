@@ -37,7 +37,7 @@
 
 ### macOS 未公证 DMG（GitHub Actions）
 
-- 分支 `feature/mac-unsigned`；工作流 `.github/workflows/mac-unsigned.yml` 在 `macos-15`（arm64）和 `macos-15-intel`（x86_64）上构建未公证 DMG。
+- 分支 `feature/mac-unsigned`；工作流 `.github/workflows/mac-unsigned.yml` 在 `macos-15-intel` 上构建 x86_64 原生包和 arm64 交叉包（2026-12 免费 arm64 runner 经常排队被取消），不依赖 Apple 证书。
 - 不交 Apple Developer 费用、不做 notarization、不上 Mac App Store；只做临时 ad-hoc 签名。
 - 外壳为 Swift/AppKit + WKWebView（`mac/`），后端/题库/教材随包；账号走 8100 平台账号，凭据进 macOS Keychain。
 - 下载后把 App 拖到 Applications；首次打开需右键 App → 打开，或到“系统设置 → 隐私与安全性”点“仍要打开”。不要宣传“双击无警告”。

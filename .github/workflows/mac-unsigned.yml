@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-15
+    # 2026-12 免费 macOS arm64 runner 经常排队 15 分钟后被取消；测试与构建改用稳定的 Intel runner。
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,18 +33,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 两个架构都在可用的 Intel runner 上构建；arm64 使用交叉打包，
+          # 不依赖经常取不到机器的 macos-15 arm64 runner。
           - arch: arm64
-            runner: macos-15
+            runner: macos-15-intel
           - arch: x86_64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Build unsigned DMG
         env:
           VERSION: "1.1.4"
           BUILD_NUMBER: ${{ github.run_number }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          HOST_PYTHON: python
         run: bash mac/build_dmg.sh
       - name: Upload unsigned DMG artifact
         uses: actions/upload-artifact@v4

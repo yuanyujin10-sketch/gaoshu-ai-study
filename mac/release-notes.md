@@ -3,6 +3,7 @@
 - 版本：1.1.4
 - 构建：GitHub Actions macOS runner
 - 架构：Apple Silicon (arm64) / Intel (x86_64)，按下载文件名区分
+- 构建方式：x86_64 原生构建并跑后端 smoke test；arm64 在 Intel runner 上交叉组装（`smoke_tested=false`），没有在 Apple Silicon 上启动过
 - 签名：本机临时 ad-hoc 签名；**没有** Apple Developer 付费签名，**没有** notarization
 - 分发：未公证 DMG，不上 Mac App Store
 
