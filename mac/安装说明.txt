@@ -1,0 +1,25 @@
+高数 AI 学习包 · macOS 未公证版
+
+安装：
+1. 打开 DMG，把 GaoshuAI.app 拖到“应用程序 / Applications”。
+2. 推出 DMG，在“应用程序”里找到“高数 AI 学习包”。
+
+首次打开（本版本没有 Apple 公证，系统会拦截）：
+- 在“应用程序”里右键（或按住 Control 点击）GaoshuAI.app → 打开 → 在弹窗里再点“打开”。
+- 如果仍然被拦截：系统设置 → 隐私与安全性 → 安全性 → 找到“已阻止使用 GaoshuAI” → “仍要打开”。
+- 不要双击后看到“无法验证开发者”就以为安装失败。
+
+费用与签名：
+- 没有 Apple Developer 付费签名，没有 notarization，不上 Mac App Store。
+- 只做了本机临时 ad-hoc 签名，仅用于让系统识别应用结构；不代表 Apple 公证。
+
+数据位置：
+- 本地数据：~/Library/Application Support/GaoshuAI/data
+- 日志：~/Library/Logs/GaoshuAI/
+
+第一版已知限制：
+- 未在真实 Mac 上验证 Gatekeeper 右键放行、麦克风/文件权限、Apple Silicon/Intel 实机运行。
+- 未打包语音识别模型，界面会隐藏语音按钮。
+- 不支持应用内自动更新；新版请重新下载 DMG。
+- 旧版 .doc/.ppt 自动转换不可用，请另存为 .docx/.pptx。
+- 账号仍走 https://viberteach.com/account-api；需要联网登录。

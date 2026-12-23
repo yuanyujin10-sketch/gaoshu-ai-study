@@ -41,7 +41,7 @@ def _finish_auth(server_user: dict) -> dict:
 
 @router.get("/build")
 def platform_build():
-    return {"name": "gaoshu-ai-study", "version": platform.APP_VERSION, "platform": "windows-local"}
+    return {"name": "gaoshu-ai-study", "version": platform.APP_VERSION, "platform": platform.client_platform()}
 
 
 @router.get("/session")

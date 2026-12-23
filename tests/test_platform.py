@@ -130,7 +130,8 @@ def test_legacy_local_profile_is_reused_and_inherited_api_key_is_removed(client,
         conn.execute(
             "INSERT INTO api_keys (user_id, provider, base_url, model, key_cipher, updated_at) "
             "VALUES (?, 'deepseek', 'https://api.deepseek.com', 'deepseek-flash', 'old-encrypted-key', ?)",
-            (local_id, now_iso()),
+            # 固定成明显早于映射创建时间，避免 now_iso() 只有秒级精度时与映射时间相同导致偶发失败。
+            (local_id, "2000-01-01T00:00:00+00:00"),
         )
         conn.commit()
     svc = platform.PlatformService(platform.SecureStore(tmp_path / "first.bin"))

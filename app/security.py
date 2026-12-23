@@ -54,6 +54,16 @@ def _fernet() -> Fernet:
     env_key = os.environ.get("GAOSHU_SECRET_KEY")
     if env_key:
         return Fernet(env_key.encode())
+    # macOS 客户端（Swift 外壳设置 GAOSHU_KEYCHAIN=1）：API Key 的加密主密钥放进登录钥匙串，
+    # 明文 API Key 仍只以 Fernet 密文存在本机 app.db。钥匙串不可用时直接报错，不静默降级成明文。
+    from . import keychain
+
+    if keychain.enabled() and keychain.available():
+        key = keychain.get_password("fernet_key")
+        if not key:
+            key = Fernet.generate_key().decode("ascii")
+            keychain.set_password("fernet_key", key)
+        return Fernet(key.encode("ascii"))
     if not SECRET_PATH.exists():
         SECRET_PATH.write_bytes(Fernet.generate_key())
     return Fernet(SECRET_PATH.read_bytes().strip())

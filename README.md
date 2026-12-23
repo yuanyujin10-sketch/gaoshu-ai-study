@@ -1,4 +1,4 @@
-﻿# 高数 AI 学习包
+# 高数 AI 学习包
 
 高数应考 AI 学习工具：基于《高等数学（同济第七版·上册）》教材、习题全解与速成课书面稿，提供课本、考情分析、智能生成复习计划、资料突击分析、模拟卷生成、速成课讲解，以及随时可调用的右侧「AI 老师」面板（支持划选正文引用提问、图片/截图提问）、学习日志/学习报告、AI 历史对话、全局语音输入，并带主机账号登录、注册分享/问卷和反馈入口；软件免费，AI 使用用户自己的 API Key。提供 Windows 本地版（自带 Python 后端、题库和教材）和桌面客户端。
 
@@ -34,6 +34,14 @@
 - 分发用户版：把 `dist\desktop` 压成 zip 下载；把 `desktop-config.json` 改成小主机公网地址并设 `"auto_start_local": false`。首次启动若本地不可达也会提示填写服务器地址。
 - 本地版构建：以 `requirements-local.txt` 安装后端依赖到包内 Python，复制 `app`、`data` 初始资源、`AI炼化`、`教材`，再用 `dotnet publish` 生成桌面外壳，配置 `desktop-config.json` 为 `http://127.0.0.1:8000/` 且 `auto_start_local: true`。详细步骤见 [docs/本地版.md](docs/本地版.md)。
 - 自带 .NET 运行时；WebView2 运行时缺失时会用同目录的 `MicrosoftEdgeWebView2Setup.exe` 引导安装。离线语音模型约 42MB，可用 `python tools\download_voice_model.py` 下载到 `data\voice-model\`。
+
+### macOS 未公证 DMG（GitHub Actions）
+
+- 分支 `feature/mac-unsigned`；工作流 `.github/workflows/mac-unsigned.yml` 在 `macos-15`（arm64）和 `macos-15-intel`（x86_64）上构建未公证 DMG。
+- 不交 Apple Developer 费用、不做 notarization、不上 Mac App Store；只做临时 ad-hoc 签名。
+- 外壳为 Swift/AppKit + WKWebView（`mac/`），后端/题库/教材随包；账号走 8100 平台账号，凭据进 macOS Keychain。
+- 下载后把 App 拖到 Applications；首次打开需右键 App → 打开，或到“系统设置 → 隐私与安全性”点“仍要打开”。不要宣传“双击无警告”。
+- 用户没有 Mac 真机，Gatekeeper/权限/真实账号等仍未在真机验证；详见 [docs/Mac-未公证.md](docs/Mac-未公证.md)。
 
 > 未配置 API Key 时：课本、速成课阅读、资料分析的离线关键词兜底、模拟卷生成（原题拼装 + PDF）、**AI 客服的离线帮助**仍可用；AI 讲解、精准分析、解题步骤需要 Key。
 

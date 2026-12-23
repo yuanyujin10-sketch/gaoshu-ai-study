@@ -1,0 +1,85 @@
+name: macOS unsigned DMG
+
+on:
+  push:
+    branches:
+      - feature/mac-unsigned
+    tags:
+      - "mac-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --only-binary=:all: -r requirements-mac.txt pytest
+      - name: Run backend tests on macOS
+        run: python -m pytest -q
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned DMG
+        env:
+          VERSION: "1.1.4"
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: bash mac/build_dmg.sh
+      - name: Upload unsigned DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GaoshuAI-Mac-${{ matrix.arch }}-unsigned
+          path: |
+            .build/mac/${{ matrix.arch }}/*.dmg
+            .build/mac/${{ matrix.arch }}/*.dmg.sha256
+            .build/mac/${{ matrix.arch }}/*.manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/mac-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "高数 AI 学习包 macOS 未公证版 $TAG" \
+              --notes-file mac/release-notes.md \
+              --prerelease
+          fi

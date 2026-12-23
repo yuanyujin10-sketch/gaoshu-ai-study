@@ -1,6 +1,6 @@
-"""Windows 本地版 <-> 主机账号服务。
+"""本地版 <-> 主机账号服务（Windows / macOS 共用）。
 
-- 服务端会话 token 和注册 Cookie 使用 Windows DPAPI 加密后保存；
+- 服务端会话 token 和注册 Cookie：Windows 用 DPAPI，macOS 用 Keychain；
 - 本地题库、API Key、上传资料和学习记录绝不上传；
 - 本地旧 `local` 用户只作为数据归属占位，绑定到第一个通过服务端认证的学生账号。
 """
@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import base64
 import ctypes
-import ctypes.wintypes as wintypes
 import json
 import os
+import sys
 from pathlib import Path
 
 import httpx
 
+from . import keychain
 from .config import DATA_DIR, SESSION_DAYS
 from .db import connect
 from .security import new_referral_code, new_token, sha256_hex
@@ -24,6 +25,23 @@ DEFAULT_PLATFORM_URL = "https://viberteach.com/account-api"
 APP_VERSION = "1.1.4"
 PLATFORM_NAME = "windows-local"
 REGISTRATION_COOKIE = "gs_registration"
+
+if os.name == "nt":
+    import ctypes.wintypes as wintypes
+else:  # ctypes.wintypes 在非 Windows 上会因 VARIANT_BOOL 报错，不能顶层导入。
+    wintypes = None  # type: ignore[assignment]
+
+
+def client_platform() -> str:
+    """当前客户端平台标识；测试或显式覆盖时可用 GAOSHU_CLIENT_PLATFORM。"""
+    override = os.environ.get("GAOSHU_CLIENT_PLATFORM", "").strip()
+    if override in ("windows-local", "macos-local"):
+        return override
+    return "macos-local" if sys.platform == "darwin" else "windows-local"
+
+
+def client_platform_name() -> str:
+    return "macOS 本地版" if client_platform() == "macos-local" else "Windows 本地版"
 
 
 class PlatformError(Exception):
@@ -35,52 +53,112 @@ class PlatformError(Exception):
         self.detail = detail or {"code": code, "message": message}
 
 
-class _DataBlob(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+if os.name == "nt":
 
+    class _DataBlob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
 
-def _dpapi(data: bytes, protect: bool) -> bytes:
-    if os.name != "nt":
-        raise OSError("DPAPI unavailable")
-    buf = ctypes.create_string_buffer(data)
-    blob_in = _DataBlob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
-    blob_out = _DataBlob()
-    crypt32 = ctypes.windll.crypt32
-    kernel32 = ctypes.windll.kernel32
-    if protect:
-        ok = crypt32.CryptProtectData(
-            ctypes.byref(blob_in), "GaoshuAI Platform", None, None, None, 0x01, ctypes.byref(blob_out)
-        )
-    else:
-        ok = crypt32.CryptUnprotectData(
-            ctypes.byref(blob_in), None, None, None, None, 0x01, ctypes.byref(blob_out)
-        )
-    if not ok:
-        raise OSError("DPAPI operation failed")
-    try:
-        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
-    finally:
-        if blob_out.pbData:
-            kernel32.LocalFree(blob_out.pbData)
+    def _dpapi(data: bytes, protect: bool) -> bytes:
+        buf = ctypes.create_string_buffer(data)
+        blob_in = _DataBlob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        blob_out = _DataBlob()
+        crypt32 = ctypes.windll.crypt32
+        kernel32 = ctypes.windll.kernel32
+        if protect:
+            ok = crypt32.CryptProtectData(
+                ctypes.byref(blob_in), "GaoshuAI Platform", None, None, None, 0x01, ctypes.byref(blob_out)
+            )
+        else:
+            ok = crypt32.CryptUnprotectData(
+                ctypes.byref(blob_in), None, None, None, None, 0x01, ctypes.byref(blob_out)
+            )
+        if not ok:
+            raise OSError("DPAPI operation failed")
+        try:
+            return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        finally:
+            if blob_out.pbData:
+                kernel32.LocalFree(blob_out.pbData)
+
+else:
+
+    def _dpapi(data: bytes, protect: bool) -> bytes:
+        raise OSError("DPAPI unavailable on this platform")
 
 
 class SecureStore:
+    """平台账号凭据存储。
+
+    - Windows：DPAPI 加密文件（保持原行为）。
+    - macOS 生产：写入登录 Keychain（Swift 外壳设置 GAOSHU_KEYCHAIN=1）。
+    - 测试/显式传入 path 时：使用本地 Fernet 密钥加密文件，避免测试触碰钥匙串；
+      该回退只在非 Windows 的显式路径模式生效，不会在生产 macOS 外套上静默使用。
+    """
+
     def __init__(self, path: Path | None = None):
         self.path = Path(path or (DATA_DIR / ".platform_credentials.bin"))
+        self._explicit_path = path is not None
+        self._file_key_path = self.path.with_name(self.path.name + ".key")
+
+    def _uses_keychain(self) -> bool:
+        return (not self._explicit_path) and keychain.enabled() and keychain.available()
+
+    def _file_fernet(self):
+        from cryptography.fernet import Fernet
+
+        if self._file_key_path.exists():
+            key = self._file_key_path.read_bytes().strip()
+        else:
+            key = Fernet.generate_key()
+            self._file_key_path.parent.mkdir(parents=True, exist_ok=True)
+            self._file_key_path.write_bytes(key)
+            try:
+                os.chmod(self._file_key_path, 0o600)
+            except OSError:
+                pass
+        return Fernet(key)
 
     def _read(self) -> dict:
+        if self._uses_keychain():
+            try:
+                data = {}
+                token = keychain.get_password("service_token")
+                cookie = keychain.get_password("registration_cookie")
+                if token:
+                    data["service_token"] = token
+                if cookie:
+                    data["registration_cookie"] = cookie
+                return data
+            except Exception:
+                return {}
         if not self.path.exists():
             return {}
         try:
-            data = json.loads(_dpapi(self.path.read_bytes(), False).decode("utf-8"))
+            raw = self.path.read_bytes()
+            if os.name == "nt":
+                raw = _dpapi(raw, False)
+            else:
+                raw = self._file_fernet().decrypt(raw)
+            data = json.loads(raw.decode("utf-8"))
             return data if isinstance(data, dict) else {}
         except Exception:
             return {}
 
     def _write(self, data: dict) -> None:
+        if self._uses_keychain():
+            for account, field in (
+                ("service_token", "service_token"),
+                ("registration_cookie", "registration_cookie"),
+            ):
+                value = data.get(field)
+                if value:
+                    keychain.set_password(account, str(value))
+                else:
+                    keychain.delete_password(account)
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        encrypted = _dpapi(raw, True)
+        encrypted = _dpapi(raw, True) if os.name == "nt" else self._file_fernet().encrypt(raw)
         tmp = self.path.with_suffix(self.path.suffix + ".tmp")
         tmp.write_bytes(encrypted)
         os.replace(tmp, self.path)
@@ -297,7 +375,7 @@ class PlatformService:
             self._request(
                 "POST",
                 "/api/client/report",
-                json_body={"app_version": APP_VERSION, "platform": PLATFORM_NAME, "status": status},
+                json_body={"app_version": APP_VERSION, "platform": client_platform(), "status": status},
                 token=token,
                 timeout=6,
             )
@@ -394,8 +472,8 @@ class PlatformService:
                 (
                     sha256_hex(token),
                     local_id,
-                    "windows-local",
-                    "Windows 本地版",
+                    client_platform(),
+                    client_platform_name(),
                     now_iso(),
                     add_days_iso(SESSION_DAYS),
                 ),

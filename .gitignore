@@ -21,6 +21,7 @@ node_modules/
 dist/
 build/
 out/
+.build/
 desktop/bin/
 desktop/obj/
 wv2data/

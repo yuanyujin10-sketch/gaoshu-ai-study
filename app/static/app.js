@@ -5799,6 +5799,15 @@ const VIEWS = {
 
 async function init() {
   if (EMBED) document.body.classList.add('embed-mode');
+  // macOS 第一版没有打包 Vosk/系统语音，先隐藏语音按钮；后端仍保留接口，后续可接回。
+  try {
+    const platformInfo = await api('/api/platform/build');
+    if (platformInfo && platformInfo.platform === 'macos-local') {
+      document.body.classList.add('platform-macos');
+      const voiceButton = $('#voice-btn');
+      if (voiceButton) voiceButton.classList.add('hidden');
+    }
+  } catch (e) { /* 旧后端没有该接口时不影响启动 */ }
   bindAuth();
   initAIPanel();
   initCSPanel();

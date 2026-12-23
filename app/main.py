@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -14,8 +16,30 @@ from .db import connect, init_db
 from .routers import access, account, activity as activity_router, admin, auth, bank as bank_router, billing, client_feedback, client_update, custom_bank, mock_exam, platform, preflight, share, site as site_router, study, support, voice
 
 
+def _start_parent_watchdog() -> None:
+    """macOS 桌面外壳带上父进程 PID；外壳被强杀后后端也要退出，避免端口/进程残留。"""
+    raw = (os.environ.get("GAOSHU_PARENT_PID") or "").strip()
+    if not raw:
+        return
+    try:
+        expected = int(raw)
+    except ValueError:
+        return
+    if expected <= 0:
+        return
+
+    def watch() -> None:
+        while True:
+            if os.getppid() != expected:
+                os._exit(0)
+            time.sleep(1.0)
+
+    threading.Thread(target=watch, daemon=True, name="gaoshu-parent-watchdog").start()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _start_parent_watchdog()
     init_db()
     if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
         # 本地版自动进入的只能是普通本地用户，绝不能让旧版本遗留管理员权限。
