@@ -4374,12 +4374,17 @@ function initPanelWindow(panel) {
   if (!head) return;
   let maximized = false;
   let beforeMax = null;
+  let desiredLeft = null;
+  let desiredTop = null;
+  let desiredWidth = null;
+  let desiredHeight = null;
   let pinch = null;
   let pinchActive = false;
   let dragCancel = null;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const floatPanel = () => {
+  const floatPanel = (captureSize = false) => {
     const r = panel.getBoundingClientRect();
+    const wasFloating = panel.classList.contains('floating');
     panel.classList.add('floating');
     panel.style.left = r.left + 'px';
     panel.style.top = r.top + 'px';
@@ -4387,6 +4392,12 @@ function initPanelWindow(panel) {
     panel.style.height = r.height + 'px';
     panel.style.right = 'auto';
     panel.style.bottom = 'auto';
+    if (!wasFloating || captureSize || desiredWidth == null || desiredHeight == null) {
+      desiredLeft = r.left;
+      desiredTop = r.top;
+      desiredWidth = r.width;
+      desiredHeight = r.height;
+    }
     return r;
   };
   const setMaxButton = () => {
@@ -4396,6 +4407,11 @@ function initPanelWindow(panel) {
   };
   const cancelMax = () => {
     if (!maximized) return;
+    const r = panel.getBoundingClientRect();
+    desiredLeft = r.left;
+    desiredTop = r.top;
+    desiredWidth = r.width;
+    desiredHeight = r.height;
     maximized = false;
     beforeMax = null;
     setMaxButton();
@@ -4403,6 +4419,10 @@ function initPanelWindow(panel) {
   const resetPanel = () => {
     panel.classList.remove('floating');
     ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    desiredLeft = null;
+    desiredTop = null;
+    desiredWidth = null;
+    desiredHeight = null;
     maximized = false;
     beforeMax = null;
     setMaxButton();
@@ -4411,10 +4431,15 @@ function initPanelWindow(panel) {
     if (panel.classList.contains('hidden')) return;
     if (!panel.classList.contains('floating')) return;
     const r = panel.getBoundingClientRect();
-    const width = Math.min(parseFloat(panel.style.width) || r.width, window.innerWidth - 8);
-    const height = Math.min(parseFloat(panel.style.height) || r.height, window.innerHeight - 8);
-    const left = clamp(parseFloat(panel.style.left) || r.left, 4, Math.max(4, window.innerWidth - width - 4));
-    const top = clamp(parseFloat(panel.style.top) || r.top, 4, Math.max(4, window.innerHeight - height - 4));
+    const wantedWidth = desiredWidth != null ? desiredWidth : (parseFloat(panel.style.width) || r.width);
+    const wantedHeight = desiredHeight != null ? desiredHeight : (parseFloat(panel.style.height) || r.height);
+    const viewportHeight = Math.min(window.innerHeight, window.visualViewport ? window.visualViewport.height : window.innerHeight);
+    const width = Math.min(wantedWidth, window.innerWidth - 8);
+    const height = Math.min(wantedHeight, viewportHeight - 8);
+    const wantedLeft = desiredLeft != null ? desiredLeft : (parseFloat(panel.style.left) || r.left);
+    const wantedTop = desiredTop != null ? desiredTop : (parseFloat(panel.style.top) || r.top);
+    const left = clamp(wantedLeft, 4, Math.max(4, window.innerWidth - width - 4));
+    const top = clamp(wantedTop, 4, Math.max(4, viewportHeight - height - 4));
     panel.style.left = left + 'px';
     panel.style.top = top + 'px';
     panel.style.width = width + 'px';
@@ -4422,6 +4447,8 @@ function initPanelWindow(panel) {
   };
   window.addEventListener('resize', keepInView);
   window.addEventListener('orientationchange', keepInView);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', keepInView);
+  panel.addEventListener('focusout', () => setTimeout(keepInView, 300));
   panel.addEventListener('pointerdown', () => bringPanelFront(panel), true);
 
   head.addEventListener('pointerdown', (ev) => {
@@ -4440,6 +4467,8 @@ function initPanelWindow(panel) {
       if (pinchActive) return;
       const left = Math.max(0, Math.min(window.innerWidth - 96, left0 + e.clientX - sx));
       const top = Math.max(0, Math.min(window.innerHeight - 48, top0 + e.clientY - sy));
+      desiredLeft = left;
+      desiredTop = top;
       panel.style.left = left + 'px';
       panel.style.top = top + 'px';
     };
@@ -4493,7 +4522,11 @@ function initPanelWindow(panel) {
           left = left0 + (w0 - width);
         }
         const height = clamp(h0 + (e.clientY - sy), minH, maxH);
-        panel.style.left = Math.max(0, left) + 'px';
+        desiredLeft = Math.max(0, left);
+        desiredTop = top0;
+        desiredWidth = width;
+        desiredHeight = height;
+        panel.style.left = desiredLeft + 'px';
         panel.style.top = top0 + 'px';
         panel.style.width = width + 'px';
         panel.style.height = height + 'px';
@@ -4527,7 +4560,7 @@ function initPanelWindow(panel) {
     e.preventDefault();
     if (dragCancel) dragCancel();
     cancelMax();
-    const r = floatPanel();
+    const r = floatPanel(true);
     pinch = {
       distance,
       width: r.width,
@@ -4551,6 +4584,10 @@ function initPanelWindow(panel) {
     const height = clamp(pinch.height * scale, minH, window.innerHeight - 8);
     const left = clamp(pinch.centerX - width / 2, 4, Math.max(4, window.innerWidth - width - 4));
     const top = clamp(pinch.centerY - height / 2, 4, Math.max(4, window.innerHeight - height - 4));
+    desiredLeft = left;
+    desiredTop = top;
+    desiredWidth = width;
+    desiredHeight = height;
     panel.style.width = width + 'px';
     panel.style.height = height + 'px';
     panel.style.left = left + 'px';
@@ -4572,9 +4609,17 @@ function initPanelWindow(panel) {
           panel.style.height = beforeMax.height;
           panel.style.right = 'auto';
           panel.style.bottom = 'auto';
+          desiredLeft = beforeMax.desiredLeft;
+          desiredTop = beforeMax.desiredTop;
+          desiredWidth = beforeMax.desiredWidth;
+          desiredHeight = beforeMax.desiredHeight;
         } else {
           panel.classList.remove('floating');
           ['left', 'right', 'top', 'bottom', 'width', 'height'].forEach((k) => panel.style.removeProperty(k));
+          desiredLeft = null;
+          desiredTop = null;
+          desiredWidth = null;
+          desiredHeight = null;
         }
         maximized = false;
         beforeMax = null;
@@ -4588,6 +4633,10 @@ function initPanelWindow(panel) {
         top: panel.style.top,
         width: panel.style.width,
         height: panel.style.height,
+        desiredLeft,
+        desiredTop,
+        desiredWidth,
+        desiredHeight,
       };
       panel.classList.add('floating');
       panel.style.left = '8px';
@@ -4596,6 +4645,10 @@ function initPanelWindow(panel) {
       panel.style.height = (window.innerHeight - 16) + 'px';
       panel.style.right = 'auto';
       panel.style.bottom = 'auto';
+      desiredLeft = 8;
+      desiredTop = 8;
+      desiredWidth = window.innerWidth - 16;
+      desiredHeight = window.innerHeight - 16;
       maximized = true;
       setMaxButton();
       bringPanelFront(panel);
