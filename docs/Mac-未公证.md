@@ -31,10 +31,10 @@
 - 分支：`feature/mac-unsigned`（不直接改 `main`）。
 - 工作流：`.github/workflows/mac-unsigned.yml`
 - Runner 与架构（2026-12 起）：
-  - 两个架构都在 `macos-15-intel` runner 构建；
+  - 测试和两个架构的构建在**同一个 `macos-15-intel` job** 里顺序执行，只申请一个 macOS runner；
   - `x86_64`：原生构建并运行后端 smoke test；
   - `arm64`：在 Intel runner 上下载 arm64 Python 运行时和 arm64 wheels 交叉组装，Swift 目标为 `arm64-apple-macos12.0`；无法在 Intel 上启动 arm64 后端，因此跳过原生 smoke test（manifest 标记 `smoke_tested=false`）。
-- 2026-12 GitHub 免费 macOS arm64 runner 有容量问题：任务排队约 15 分钟后常被取消且没有 runner。因此工作流不依赖 `macos-15` arm64 runner；测试也改在 `macos-15-intel` 上跑。
+- 2026-12 GitHub 免费 macOS runner 有容量问题：并行申请多个 macOS job 时，有的会排队约 15 分钟后被取消且没有 runner。因此工作流顺序执行测试和两个架构，不依赖 `macos-15` arm64 runner。
 - 脚本：`mac/build_dmg.sh`
 - 产物：
   - `GaoshuAI-Mac-1.1.4-unsigned-arm64.dmg`
