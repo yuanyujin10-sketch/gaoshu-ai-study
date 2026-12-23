@@ -181,7 +181,7 @@ spctl -a -vv "$APP" 2>&1 || true
 
 if [[ "$CROSS" == "1" ]]; then
   echo "Cross build: skipping native smoke test (target $TARGET_ARCH cannot run on $HOST_ARCH)."
-  echo "The native x86_64 job runs the same backend smoke test in this workflow."
+  echo "The native x86_64 build runs the same backend smoke test earlier in this workflow."
   SMOKE_TESTED="false"
 else
   echo "Running bundle smoke test (backend + local HTTP)..."
@@ -238,7 +238,7 @@ data = {
     "app_store": False,
     "build_mode": "cross" if cross == "1" else "native",
     "smoke_tested": smoke_tested == "true",
-    "native_tests": "see GitHub Actions test job (macOS)",
+    "native_tests": "see GitHub Actions macOS job (pytest + native x86_64 smoke)",
 }
 with open(manifest, "w", encoding="utf-8") as fh:
     json.dump(data, fh, ensure_ascii=False, indent=2)

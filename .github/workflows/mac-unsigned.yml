@@ -12,9 +12,12 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    # 2026-12 免费 macOS arm64 runner 经常排队 15 分钟后被取消；测试与构建改用稳定的 Intel runner。
+  mac:
+    # 2026-12 免费 macOS runner 有容量排队问题（arm64 和 intel 都出现过排队 15 分钟后
+    # 被取消）。这里只申请一个 macOS runner，测试和两个架构的构建顺序执行，避免多个
+    # macOS 任务互相抢机器。
     runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,46 +29,45 @@ jobs:
           python -m pip install --only-binary=:all: -r requirements-mac.txt pytest
       - name: Run backend tests on macOS
         run: python -m pytest -q
-
-  build:
-    needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # 两个架构都在可用的 Intel runner 上构建；arm64 使用交叉打包，
-          # 不依赖经常取不到机器的 macos-15 arm64 runner。
-          - arch: arm64
-            runner: macos-15-intel
-          - arch: x86_64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Build unsigned DMG
+      - name: Build x86_64 unsigned DMG
         env:
           VERSION: "1.1.4"
           BUILD_NUMBER: ${{ github.run_number }}
-          TARGET_ARCH: ${{ matrix.arch }}
+          TARGET_ARCH: x86_64
           HOST_PYTHON: python
         run: bash mac/build_dmg.sh
-      - name: Upload unsigned DMG artifact
+      - name: Upload x86_64 unsigned DMG
         uses: actions/upload-artifact@v4
         with:
-          name: GaoshuAI-Mac-${{ matrix.arch }}-unsigned
+          name: GaoshuAI-Mac-x86_64-unsigned
           path: |
-            .build/mac/${{ matrix.arch }}/*.dmg
-            .build/mac/${{ matrix.arch }}/*.dmg.sha256
-            .build/mac/${{ matrix.arch }}/*.manifest.json
+            .build/mac/x86_64/*.dmg
+            .build/mac/x86_64/*.dmg.sha256
+            .build/mac/x86_64/*.manifest.json
+          if-no-files-found: error
+          retention-days: 30
+      # arm64 在 Intel runner 上交叉组装（2026-12 免费 arm64 runner 经常取不到机器）。
+      # 该步骤不运行 arm64 原生 smoke test；x86_64 步骤已运行同一后端。manifest 会标记。
+      - name: Build arm64 unsigned DMG (cross)
+        env:
+          VERSION: "1.1.4"
+          BUILD_NUMBER: ${{ github.run_number }}
+          TARGET_ARCH: arm64
+          HOST_PYTHON: python
+        run: bash mac/build_dmg.sh
+      - name: Upload arm64 unsigned DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: GaoshuAI-Mac-arm64-unsigned
+          path: |
+            .build/mac/arm64/*.dmg
+            .build/mac/arm64/*.dmg.sha256
+            .build/mac/arm64/*.manifest.json
           if-no-files-found: error
           retention-days: 30
 
   release:
-    needs: build
+    needs: mac
     if: startsWith(github.ref, 'refs/tags/mac-')
     runs-on: ubuntu-latest
     permissions:
