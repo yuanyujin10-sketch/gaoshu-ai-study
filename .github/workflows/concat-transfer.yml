@@ -1,6 +1,9 @@
 name: concat-transfer
 
 on:
+  push:
+    branches:
+      - feature/android-offline
   workflow_dispatch:
 
 permissions:
