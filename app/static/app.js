@@ -645,7 +645,6 @@ const state = {
   account: null,
   providers: null,
   platformMode: false,
-  platformRegTimer: null,
 };
 
 function defaultQuizState() {
@@ -668,7 +667,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.4';
+const APP_VERSION = '1.1.5';
 
 function newAISessionId() {
   try {
@@ -895,7 +894,6 @@ function logoutLocal() {
   if (state.ai) { state.ai.messages = []; state.ai.sessionId = ''; }
   const aiSel = $('#ai-select-btn');
   if (aiSel) aiSel.classList.add('hidden');
-  stopPlatformRegistrationPolling();
   $('#app-view').classList.add('hidden');
   if (state.platformMode) {
     showPlatformAuth('', false);
@@ -993,16 +991,25 @@ function newerVersion(a, b) {
   return false;
 }
 
+let clientUpdateChecked = false;
+
 async function checkClientMessages() {
   if (!state.token || !state.user) return;
+  if (clientUpdateChecked) return;
+  clientUpdateChecked = true;
   let r;
   try { r = await api('/api/client/update'); } catch (e) { return; }
   if (!r || !r.ok) return;
+  const isMac = document.body.classList.contains('platform-macos');
   const a = r.announcement || {};
   const u = r.update || {};
   const annVisible = !!(a.active && a.id && localStorage.getItem('gs_announcement_seen') !== String(a.id));
-  const updateVisible = !!(u.version && newerVersion(u.version, APP_VERSION) && localStorage.getItem('gs_update_seen') !== String(u.version));
-  if (!annVisible && !updateVisible) return;
+  // 每次启动都提示新版本（只在本进程检查一次），不再用 localStorage 记住“已提醒过”。
+  const updateVisible = !!(u.version && newerVersion(u.version, APP_VERSION));
+  if (!annVisible && !updateVisible) {
+    toast('当前已是最新版本 ' + APP_VERSION);
+    return;
+  }
   const root = $('#modal-root');
   if (!root || root.querySelector('.notice-modal')) return;
   const safeUrl = /^https?:\/\//.test(u.download_url || '') ? u.download_url : '';
@@ -1017,14 +1024,16 @@ async function checkClientMessages() {
   }
   html += '<div class="chips">';
   if (updateVisible && safeUrl) {
-    html += '<a class="btn primary" href="' + esc(safeUrl) + '" target="_blank" rel="noopener">下载新版本</a>';
+    html += '<a class="btn primary" href="' + esc(safeUrl) + '" target="_blank" rel="noopener">' +
+      (isMac ? '下载 Mac 新版' : '下载新版本') + '</a>';
   }
   html += '<button class="btn" type="button" id="notice-close">知道了</button></div>' +
-    '<p class="muted small" style="margin-top:8px">下载并运行安装器即可更新，用户数据仍保存在本机。</p></div></div>';
+    '<p class="muted small" style="margin-top:8px">' +
+    (isMac ? '下载 Mac 版 DMG，打开后把 App 拖到 Applications；用户数据仍保存在本机。'
+           : '下载并运行安装器即可更新，用户数据仍保存在本机。') + '</p></div></div>';
   root.innerHTML = html;
   $('#notice-close').onclick = () => {
     if (annVisible) localStorage.setItem('gs_announcement_seen', String(a.id));
-    if (updateVisible) localStorage.setItem('gs_update_seen', String(u.version));
     root.innerHTML = '';
   };
 }
@@ -1256,24 +1265,15 @@ function updateChip() {
   $('#user-chip').textContent = u ? (u.username + suffix) : '';
 }
 
-function stopPlatformRegistrationPolling() {
-  if (state.platformRegTimer) {
-    clearTimeout(state.platformRegTimer);
-    state.platformRegTimer = null;
-  }
-}
-
 function clearAuthForms() {
   [
     'login-username', 'login-password',
     'reg-username', 'reg-password', 'reg-email', 'reg-question', 'reg-answer', 'reg-ref',
     'forgot-username', 'forgot-answer', 'forgot-newpass',
-    'platform-share-link', 'platform-share-progress', 'platform-share-msg',
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
-    if (id === 'platform-share-progress' || id === 'platform-share-msg') el.textContent = '';
-    else el.value = '';
+    el.value = '';
   });
   const question = document.getElementById('forgot-question');
   if (question) question.textContent = '';
@@ -1285,16 +1285,13 @@ function showPlatformAuth(message, unavailable) {
   const auth = $('#auth-view');
   const tabs = document.querySelector('.auth-tabs');
   const banner = $('#platform-auth-banner');
-  const panel = $('#platform-reg-panel');
   const login = $('#login-form');
   const reg = $('#register-form');
   const forgot = $('#forgot-form');
-  stopPlatformRegistrationPolling();
   clearAuthForms();
   if (!auth) return;
   $('#app-view').classList.add('hidden');
   auth.classList.remove('hidden');
-  if (panel) panel.classList.add('hidden');
   if (reg) reg.classList.add('hidden');
   if (forgot) forgot.classList.add('hidden');
   const forgotLink = $('#link-forgot');
@@ -1348,10 +1345,7 @@ async function platformHandshake() {
 }
 
 function platformShowRegisterForm() {
-  stopPlatformRegistrationPolling();
-  const panel = $('#platform-reg-panel');
   const reg = $('#register-form');
-  if (panel) panel.classList.add('hidden');
   if (reg) reg.classList.remove('hidden');
   const ref = $('#reg-ref');
   if (ref && ref.closest('label')) ref.closest('label').classList.add('hidden');
@@ -1376,71 +1370,10 @@ async function platformRegisterSubmit(ev) {
       device_name: getDeviceName(),
     };
     const r = await api('/api/platform/register', { method: 'POST', body: payload });
-    stopPlatformRegistrationPolling();
-    $('#platform-reg-panel').classList.add('hidden');
     setSession(r.token, r.user);
     toast('注册成功，已自动登录', 'success');
   } catch (e) {
     toast(e.message || '注册失败', 'error');
-  }
-}
-
-function platformRenderRegistration(r) {
-  const link = r.share_link || '';
-  const linkEl = $('#platform-share-link');
-  if (linkEl) linkEl.value = link;
-  const visits = Number(r.share_visits || 0);
-  const required = Number(r.share_required || 3);
-  const progress = $('#platform-share-progress');
-  if (progress) {
-    progress.innerHTML = '<strong>' + visits + ' / ' + required + '</strong> 位独立访客已打开' +
-      (r.share_done ? ' <span class="tag green">已达到</span>' : '') +
-      (r.expires_at ? '<br><span class="muted small">凭证有效期至 ' + esc(String(r.expires_at).slice(0, 19).replace('T', ' ')) + '</span>' : '');
-  }
-  if (r.share_done) {
-    platformShowRegisterForm();
-  }
-}
-
-async function platformStartRegistration() {
-  stopPlatformRegistrationPolling();
-  clearAuthForms();
-  state.platformMode = true;
-  const panel = $('#platform-reg-panel');
-  const reg = $('#register-form');
-  if (panel) panel.classList.remove('hidden');
-  if (reg) reg.classList.add('hidden');
-  const msg = $('#platform-share-msg');
-  if (msg) msg.textContent = '正在生成专属分享链接…';
-  try {
-    const r = await api('/api/platform/registration/start', { method: 'POST', body: {} });
-    platformRenderRegistration(r);
-    if (!r.share_done) {
-      if (msg) msg.textContent = '需要 3 位不同访客在浏览器里真实打开链接；打开后会自动更新进度。';
-      state.platformRegTimer = setTimeout(platformPollRegistration, 3000);
-    }
-  } catch (e) {
-    if (msg) msg.textContent = e.message || '无法生成注册分享链接';
-  }
-}
-
-async function platformPollRegistration() {
-  if (!state.platformMode) return;
-  if (!$('#platform-reg-panel') || $('#platform-reg-panel').classList.contains('hidden')) return;
-  try {
-    const r = await api('/api/platform/registration/status');
-    platformRenderRegistration(r);
-    if (r.share_done) return;
-  } catch (e) {
-    const msg = $('#platform-share-msg');
-    if (e.status === 410) {
-      if (msg) msg.textContent = '注册分享凭证已过期，点「重新开始」生成新链接。';
-      return;
-    }
-    if (msg) msg.textContent = e.message || '查询进度失败';
-  }
-  if (state.platformMode && $('#platform-reg-panel') && !$('#platform-reg-panel').classList.contains('hidden')) {
-    state.platformRegTimer = setTimeout(platformPollRegistration, 3000);
   }
 }
 
@@ -1451,15 +1384,10 @@ function bindAuth() {
       $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
       $('#forgot-form').classList.add('hidden');
       if (state.platformMode && name === 'register') {
-        stopPlatformRegistrationPolling();
         $('#login-form').classList.add('hidden');
-        $('#register-form').classList.add('hidden');
-        $('#platform-reg-panel').classList.remove('hidden');
-        platformStartRegistration();
+        platformShowRegisterForm();
         return;
       }
-      stopPlatformRegistrationPolling();
-      $('#platform-reg-panel').classList.add('hidden');
       $('#login-form').classList.toggle('hidden', name !== 'login');
       if (!state.platformMode) $('#register-form').classList.toggle('hidden', name !== 'register');
     };
@@ -1511,8 +1439,6 @@ function bindAuth() {
     try {
       const registerPath = state.platformMode ? '/api/platform/register' : '/api/auth/register';
       const r = await api(registerPath, { method: 'POST', body: payload });
-      stopPlatformRegistrationPolling();
-      $('#platform-reg-panel').classList.add('hidden');
       setSession(r.token, r.user);
       toast('注册成功，已自动登录', 'success');
     } catch (e) {
@@ -1570,22 +1496,6 @@ function bindAuth() {
     logoutLocal();
   };
   $('#menu-toggle').onclick = () => $('#sidebar').classList.toggle('open');
-  $('#platform-copy-link').onclick = () => {
-    const el = $('#platform-share-link');
-    if (el && el.value) copyText(el.value);
-  };
-  $('#platform-share-refresh').onclick = async () => {
-    const msg = $('#platform-share-msg');
-    try {
-      const r = await api('/api/platform/registration/status');
-      platformRenderRegistration(r);
-      if (msg && !r.share_done) msg.textContent = '进度已刷新。';
-    } catch (e) { if (msg) msg.textContent = e.message || '刷新失败'; }
-  };
-  $('#platform-share-restart').onclick = () => {
-    stopPlatformRegistrationPolling();
-    platformStartRegistration();
-  };
   // 使用事件委托：即使在 WebView/不同 Chromium 版本下也能可靠触发表单提交。
   document.addEventListener('click', (ev) => {
     const target = ev.target && ev.target.closest ? ev.target.closest('#platform-register-submit') : null;

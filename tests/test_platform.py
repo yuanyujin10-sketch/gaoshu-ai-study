@@ -16,6 +16,7 @@ class FakeAccount:
         self.cookie = "registration-test-cookie"
         self.visits = 0
         self.registered = False
+        self.client_register_headers = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.replace("/account-api", "", 1)
@@ -44,6 +45,12 @@ class FakeAccount:
                 200,
                 json={"share_link": "https://viberteach.com/account-api/join/code1", "share_visits": self.visits, "share_required": 3, "share_done": self.visits >= 3, "expires_at": "2099-01-01T00:00:00+00:00"},
             )
+        if path == "/api/auth/register/client":
+            assert request.headers.get("x-gaoshu-client") == "macos-local"
+            assert request.headers.get("user-agent", "").startswith("GaoshuAI-Local/")
+            self.client_register_headers = dict(request.headers)
+            self.registered = True
+            return httpx.Response(200, json={"token": self.token, "user": {"id": 101, "username": "alice", "is_admin": False}})
         if path == "/api/auth/register":
             if f"gs_registration={self.cookie}" not in request.headers.get("cookie", ""):
                 return httpx.Response(403, json={"detail": {"code": "share_required", "message": "请先让 3 位独立访客打开分享链接"}})
@@ -80,7 +87,7 @@ def test_local_build_identity(client):
     assert r.status_code == 200
     data = r.json()
     assert data["name"] == "gaoshu-ai-study"
-    assert data["version"] == "1.1.4"
+    assert data["version"] == "1.1.5"
 
 
 def test_platform_url_rejects_insecure_or_internal_port(monkeypatch, tmp_path):
@@ -93,7 +100,8 @@ def test_platform_url_rejects_insecure_or_internal_port(monkeypatch, tmp_path):
     assert svc.base_url == "http://127.0.0.1:8050"
 
 
-def test_service_login_registration_and_dpapi(tmp_path, fake_account):
+def test_service_login_registration_and_dpapi(tmp_path, fake_account, monkeypatch):
+    monkeypatch.setenv("GAOSHU_CLIENT_PLATFORM", "macos-local")
     store = platform.SecureStore(tmp_path / "credentials.bin")
     svc = platform.PlatformService(store)
     assert svc.health()["name"] == "gaoshu-ai-study"
@@ -105,15 +113,18 @@ def test_service_login_registration_and_dpapi(tmp_path, fake_account):
     svc.logout()
     assert store.token() == ""
 
-    # 注册 Cookie 也是 DPAPI 保护的；续期轮询到 3 位后才允许注册。
+    # Mac 客户端注册不再要求分享：直接走 8100 的桌面客户端 no-share 入口。
     start = svc.registration_start()
-    assert start["share_required"] == 3
-    fake_account.visits = 3
-    status = svc.registration_status()
-    assert status["share_done"] is True
+    assert start["share_required"] == 0
+    assert start["share_done"] is True
+    assert start["share_link"] == ""
+    assert svc.registration_status() == start
     user = svc.register({"username": "alice", "password": "pass1234", "device_id": "device-1"})
     assert user["username"] == "alice"
     assert fake_account.registered is True
+    assert fake_account.client_register_headers["x-gaoshu-client"] == "macos-local"
+    assert fake_account.client_register_headers["user-agent"].startswith("GaoshuAI-Local/")
+    assert "cookie" not in fake_account.client_register_headers
 
 
 def test_legacy_local_profile_is_reused_and_inherited_api_key_is_removed(client, tmp_path):

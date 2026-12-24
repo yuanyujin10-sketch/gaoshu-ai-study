@@ -22,7 +22,7 @@ from .security import new_referral_code, new_token, sha256_hex
 from .utils import add_days_iso, now_iso
 
 DEFAULT_PLATFORM_URL = "https://viberteach.com/account-api"
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.1.5"
 PLATFORM_NAME = "windows-local"
 REGISTRATION_COOKIE = "gs_registration"
 
@@ -231,7 +231,10 @@ class PlatformService:
         cookie: str | None = None,
         timeout: float = 12,
     ) -> tuple[dict, str | None]:
-        headers = {"User-Agent": f"GaoshuAI-Local/{APP_VERSION}"}
+        headers = {
+            "User-Agent": f"GaoshuAI-Local/{APP_VERSION}",
+            "X-Gaoshu-Client": client_platform(),
+        }
         if token:
             headers["Authorization"] = "Bearer " + token
         if cookie:
@@ -311,39 +314,27 @@ class PlatformService:
                 pass
         self.store.clear_token()
 
+    @staticmethod
+    def _client_registration_state() -> dict:
+        """桌面客户端注册不再要求先分享 3 位访客；保留旧接口形状供旧前端升级。"""
+        return {
+            "share_link": "",
+            "share_visits": 0,
+            "share_required": 0,
+            "share_done": True,
+            "expires_at": None,
+        }
+
     def registration_start(self) -> dict:
-        data, cookie = self._request(
-            "POST",
-            "/api/auth/registration/start",
-            json_body={},
-            cookie=self.store.registration_cookie() or None,
-        )
-        if cookie:
-            self.store.set_registration_cookie(cookie)
-        return data
+        self.store.clear_registration_cookie()
+        return self._client_registration_state()
 
     def registration_status(self) -> dict:
-        cookie = self.store.registration_cookie()
-        if not cookie:
-            raise PlatformError("registration_expired", "注册分享凭证已失效，请重新发起", 410)
-        try:
-            data, new_cookie = self._request("GET", "/api/auth/registration/status", cookie=cookie)
-        except PlatformError as exc:
-            if exc.status == 410:
-                self.store.clear_registration_cookie()
-            raise
-        if new_cookie:
-            self.store.set_registration_cookie(new_cookie)
-        return data
+        return self._client_registration_state()
 
     def register(self, payload: dict) -> dict:
-        cookie = self.store.registration_cookie()
-        if not cookie:
-            raise PlatformError("share_required", "请先让 3 位独立访客打开你的分享链接，再完成注册", 403)
-        try:
-            data, _ = self._request("POST", "/api/auth/register", json_body=payload, cookie=cookie)
-        except PlatformError:
-            raise
+        """走 8100 的桌面客户端无分享注册入口；不在本地保存密码。"""
+        data, _ = self._request("POST", "/api/auth/register/client", json_body=payload)
         token = str(data.get("token") or "")
         if not token:
             raise PlatformError("bad_response", "账号服务没有返回注册令牌", 502)
