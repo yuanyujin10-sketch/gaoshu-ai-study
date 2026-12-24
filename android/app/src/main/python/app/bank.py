@@ -19,10 +19,10 @@ from pathlib import Path
 
 from . import config, kb
 
-BANK_PATH = config.DATA_DIR / "question_bank.json"
+BANK_PATH = config.CONTENT_DATA_DIR / "question_bank.json"
 # PDFium 的页面渲染不是线程安全的；两个页请求并发时可能偶发失败。
 _PDF_RENDER_LOCK = threading.Lock()
-PAGE_CACHE_DIR = config.DATA_DIR / "page_cache"
+PAGE_CACHE_DIR = config.CONTENT_DATA_DIR / "page_cache"
 
 
 def _read_cached_image(prefix: str) -> bytes | None:
