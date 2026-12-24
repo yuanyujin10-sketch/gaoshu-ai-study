@@ -35,8 +35,8 @@ def test_no_share_registration_and_every_launch_update_prompt():
 
 
 def test_version_and_panel_css():
-    assert "const APP_VERSION = '1.1.5';" in APP_JS
-    assert "1.1.5" in (ROOT / "desktop" / "app.csproj").read_text(encoding="utf-8")
+    assert "const APP_VERSION = '1.1.6';" in APP_JS
+    assert "1.1.6" in (ROOT / "desktop" / "app.csproj").read_text(encoding="utf-8")
     desktop_config = (ROOT / "desktop" / "desktop-config.json").read_text(encoding="utf-8-sig")
     assert "http://127.0.0.1:8000/" in desktop_config
     assert '"auto_start_local": true' in desktop_config
@@ -44,3 +44,10 @@ def test_version_and_panel_css():
     assert '[data-resize="br"]' in STYLES
     assert ".sidebar-donate" in STYLES
     assert ".sidebar-note" in STYLES
+
+
+def test_voice_floating_widget_is_hidden():
+    assert 'id="voice-btn"' not in INDEX
+    assert ".voice-fab" not in STYLES
+    # 后端和桥接暂留，后续可以只放回按钮恢复。
+    assert "initVoiceInput" in APP_JS

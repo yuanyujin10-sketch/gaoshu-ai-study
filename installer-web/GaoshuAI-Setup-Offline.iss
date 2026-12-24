@@ -2,11 +2,11 @@
 ; 基础文件全部嵌入安装器，不再在安装过程中联网下载，避免 Inno 下载线程的 12002 超时。
 
 #define AppName "高数 AI 学习包"
-#define AppVersion "1.1.5"
+#define AppVersion "1.1.6"
 #define AppExe "GaoshuAI.exe"
 #define OutputRoot "D:\dswork\高数ai学习包\dist"
 #ifndef SourceRoot
-  #define SourceRoot "D:\dsh\tmp\gaoshu_build_115\GaoshuAI"
+  #define SourceRoot "D:\dsh\tmp\gaoshu_build_116\GaoshuAI"
 #endif
 
 [Setup]
@@ -23,7 +23,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputRoot}
-OutputBaseFilename=GaoshuAI-Setup-Offline-1.1.5
+OutputBaseFilename=GaoshuAI-Setup-Offline-1.1.6
 SetupIconFile=..\desktop\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/fast
@@ -33,7 +33,7 @@ DisableWelcomePage=no
 DisableReadyPage=no
 CloseApplications=force
 RestartApplications=no
-VersionInfoVersion=1.1.5.0
+VersionInfoVersion=1.1.6.0
 VersionInfoProductName={#AppName}
 VersionInfoDescription=高数 AI 学习包 Windows 本地版离线安装程序
 

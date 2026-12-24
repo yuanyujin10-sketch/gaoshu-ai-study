@@ -340,7 +340,9 @@ function copyText(text) {
   }
 }
 
-/* ============================================================ 全局语音输入（任何文本输入框 / 文本域 / 可编辑区） */
+/* ============================================================ 全局语音输入（2026-12-24 起 1.1.6 暂时隐藏悬浮入口）
+   按钮、WebView 桥接和后端语音识别逻辑仍然保留，后续恢复时放回 #voice-btn 即可。
+   当前 initVoiceInput 会因找不到按钮直接返回，不再注册语音监听。 */
 let voiceTarget = null;
 let voiceListening = false;
 let voiceBusy = false;
@@ -667,7 +669,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.5';
+const APP_VERSION = '1.1.6';
 
 function newAISessionId() {
   try {
