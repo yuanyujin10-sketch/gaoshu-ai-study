@@ -9,7 +9,7 @@ import uuid
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import bank, config, crops, kb, tagging
+from . import bank, config, crops, custom_bank, kb, mistakes, tagging
 from .db import connect
 from .utils import now_iso
 
@@ -223,7 +223,13 @@ def resolve_scope(
     return scope
 
 
-def _candidate_cards(scope: list[str], source: str) -> list[dict]:
+def _candidate_cards(
+    scope: list[str],
+    source: str,
+    user_id: int | None = None,
+    custom_source_ids: list[int] | None = None,
+    mistake_folder_ids: list[int] | None = None,
+) -> list[dict]:
     cards = bank.load_bank()["cards"]
     scope_set = set(scope)
     out = []
@@ -239,13 +245,148 @@ def _candidate_cards(scope: list[str], source: str) -> list[dict]:
         c = dict(c)
         c["qtype"] = classify_card(c)
         out.append(c)
+    if user_id and (not source or source == "自定义"):
+        part_filter_active = bool(custom_source_ids or mistake_folder_ids)
+        if not part_filter_active or custom_source_ids:
+            custom_cards, _ = custom_bank.list_cards(
+                user_id, limit=5000, offset=0,
+                source_ids=custom_source_ids if custom_source_ids else None,
+            )
+            for c in custom_cards:
+                if c.get("section_id") not in scope_set:
+                    continue
+                if not str(c.get("solution") or "").strip():
+                    continue
+                image = custom_bank.image_path(user_id, str(c["id"]) + ".png")
+                if not image.exists():
+                    continue
+                c = dict(c)
+                c["qtype"] = classify_card(c)
+                c["_mock_question_image"] = str(image)
+                out.append(c)
+        if not part_filter_active or mistake_folder_ids:
+            selected_ids = {str(c.get("id") or "") for c in out}
+            for c in mistakes.list_cards_for_pool(user_id, mistake_folder_ids if mistake_folder_ids else None):
+                if c.get("section_id") not in scope_set:
+                    continue
+                if not str(c.get("solution") or "").strip():
+                    continue
+                if str(c.get("reference_id") or "") in selected_ids:
+                    continue
+                path = mistakes.item_image_path(user_id, int(str(c["id"])[3:]))
+                if not path or not path.exists():
+                    continue
+                c = dict(c)
+                c["qtype"] = classify_card(c)
+                c["_mock_question_image"] = str(path)
+                out.append(c)
     return out
+
+
+_MOCK_FONT_PATHS = [
+    "/system/fonts/NotoSansCJK-Regular.ttc",
+    "/system/fonts/NotoSansCJKsc-Regular.otf",
+    "/system/fonts/NotoSansSC-Regular.otf",
+    "/system/fonts/DroidSansFallbackFull.ttf",
+    "/system/fonts/DroidSansFallback.ttf",
+    "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
+    "C:/Windows/Fonts/simsun.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+]
+
+
+def _mock_font(size: int):
+    from PIL import ImageFont
+
+    for path in _MOCK_FONT_PATHS:
+        if Path(path).exists():
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:  # noqa: BLE001
+                pass
+    return ImageFont.load_default()
+
+
+def _render_answer_text_image(text: str, path: Path) -> bool:
+    from PIL import Image, ImageDraw
+
+    text = (text or "").strip()
+    if not text:
+        return False
+    font = _mock_font(26)
+    width = 1200
+    margin = 34
+    line_height = 40
+    max_chars = max(10, (width - margin * 2) // 26)
+    lines: list[str] = []
+    for paragraph in text.splitlines() or [text]:
+        paragraph = paragraph.strip()
+        if not paragraph:
+            lines.append("")
+            continue
+        while len(paragraph) > max_chars:
+            lines.append(paragraph[:max_chars])
+            paragraph = paragraph[max_chars:]
+        lines.append(paragraph)
+    height = max(120, margin * 2 + line_height * len(lines))
+    img = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(img)
+    y = margin
+    for line in lines:
+        if line:
+            try:
+                draw.text((margin, y), line, font=font, fill=(20, 20, 20))
+            except Exception:  # noqa: BLE001
+                pass
+        y += line_height
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, format="PNG", optimize=True)
+    return path.exists() and path.stat().st_size > 500
+
+
+def _prepare_custom_mock_images(card: dict) -> bool:
+    try:
+        from PIL import Image
+    except Exception:  # noqa: BLE001
+        return False
+    cid = str(card.get("id") or "")
+    if not cid:
+        return False
+    solution = str(card.get("solution") or "").strip()
+    if not solution:
+        return False
+    qpath = crops.question_image_path(cid)
+    apath = crops.answer_image_path(cid)
+    try:
+        qpath.parent.mkdir(parents=True, exist_ok=True)
+        apath.parent.mkdir(parents=True, exist_ok=True)
+        if not qpath.exists() or qpath.stat().st_size <= 1000:
+            source = str(card.get("_mock_question_image") or "")
+            if not source or not Path(source).is_file():
+                return False
+            with Image.open(source) as src:
+                src.convert("RGB").save(qpath, format="PNG", optimize=True)
+        if not apath.exists() or apath.stat().st_size <= 1000:
+            if not _render_answer_text_image(solution, apath):
+                return False
+        with Image.open(qpath) as q:
+            if q.size[1] < 20:
+                return False
+        with Image.open(apath) as a:
+            if a.size[1] < 20:
+                return False
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _prepared(card: dict) -> bool:
     try:
         from PIL import Image
 
+        if card.get("custom"):
+            return _prepare_custom_mock_images(card)
         cid = card["id"]
         if not crops.has_crop(cid) and not crops.ensure_crop(card):
             return False
@@ -424,12 +565,18 @@ def select_questions(
     include_materials: bool,
     source: str,
     type_counts: dict,
+    custom_source_ids: list[int] | None = None,
+    mistake_folder_ids: list[int] | None = None,
 ) -> tuple[list[dict], list[str], list[str], dict]:
     priority = dict(load_priority(user_id))
     priority["level_scores"] = dict(LEVEL_SCORES)
     weights = priority.get("weights") or {}
     scope = resolve_scope(user_id, section_ids, include_materials, priority=priority)
-    candidates = _candidate_cards(scope, source)
+    candidates = _candidate_cards(
+        scope, source, user_id,
+        custom_source_ids=custom_source_ids,
+        mistake_folder_ids=mistake_folder_ids,
+    )
     if not candidates:
         raise MockExamError("这个范围内没有可用的原题截图（需要题目和解析都完整的题卡），请换更大范围或来源。")
     _attach_priority_scores(candidates, priority, _tag_priority_levels(priority))
@@ -955,11 +1102,15 @@ def generate_exam(
     source: str = "",
     type_counts: dict | None = None,
     title: str = "",
+    custom_source_ids: list[int] | None = None,
+    mistake_folder_ids: list[int] | None = None,
 ) -> dict:
     minutes = max(10, min(300, int(minutes or 90)))
-    source = source if source in ("", "教材例题", "课后习题") else ""
+    source = source if source in ("", "教材例题", "课后习题", "自定义") else ""
     selected, warnings, scope, config_meta = select_questions(
-        user_id, minutes, section_ids or [], include_materials, source, type_counts or {}
+        user_id, minutes, section_ids or [], include_materials, source, type_counts or {},
+        custom_source_ids=custom_source_ids or [],
+        mistake_folder_ids=mistake_folder_ids or [],
     )
     est = _estimate(selected)
     priority = config_meta.get("priority") or {}

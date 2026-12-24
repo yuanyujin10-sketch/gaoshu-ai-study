@@ -26,6 +26,13 @@ MAX_CUSTOM_ITEMS = 120
 
 # 题号行：1. / 1、 / 1． / 第1题 / 例1
 _QSTART_RE = re.compile(r"^\s*(?:第\s*\d{1,3}\s*题|例\s*\d{1,3}|\d{1,3}\s*[.、．])\s*")
+# 有些试卷把上一行的小节尾巴和下一题题号 OCR 到同一行，例如“分)1.当x→0时…”。
+_INLINE_QSTART_RE = re.compile(r"^\s*([^\d]{1,12})[)）]\s*(\d{1,3}\s*[.、．].+)$")
+_TABLE_NOISE_TEXT = {
+    "题号", "得分", "评卷人", "总分", "学号", "姓名", "班级",
+    "分", "分)", "分）", "考试", "闭卷", "开卷",
+    "注意事项", "考生须知", "答题卡",
+}
 _ANSWER_HEAD_RE = re.compile(r"^\s*(参考答案(?:与解析)?|答案(?:与解析)?|解析)\s*[:：]?\s*$")
 
 # PDF 里某些字体把 . , ; ( ) 等存成私用区字符；不先归一化，题号会识别不到
@@ -252,6 +259,7 @@ def list_cards(
     section_id: str = "",
     source: str = "",
     tag_id: str = "",
+    source_ids: list[int] | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[dict], int]:
@@ -265,6 +273,9 @@ def list_cards(
             (user_id,),
         ).fetchall()
     cards = [card_from_row(r) for r in rows]
+    if source_ids is not None:
+        wanted_sources = {int(s) for s in source_ids}
+        cards = [c for c in cards if int(c.get("source_id") or 0) in wanted_sources]
     if chapter_id:
         cards = [c for c in cards if c.get("chapter_id") == chapter_id]
     if section_id:
@@ -330,6 +341,48 @@ def _answer_heading(text: str) -> bool:
 
 def _question_start(text: str) -> bool:
     return bool(_QSTART_RE.match((text or "").strip()))
+
+
+def _clean_question_lines(lines: list[dict]) -> list[dict]:
+    """清理试卷说明、表头、页眉和题号前缀，减少误切成“题”的噪声行。"""
+    out: list[dict] = []
+    for raw in lines or []:
+        text = _clean_text(str(raw.get("text") or "")).strip()
+        if not text:
+            continue
+        line = dict(raw)
+        if not _question_start(text):
+            match = _INLINE_QSTART_RE.match(text)
+            if match:
+                prefix = match.group(1) or ""
+                rest = match.group(2).strip()
+                if rest and len(rest) >= 3:
+                    line["text"] = rest
+                    # 题号前的“分)”等前缀属于上一段；估算题号在行内的位置，
+                    # 供斜框/裁剪尽量从题号开始。
+                    try:
+                        ratio = max(0.0, min(0.9, len(prefix) / max(1, len(text))))
+                        x0 = float(line.get("x0") or 0)
+                        x1 = float(line.get("x1") or 0)
+                        if x1 > x0:
+                            line["x0"] = x0 + (x1 - x0) * ratio
+                    except (TypeError, ValueError):
+                        pass
+                    text = rest
+        compact = re.sub(r"\s+", "", text)
+        if _header_like(text) or _NON_QUESTION_RE.search(text):
+            continue
+        if compact in _TABLE_NOISE_TEXT:
+            continue
+        if re.fullmatch(r"[一二三四五六七八九十]+", compact):
+            continue
+        if compact and len(compact) <= 2 and not _question_start(text) and not any(ch.isalpha() for ch in compact):
+            # 只过滤“- 1 -”“(2)”这类不含文字的表头/页码碎片；数学公式续行保留。
+            if re.fullmatch(r"[\d,，.．、;；:：\-—()（）]+", compact):
+                continue
+        line["text"] = text
+        out.append(line)
+    return out
 
 
 def _header_like(text: str) -> bool:
@@ -509,6 +562,7 @@ def _items_from_page(img: Image.Image, lines: list[dict], page_no: int, last: di
     if answer_at is not None:
         lines = lines[:answer_at]
         skip_answers = True
+    lines = _clean_question_lines(lines)
     if not lines:
         return [], last, skip_answers
     lines.sort(key=lambda l: (l["y0"], l["x0"]))
@@ -882,6 +936,7 @@ def _scan_quad_from_lines(lines: list[dict], y0: float, y1: float, width: int, h
 
 
 def _scan_candidates(img: Image.Image, lines: list[dict], cfg: dict | None) -> list[dict]:
+    lines = _clean_question_lines(lines)
     items = _items_from_image_ocr(img, lines, cfg)
     candidates: list[dict] = []
     for idx, item in enumerate(items, 1):
@@ -891,6 +946,8 @@ def _scan_candidates(img: Image.Image, lines: list[dict], cfg: dict | None) -> l
             continue
         text = (item.get("text") or "").strip()
         first = (text.splitlines() or [""])[0][:80] if text else ""
+        if _looks_non_question(text, first):
+            continue
         quad = _scan_quad_from_lines(lines, y0, y1, img.width, img.height)
         if quad:
             xs = [p["x"] for p in quad]
@@ -976,7 +1033,7 @@ def prepare_scan(user_id: int, filename: str, data: bytes, cfg: dict | None = No
             {"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0},
             {"x": 1.0, "y": 1.0}, {"x": 0.0, "y": 1.0},
         ]
-    lines = _line_entries_from_ocr(img)
+    lines = _clean_question_lines(_line_entries_from_ocr(img))
     candidates = _scan_candidates(img, lines, cfg)
     meta = {
         "filename": filename,
@@ -1074,7 +1131,7 @@ def rewarp_scan(
     path = _scan_image_path(user_id, token)
     img.save(path, format="JPEG", quality=92)
     norm_corners = _scan_norm_corners(corners_px, original.width, original.height) or corners
-    lines = _line_entries_from_ocr(img)
+    lines = _clean_question_lines(_line_entries_from_ocr(img))
     candidates = _scan_candidates(img, lines, cfg)
     meta.update({
         "width": img.width,
@@ -1329,7 +1386,8 @@ def commit_scan(
 # ---------------------------------------------------------------- AI 识题、解题、打标签与落库
 _NON_QUESTION_RE = re.compile(
     r"(试卷适用范围|试卷基本信息|考试形式与题型|考试说明|答题时间|满分\s*\d|评卷人|答题卡|"
-    r"课程通知|结课|本试卷|注意事项|评分标准|题号.{0,30}(总分|得分))"
+    r"课程通知|结课|本试卷|试卷共|注意事项|评分标准|考试采用|闭卷|开卷|考试时间|"
+    r"答题说明|考试纪律|考生须知|题号.{0,30}(总分|得分))"
 )
 
 

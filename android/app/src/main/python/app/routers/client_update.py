@@ -81,17 +81,28 @@ def _messages() -> dict:
 @router.get("/update")
 def check_update():
     if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
-        # 公告/更新仍由主站轻量接口提供；账号接口地址单独由 GAOSHU_PLATFORM_URL 控制。
-        platform = (os.environ.get("GAOSHU_UPDATE_URL") or "https://viberteach.com").rstrip("/")
+        # 公告由主站统一提供；Android 的版本更新由 MainActivity 读取
+        # /static/updates/latest.json 后走系统 APK 安装，Web UI 不再消费
+        # /api/client/update 里的 Windows update 对象，避免弹出 Windows 安装器。
+        base_url = (os.environ.get("GAOSHU_UPDATE_URL") or "https://viberteach.com").rstrip("/")
         try:
             import httpx
 
-            resp = httpx.get(platform + "/api/client/update", timeout=6)
+            resp = httpx.get(base_url + "/api/client/update", timeout=6)
             if resp.status_code != 200:
                 return {"ok": False, "error": "平台暂时不可用"}
-            return resp.json()
+            data = resp.json()
         except Exception:
             return {"ok": False, "error": "暂时无法连接平台"}
+        if isinstance(data, dict):
+            data = dict(data)
+            data["update"] = {
+                "version": "",
+                "download_url": "",
+                "notes": "",
+                "mandatory": False,
+            }
+        return data
     return _messages()
 
 

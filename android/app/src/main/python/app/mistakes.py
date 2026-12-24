@@ -5,7 +5,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-from . import bank, config, crops, custom_bank
+from . import bank, config, crops, custom_bank, tagging
 from .db import connect
 from .utils import now_iso
 
@@ -286,6 +286,100 @@ def delete_folder(user_id: int, folder_id: int) -> None:
         )
         conn.execute("DELETE FROM mistake_folders WHERE id = ? AND user_id = ?", (folder_id, user_id))
         conn.commit()
+
+
+def _folder_path_map(user_id: int) -> dict[int, str]:
+    result: dict[int, str] = {0: "未分类"}
+    try:
+        for folder in list_folders(user_id):
+            result[int(folder["id"])] = str(folder.get("path") or folder.get("name") or "未分类")
+    except Exception:  # noqa: BLE001
+        pass
+    return result
+
+
+def _pool_card_from_item(user_id: int, item: dict, folder_paths: dict[int, str]) -> dict:
+    folder_id = item.get("folder_id")
+    try:
+        folder_key = 0 if folder_id is None else int(folder_id)
+    except (TypeError, ValueError):
+        folder_key = 0
+    folder_path = folder_paths.get(folder_key) or "未分类"
+    kind = str(item.get("kind") or "")
+    ref_id = str(item.get("ref_id") or "")
+    original = None
+    if kind == "custom":
+        original = custom_bank.get_card(user_id, ref_id)
+    elif kind == "bank":
+        original = bank.card_detail(ref_id)
+    has_image = bool(item.get("image_path"))
+    title = str(item.get("title") or "").strip()
+    question_text = str(item.get("question_text") or "").strip()
+    if not title:
+        title = (question_text.splitlines() or ["错题"])[0][:80]
+    tags = []
+    if original:
+        if isinstance(original.get("tags"), list):
+            tags = original.get("tags") or []
+        elif kind == "bank":
+            try:
+                tags = tagging.tags_for_card(original)
+            except Exception:  # noqa: BLE001
+                tags = []
+    source_name = "错题本 · " + folder_path
+    return {
+        "id": f"mi-{item['id']}",
+        "source": "自定义",
+        "source_name": source_name,
+        "custom": True,
+        "type": "mistake",
+        "number": "错题" + str(item.get("id")),
+        "coord": source_name + " · " + title,
+        "coord_long": source_name + " · " + title,
+        "chapter_id": (original or {}).get("chapter_id") or "",
+        "section_id": (original or {}).get("section_id") or "",
+        "chapter_title": (original or {}).get("chapter_title") or "",
+        "section_title": (original or {}).get("section_title") or "",
+        "book_page": None,
+        "pdf_page": None,
+        "incomplete": has_image,
+        "text_ok": not has_image,
+        "stem": question_text,
+        "solution": str(item.get("answer_text") or ""),
+        "combined": False,
+        "source_id": None,
+        "page_y0": None,
+        "page_y1": None,
+        "source_pages": 0,
+        "has_original": False,
+        "has_image": has_image,
+        "tags": tags,
+        "created_at": item.get("created_at"),
+        "mistake": True,
+        "reference_kind": kind,
+        "reference_id": ref_id,
+        "folder_id": folder_id,
+    }
+
+
+def list_cards_for_pool(user_id: int, folder_ids: list[int] | None = None) -> list[dict]:
+    folder_paths = _folder_path_map(user_id)
+    items = list_items(user_id, "")
+    if folder_ids is not None:
+        wanted = {int(x) for x in folder_ids}
+        items = [
+            item for item in items
+            if (item.get("folder_id") is None and 0 in wanted)
+            or (item.get("folder_id") is not None and int(item.get("folder_id")) in wanted)
+        ]
+    return [_pool_card_from_item(user_id, item, folder_paths) for item in items]
+
+
+def get_pool_card(user_id: int, item_id: int) -> dict | None:
+    item = get_item(user_id, item_id)
+    if not item:
+        return None
+    return _pool_card_from_item(user_id, item, _folder_path_map(user_id))
 
 
 def list_items(user_id: int, folder_id: str = "") -> list[dict]:

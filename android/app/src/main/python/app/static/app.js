@@ -104,8 +104,74 @@ document.addEventListener('click', () => {
 const SOURCE_FILTER_OPTIONS = [
   { value: '教材例题', label: '教材例题' },
   { value: '课后习题', label: '课后习题' },
-  { value: '自定义', label: '自定义题库' },
+  { value: '自定义', label: '自定义题集' },
 ];
+
+async function loadCustomSetParts() {
+  const parts = [];
+  try {
+    const [src, folders] = await Promise.all([
+      api('/api/custom-bank/sources'),
+      api('/api/mistakes/folders'),
+    ]);
+    for (const s of src.items || []) {
+      parts.push({
+        value: 'c:' + s.id,
+        label: '我的题集 · ' + String(s.filename || '') + '（' + Number(s.card_count || 0) + '）',
+      });
+    }
+    for (const f of folders.items || []) {
+      parts.push({
+        value: 'm:' + f.id,
+        label: '错题本 · ' + String(f.path || f.name || '') + '（' + Number(f.item_count || 0) + '）',
+      });
+    }
+  } catch (e) { /* ignore */ }
+  parts.push({ value: 'm:0', label: '错题本 · 未分类' });
+  return parts;
+}
+
+function customScopeHtml(id) {
+  return '<div id="' + esc(id) + '-wrap" class="custom-scope hidden">' +
+    '<span class="muted small">自定义题集范围</span>' +
+    msHtml(id, '全部自定义题集', []) +
+    '<button class="btn small" id="' + esc(id) + '-all" type="button">全选</button>' +
+  '</div>';
+}
+
+function customScopeParamsFromValues(sources, parts) {
+  const params = new URLSearchParams();
+  if (!(sources || []).includes('自定义')) return params;
+  const customSources = (parts || []).filter((v) => String(v).startsWith('c:')).map((v) => String(v).slice(2));
+  const mistakeFolders = (parts || []).filter((v) => String(v).startsWith('m:')).map((v) => String(v).slice(2));
+  if (customSources.length) params.set('custom_source_ids', customSources.join(','));
+  if (mistakeFolders.length) params.set('mistake_folder_ids', mistakeFolders.join(','));
+  return params;
+}
+
+function customScopeParams(sourceMs, partMs) {
+  return customScopeParamsFromValues(msValues(sourceMs), msValues(partMs));
+}
+
+function initCustomScope(sourceMs, partMs, parts, onChange, selected) {
+  const wrap = partMs ? $('#' + partMs.id + '-wrap') : null;
+  const allBtn = partMs ? $('#' + partMs.id + '-all') : null;
+  if (partMs) {
+    msSetOptions(partMs, parts || [], selected || []);
+    initMs(partMs, () => onChange());
+  }
+  if (allBtn) {
+    allBtn.onclick = () => {
+      if (!partMs) return;
+      msSetValues(partMs, (parts || []).map((p) => p.value));
+      onChange();
+    };
+  }
+  return () => {
+    const on = msValues(sourceMs).includes('自定义');
+    if (wrap) wrap.classList.toggle('hidden', !on);
+  };
+}
 
 /* 把标题里的 LaTeX 转成可读纯文本（用于标签/目录，避免块级公式挤坏布局） */
 function readableMath(s) {
@@ -668,7 +734,7 @@ const state = {
 
 function defaultQuizState() {
   return {
-    filter: { sections: [], sources: [], tags: [], scope: 'plan' },
+    filter: { sections: [], sources: [], customParts: [], tags: [], scope: 'plan' },
     appliedSections: [],
     pool: [],
     queue: [],
@@ -686,7 +752,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '0.12.1';
+const APP_VERSION = '0.13.0';
 
 function newAISessionId() {
   try {
@@ -1649,7 +1715,7 @@ const NAV = [
   { id: 'mock', label: '模拟卷生成', icon: '📝' },
   { id: 'bank', label: '题库', icon: '🗂️' },
   { id: 'scan', label: '拍照扫描', icon: '📷' },
-  { id: 'mistakes', label: '错题集', icon: '📕' },
+  { id: 'custom', label: '自定义题集', icon: '📒' },
   { id: 'points', label: '课本', icon: '📚' },
 ];
 const SETTINGS_NAV = [
@@ -1696,7 +1762,8 @@ const VIEW_LABELS = {
   points: '课本',
   bank: '题库',
   scan: '拍照扫描',
-  mistakes: '错题集',
+  custom: '自定义题集',
+  mistakes: '错题本',
   quiz: '抽题模式',
   analysis: '考情分析',
   plan: '智能生成复习计划',
@@ -2165,12 +2232,12 @@ function qcardHtml(card) {
       '</div>' +
       '<div class="chips" style="margin-top:6px">' +
         (!card.custom ? '<button class="btn small ghost" type="button" data-qpage="' + esc(card.id) + '">查看完整原书页</button>' :
-          '<span class="muted small">AI 识别切出的自定义题卡</span>' +
+          '<span class="muted small">' + (card.mistake ? '错题本快照' : 'AI 识别切出的自定义题卡') + '</span>' +
           (card.has_original ? '<button class="btn small ghost" type="button" data-qsource="' + esc(card.id) + '">查看原文件位置</button>' : '')) +
       '</div>' +
       (card.custom
-        ? '<details class="qcard-sol"><summary>查看 AI 识别题干</summary><div class="md">' + mdToHtml(card.stem || '') + '</div></details>' +
-          (card.solution ? '<details class="qcard-sol"><summary>查看 AI 解答</summary><div class="md">' + mdToHtml(card.solution) + '</div></details>' : '')
+        ? '<details class="qcard-sol"><summary>查看 ' + (card.mistake ? '错题本文字' : 'AI 识别题干') + '</summary><div class="md">' + mdToHtml(card.stem || '') + '</div></details>' +
+          (card.solution ? '<details class="qcard-sol"><summary>查看 ' + (card.mistake ? '错题本答案' : 'AI 解答') + '</summary><div class="md">' + mdToHtml(card.solution) + '</div></details>' : '')
         : '<details class="qcard-sol"><summary>查看文字线索（不完整，仅用于搜索）</summary><div class="md">' +
           mdToHtml((card.stem || '') + (card.solution ? '\n\n' + card.solution : '')) + '</div></details>');
   } else {
@@ -2194,12 +2261,13 @@ function qcardHtml(card) {
   const tagsLine = tagChips ? '<div class="qcard-tags">' + tagChips + '</div>' : '';
   return '<article class="qcard" data-qcard="' + esc(card.id) + '">' +
     '<div class="qcard-head">' +
-      '<span class="tag ' + srcCls + '">' + esc(card.source) + '</span>' +
+      '<span class="tag ' + srcCls + '">' + esc(card.source === '自定义' ? '自定义题集' : card.source) + '</span>' +
       '<span class="qcard-no">' + esc(card.number) + '</span>' +
       '<span class="muted small">' + esc(meta) + '</span>' +
       '<span class="qcard-actions">' +
         '<span class="qcard-drag" draggable="true" data-qdrag="' + esc(card.id) + '" title="拖到右侧 AI 对话框提问">⠿ 拖到 AI</span>' +
-        '<button class="btn small ghost" type="button" data-mistake-add="' + esc(card.id) + '" data-mistake-kind="' + (card.custom ? 'custom' : 'bank') + '">＋错题集</button>' +
+        (card.mistake ? '<span class="muted small">错题本快照</span>' :
+          '<button class="btn small ghost" type="button" data-mistake-add="' + esc(card.id) + '" data-mistake-kind="' + (card.custom ? 'custom' : 'bank') + '">＋错题本</button>') +
         aiBtn +
       '</span>' +
     '</div>' + locLine + tagsLine + body + '</article>';
@@ -2215,7 +2283,7 @@ function openSourceLocator(card) {
   root.innerHTML =
     '<div class="modal-mask"><div class="modal wide source-modal">' +
       '<h3>原文件位置</h3>' +
-      '<p class="muted small">' + esc(card.source_name || '自定义题库') + ' · 高亮框是当前题卡在原始页面中的位置</p>' +
+      '<p class="muted small">' + esc(card.source_name || '自定义题集') + ' · 高亮框是当前题卡在原始页面中的位置</p>' +
       '<div class="source-toolbar">' +
         '<button class="btn small" id="source-prev" type="button">← 上一页</button>' +
         '<span class="tag" id="source-page-label"></span>' +
@@ -2449,16 +2517,15 @@ async function askAIAboutCardImage(card) {
   }
 }
 
-async function viewBank() {
-  const t = await ensureTaxonomy();
-  let tagCatalog = [];
-  try { tagCatalog = (await api('/api/bank/tags')).items || []; } catch (e) { tagCatalog = []; }
-  $('#main').innerHTML =
-    '<div class="page-head"><div><h2>题库</h2>' +
-      '<div class="sub">教材例题 + 课后习题 + 你自己的题库；每道题一张题卡，自动打知识点标签，可按标签筛选，可让 AI 老师讲解</div></div></div>' +
+async function renderCustomManager(root) {
+  if (!root) return;
+  root.innerHTML =
     '<div class="card">' +
-      '<h3>自定义题库</h3>' +
-      '<p class="muted small">上传你自己的题目 PDF 或图片，系统自动按题号识别并截成题卡，AI 自动归类到考点、打上知识点标签，切好的题卡会和原题库放在同一个列表里。支持 PDF / PNG / JPG / JPEG / WEBP / BMP；扫描件会本地 OCR。</p>' +
+      '<div class="scan-mode-head">' +
+        '<div><h3>我的题集</h3>' +
+          '<p class="muted small">上传题目 PDF 或图片，系统自动按题号识别并截成题卡；扫描件会本地 OCR。切好的题卡会进入题库和自定义题集，可在题库来源中按具体题集筛选。</p></div>' +
+        '<button class="btn small" id="custom-goto-scan" type="button">去拍照扫描</button>' +
+      '</div>' +
       '<div class="toolbar">' +
         '<input type="file" id="custom-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp" multiple>' +
         '<button class="btn primary" id="btn-custom-upload" type="button">' + esc(customUploadLabel()) + '</button>' +
@@ -2467,6 +2534,91 @@ async function viewBank() {
       '<div id="custom-queue" class="mat-queue"></div>' +
       '<div class="muted small mat-drop-tip">📥 也可以直接把文件从桌面拖到本页任意位置，松开即开始切题；可一次拖多个，也可分多次拖入累积</div>' +
       '<div id="custom-sources" class="custom-sources"></div>' +
+    '</div>' +
+    '<div id="bank-drop-overlay" class="plan-drop-overlay hidden">' +
+      '<div class="plan-drop-box"><div class="plan-drop-icon">📥</div><div><strong>松开鼠标，上传并开始切题</strong>' +
+      '<div class="muted small">支持一次拖多个 PDF / 图片；扫描件会自动 OCR</div></div></div>' +
+    '</div>';
+  const customInput = $('#custom-file');
+  const customHint = $('#custom-hint');
+  const customBtn = $('#btn-custom-upload');
+  const loadCustomSources = async () => {
+    const box = $('#custom-sources');
+    if (!box) return;
+    try {
+      const r = await api('/api/custom-bank/sources');
+      const items = r.items || [];
+      if (!items.length) {
+        box.innerHTML = '<div class="muted small" style="margin-top:8px">还没有上传自己的题集。</div>';
+        return;
+      }
+      box.innerHTML = items.map((s) =>
+        '<div class="custom-source-row"><div><strong>' + esc(s.filename) + '</strong>' +
+        '<span class="muted small"> · ' + (s.status === 'done' ? (Number(s.card_count || 0) + ' 张题卡') : (s.status === 'error' ? ('处理失败：' + esc(s.error || '')) : '处理中…')) +
+        '</span></div><button class="btn small ghost" type="button" data-custom-del="' + esc(s.id) + '">删除</button></div>').join('');
+      $$('#custom-sources [data-custom-del]', box).forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm('删除这个自定义题集来源及其所有题卡？')) return;
+          try {
+            await api('/api/custom-bank/sources/' + b.dataset.customDel, { method: 'DELETE' });
+            await loadCustomSources();
+          } catch (e) { toast(e.message, 'error'); }
+        };
+      });
+    } catch (e) {
+      box.innerHTML = '<div class="muted small">更新失败</div>';
+    }
+  };
+  $('#custom-goto-scan').onclick = () => showView('scan');
+  customInput.onchange = () => {
+    addCustomFiles(customInput.files);
+    customInput.value = '';
+  };
+  customBtn.onclick = async () => {
+    const files = (state.customFiles || []).slice();
+    if (!files.length) { toast('请先选择或拖入 PDF / 图片文件', 'error'); return; }
+    customBtn.disabled = true;
+    let ok = 0;
+    const errors = [];
+    const failed = [];
+    for (let i = 0; i < files.length; i++) {
+      const fd = new FormData();
+      fd.append('file', files[i]);
+      if (customHint) customHint.textContent = '正在识别 ' + (i + 1) + '/' + files.length + '：' + files[i].name + '（扫描件会稍慢）…';
+      try {
+        const r = await api('/api/custom-bank/upload', { method: 'POST', body: fd });
+        ok += 1;
+        if (customHint) customHint.textContent = files[i].name + ' 切出 ' + r.cards + ' 张题卡';
+      } catch (e) {
+        failed.push(files[i]);
+        errors.push(files[i].name + '：' + e.message);
+      }
+    }
+    customBtn.disabled = false;
+    state.customFiles = failed;
+    renderCustomQueue();
+    if (customHint) customHint.textContent = ok ? ('已完成 ' + ok + ' 个文件' + (errors.length ? '；失败 ' + errors.length + ' 个，失败项已留在待上传列表' : '')) : '处理失败';
+    if (errors.length) toast(errors.join('\n'), 'error');
+    await loadCustomSources();
+  };
+  renderCustomQueue();
+  loadCustomSources();
+}
+
+async function viewBank() {
+  const t = await ensureTaxonomy();
+  let tagCatalog = [];
+  try { tagCatalog = (await api('/api/bank/tags')).items || []; } catch (e) { tagCatalog = []; }
+  const customParts = await loadCustomSetParts();
+  $('#main').innerHTML =
+    '<div class="page-head"><div><h2>题库</h2>' +
+      '<div class="sub">教材例题 + 课后习题 + 自定义题集；每道题一张题卡，自动打知识点标签，可按标签筛选，可让 AI 老师讲解</div></div></div>' +
+    '<div class="card">' +
+      '<div class="scan-mode-head">' +
+        '<div><h3>自定义题集</h3>' +
+          '<p class="muted small">上传/扫描题集和错题本已合并到“自定义题集”；可在下方来源筛选中按具体题集或错题本文件夹筛选。</p></div>' +
+        '<button class="btn small" id="btn-open-custom-set" type="button">打开自定义题集</button>' +
+      '</div>' +
     '</div>' +
     '<div class="card">' +
       '<div class="toolbar">' +
@@ -2477,15 +2629,13 @@ async function viewBank() {
         msHtml('bank-tag-ms', '全部知识点', tagCatalog.map((x) => ({ value: x.id, label: x.name }))) +
         '<button class="btn primary" id="btn-bank-search" type="button">搜索</button>' +
       '</div>' +
+      customScopeHtml('bank-custom-ms') +
       '<div class="muted small" id="bank-count" style="margin-top:8px"></div>' +
       '<div id="bank-list" class="qcard-list"></div>' +
       '<div style="text-align:center;margin-top:12px"><button class="btn" id="btn-bank-more" type="button" style="display:none">加载更多</button></div>' +
-    '</div>' +
-    '<div id="bank-drop-overlay" class="plan-drop-overlay hidden">' +
-      '<div class="plan-drop-box"><div class="plan-drop-icon">📥</div><div><strong>松开鼠标，上传并开始切题</strong>' +
-      '<div class="muted small">支持一次拖多个 PDF / 图片；扫描件会自动 OCR，切好的题卡进入「自定义题库」</div></div></div>' +
     '</div>';
   const sourceMs = $('#bank-source-ms');
+  const partMs = $('#bank-custom-ms');
   const chapterMs = $('#bank-chapter-ms');
   const sectionMs = $('#bank-section-ms');
   const tagMs = $('#bank-tag-ms');
@@ -2507,7 +2657,9 @@ async function viewBank() {
   }
   msSetOptions(chapterMs, t.chapters.map((c) => ({ value: c.id, label: c.title })), preChapters);
   rebuildSections(preSections);
-  initMs(sourceMs, () => load(true));
+  const syncCustomScope = initCustomScope(sourceMs, partMs, customParts, () => load(true));
+  initMs(sourceMs, () => { syncCustomScope(); load(true); });
+  syncCustomScope();
   initMs(chapterMs, () => { rebuildSections(); load(true); });
   initMs(sectionMs, () => load(true));
   initMs(tagMs, () => load(true));
@@ -2524,6 +2676,7 @@ async function viewBank() {
     if (chapters.length) params.set('chapter_id', chapters.join(','));
     if (sections.length) params.set('section_id', sections.join(','));
     if (sources.length) params.set('source', sources.join(','));
+    customScopeParams(sourceMs, partMs).forEach((value, key) => params.set(key, value));
     if (tags.length) params.set('tag', tags.join(','));
     params.set('limit', '20');
     params.set('offset', String(offset));
@@ -2542,85 +2695,11 @@ async function viewBank() {
       $('#btn-bank-more').style.display = offset < r.total ? '' : 'none';
     } catch (e) { toast(e.message, 'error'); }
   };
-  const loadCustomSources = async () => {
-    const box = $('#custom-sources');
-    if (!box) return;
-    try {
-      const r = await api('/api/custom-bank/sources');
-      const items = r.items || [];
-      if (!items.length) {
-        box.innerHTML = '<div class="muted small" style="margin-top:8px">还没有上传自定义题库。</div>';
-        return;
-      }
-      box.innerHTML = items.map((s) =>
-        '<div class="custom-source-row"><div><strong>' + esc(s.filename) + '</strong>' +
-        '<span class="muted small"> · ' + (s.status === 'done' ? (s.card_count + ' 张题卡') : (s.status === 'error' ? ('处理失败：' + esc(s.error || '')) : '处理中…')) +
-        '</span></div><button class="btn small ghost" type="button" data-custom-del="' + esc(s.id) + '">删除</button></div>').join('');
-      $$('#custom-sources [data-custom-del]').forEach((b) => {
-        b.onclick = async () => {
-          if (!confirm('删除这个自定义题库及其所有题卡？')) return;
-          try {
-            await api('/api/custom-bank/sources/' + b.dataset.customDel, { method: 'DELETE' });
-            await loadCustomSources();
-            await load(true);
-          } catch (e) { toast(e.message, 'error'); }
-        };
-      });
-    } catch (e) {
-      box.innerHTML = '<div class="muted small">更新失败</div>';
-    }
-  };
   $('#btn-bank-search').onclick = () => load(true);
   $('#bank-q').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); load(true); } };
   $('#btn-bank-more').onclick = () => load(false);
-  const customInput = $('#custom-file');
-  customInput.onchange = () => {
-    addCustomFiles(customInput.files);
-    customInput.value = '';
-  };
-  $('#btn-custom-upload').onclick = async () => {
-    const files = (state.customFiles || []).slice();
-    const btn = $('#btn-custom-upload');
-    const hint = $('#custom-hint');
-    if (!files.length) { toast('请先选择或拖入 PDF / 图片文件', 'error'); return; }
-    btn.disabled = true;
-    let ok = 0;
-    const errors = [];
-    const failed = [];
-    for (let i = 0; i < files.length; i++) {
-      const fd = new FormData();
-      fd.append('file', files[i]);
-      hint.textContent = '正在识别 ' + (i + 1) + '/' + files.length + '：' + files[i].name + '（扫描件会稍慢）…';
-      try {
-        const r = await api('/api/custom-bank/upload', { method: 'POST', body: fd });
-        ok += 1;
-        hint.textContent = files[i].name + ' 切出 ' + r.cards + ' 张题卡';
-      } catch (e) {
-        failed.push(files[i]);
-        errors.push(files[i].name + '：' + e.message);
-      }
-    }
-    btn.disabled = false;
-    state.customFiles = failed;
-    renderCustomQueue();
-    hint.textContent = ok ? ('已完成 ' + ok + ' 个文件' + (errors.length ? '；失败 ' + errors.length + ' 个，失败项已留在待上传列表' : '')) : '处理失败';
-    if (errors.length) toast(errors.join('\n'), 'error');
-    if (ok) {
-      // 上传后直接筛到“自定义题库”，让新切出的题卡立刻出现
-      $('#bank-q').value = '';
-      msSetValues(chapterMs, []);
-      rebuildSections();
-      msSetValues(sectionMs, []);
-      msSetValues(sourceMs, ['自定义']);
-      msSetValues(tagMs, []);
-      await loadCustomSources();
-      await load(true);
-    } else {
-      await loadCustomSources();
-    }
-  };
-  renderCustomQueue();
-  loadCustomSources();
+  const openCustomSet = $('#btn-open-custom-set');
+  if (openCustomSet) openCustomSet.onclick = () => showView('custom');
   load(true);
 }
 
@@ -2682,6 +2761,8 @@ async function loadQuizPool() {
   const sources = Array.isArray(q.filter.sources) ? q.filter.sources : (q.filter.source ? [q.filter.source] : []);
   const tags = Array.isArray(q.filter.tags) ? q.filter.tags : (q.filter.tag ? [q.filter.tag] : []);
   if (sources.length) params.set('source', sources.join(','));
+  customScopeParamsFromValues(sources, Array.isArray(q.filter.customParts) ? q.filter.customParts : [])
+    .forEach((value, key) => params.set(key, value));
   if (tags.length) params.set('tag', tags.join(','));
   try {
     const r = await api('/api/bank/pool?' + params.toString());
@@ -2859,9 +2940,11 @@ async function viewQuiz() {
   const t = await ensureTaxonomy();
   let quizTags = [];
   try { quizTags = (await api('/api/bank/tags')).items || []; } catch (e) { quizTags = []; }
+  const customParts = await loadCustomSetParts();
   const q = state.quiz;
   const validIds = new Set(t.chapters.flatMap((ch) => ch.sections.map((s) => s.id)));
   if (!Array.isArray(q.filter.sections)) q.filter.sections = [];
+  if (!Array.isArray(q.filter.customParts)) q.filter.customParts = [];
   if (!q.filter.scope) q.filter.scope = 'plan';
   // 默认范围跟随「考情分析」的已选考点；手动改动后 scope 变 custom，不再被计划覆盖。
   if (q.filter.scope === 'plan') q.filter.sections = state.selectedSections.slice();
@@ -2892,6 +2975,7 @@ async function viewQuiz() {
         '<button class="btn primary" id="btn-quiz-reshuffle" type="button">重新洗牌 / 开始</button>' +
         '<button class="btn" id="btn-quiz-draw" type="button">抽一题</button>' +
       '</div>' +
+      customScopeHtml('quiz-custom-ms') +
       '<details class="quiz-scope" id="quiz-scope-details">' +
         '<summary>抽题范围：<strong id="quiz-scope-label"></strong> <span class="muted small">（点这里多选章节 / 小节，跨章合并）</span></summary>' +
         '<div class="quiz-scope-body">' +
@@ -2908,6 +2992,7 @@ async function viewQuiz() {
     '<div id="quiz-stage"></div>';
   const scopeDetails = $('#quiz-scope-details');
   const sourceMs = $('#quiz-source-ms');
+  const customMs = $('#quiz-custom-ms');
   const tagMs = $('#quiz-tag-ms');
   msSetOptions(sourceMs, SOURCE_FILTER_OPTIONS, Array.isArray(q.filter.sources) ? q.filter.sources : (q.filter.source ? [q.filter.source] : []));
   msSetOptions(tagMs, quizTags.map((x) => ({ value: x.id, label: x.name })), Array.isArray(q.filter.tags) ? q.filter.tags : (q.filter.tag ? [q.filter.tag] : []));
@@ -2976,7 +3061,19 @@ async function viewQuiz() {
     scopeDetails.open = false;
     loadQuizPool();
   };
-  initMs(sourceMs, () => { q.filter.sources = msValues(sourceMs); loadQuizPool(); });
+  const syncQuizCustom = initCustomScope(
+    sourceMs,
+    customMs,
+    customParts,
+    () => { q.filter.customParts = msValues(customMs); loadQuizPool(); },
+    q.filter.customParts
+  );
+  initMs(sourceMs, () => {
+    syncQuizCustom();
+    q.filter.sources = msValues(sourceMs);
+    loadQuizPool();
+  });
+  syncQuizCustom();
   initMs(tagMs, () => { q.filter.tags = msValues(tagMs); loadQuizPool(); });
   $('#btn-quiz-reshuffle').onclick = () => { updateScopeUi(); loadQuizPool(); };
   $('#btn-quiz-draw').onclick = () => {
@@ -3032,6 +3129,7 @@ function mockTypeInputs() {
 
 async function viewMock() {
   const t = await ensureTaxonomy();
+  const customParts = await loadCustomSetParts();
   const selected = new Set(state.selectedSections);
   $('#main').innerHTML =
     '<div class="page-head"><div><h2>模拟卷生成</h2>' +
@@ -3067,9 +3165,12 @@ async function viewMock() {
           '<label>原题来源<select id="mock-source">' +
             '<option value="课后习题" selected>课后习题（推荐）</option>' +
             '<option value="教材例题">教材例题</option>' +
+            '<option value="自定义">自定义题集</option>' +
             '<option value="">全部</option>' +
           '</select></label>' +
         '</div>' +
+        customScopeHtml('mock-custom-ms') +
+        '<p class="muted small">自定义题集只使用已归入考点且带解析的题卡；没有解析或未归类的题卡会跳过。</p>' +
         '<label style="margin-top:8px"><input type="checkbox" id="mock-use-materials" checked style="width:auto"> 纳入最近资料分析报告识别的考点</label>' +
         '<div class="mock-type-grid">' + mockTypeInputs() + '</div>' +
         '<p class="muted small">题型数量填 0 表示不指定（自动按考试时长配题量）。题库里选择题/填空题/判断题原题较少，若数量不足会自动用大题补足，并在结果里提示。</p>' +
@@ -3090,6 +3191,20 @@ async function viewMock() {
       if (tag) tag.textContent = on + '/' + all.length;
     });
   };
+  const mockPartMs = $('#mock-custom-ms');
+  const mockScopeWrap = $('#mock-custom-ms-wrap');
+  const mockAllBtn = $('#mock-custom-ms-all');
+  msSetOptions(mockPartMs, customParts, []);
+  initMs(mockPartMs, () => {});
+  if (mockAllBtn) mockAllBtn.onclick = () => {
+    msSetValues(mockPartMs, customParts.map((p) => p.value));
+  };
+  const syncMockScope = () => {
+    const on = $('#mock-source').value === '自定义';
+    if (mockScopeWrap) mockScopeWrap.classList.toggle('hidden', !on);
+  };
+  $('#mock-source').onchange = syncMockScope;
+  syncMockScope();
   countLabel();
   $$('#mock-sections input[data-msid]').forEach((cb) => { cb.onchange = countLabel; });
   $('#mock-all').onclick = () => {
@@ -3140,11 +3255,14 @@ async function viewMock() {
         totalTyped += n;
       });
       const minutes = Number($('#mock-minutes').value || 120);
+      const parts = msValues(mockPartMs);
       const body = {
         minutes,
         section_ids: sectionIds,
         include_materials: $('#mock-use-materials').checked,
         source: $('#mock-source').value,
+        custom_source_ids: parts.filter((v) => v.startsWith('c:')).map((v) => Number(v.slice(2))),
+        mistake_folder_ids: parts.filter((v) => v.startsWith('m:')).map((v) => Number(v.slice(2))),
         type_counts: typeCounts,
         title: '',
       };
@@ -6181,14 +6299,67 @@ function scanCornerCopy(corners) {
 function scanAutoBoxesFromCandidates(candidates) {
   return (candidates || []).map((c, idx) => {
     const box = c.box || { x0: 0, y0: 0, x1: 1, y1: 1 };
-    return {
+    const quad = Array.isArray(c.quad) && c.quad.length === 4 ? c.quad : [
+      { x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 },
+      { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 },
+    ];
+    const item = {
       ...box,
-      quad: Array.isArray(c.quad) && c.quad.length === 4 ? c.quad : null,
+      quad,
       text: c.text || '',
       title: c.title || ('题目 ' + (idx + 1)),
-      selected: true,
+      selected: false,
     };
+    scanRefreshAutoBox(item);
+    return item;
   });
+}
+
+function scanQuadFromBox(box, kind) {
+  if (kind === 'manual') {
+    return [
+      { x: Number(box.x0), y: Number(box.y0) },
+      { x: Number(box.x1), y: Number(box.y0) },
+      { x: Number(box.x1), y: Number(box.y1) },
+      { x: Number(box.x0), y: Number(box.y1) },
+    ];
+  }
+  if (Array.isArray(box.quad) && box.quad.length === 4) return box.quad;
+  return scanQuadFromBox(box, 'manual');
+}
+
+function scanRefreshAutoBox(box) {
+  const quad = Array.isArray(box.quad) && box.quad.length === 4 ? box.quad : null;
+  if (!quad) return;
+  const xs = quad.map((p) => Number(p.x || 0));
+  const ys = quad.map((p) => Number(p.y || 0));
+  box.x0 = Math.min(...xs);
+  box.y0 = Math.min(...ys);
+  box.x1 = Math.max(...xs);
+  box.y1 = Math.max(...ys);
+}
+
+function scanActiveBox(r) {
+  if (!r || !r.editing) return null;
+  const list = r.editing.kind === 'manual' ? r.manualBoxes : r.autoBoxes;
+  const box = list && list[r.editing.idx];
+  if (!box) return null;
+  return { kind: r.editing.kind, idx: r.editing.idx, box };
+}
+
+function scanSelectedCount(r) {
+  return (r.autoBoxes || []).filter((b) => b.selected).length;
+}
+
+function scanBeginEdit(kind, idx) {
+  if (!scanRuntime) return;
+  scanRuntime.editing = { kind, idx: Number(idx) };
+  renderScanOverlay();
+  renderScanBoxList();
+  const wrap = $('#scan-page-wrap');
+  if (wrap && wrap.scrollIntoView) {
+    try { wrap.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { wrap.scrollIntoView(); }
+  }
 }
 
 function setScanStatus(html, kind) {
@@ -6204,29 +6375,44 @@ function scanBoxStyle(box) {
     '%;height:' + ((Number(box.y1) - Number(box.y0)) * 100).toFixed(2) + '%;';
 }
 
+function scanEditOverlayHtml(active) {
+  if (!active) return '';
+  const quad = scanQuadFromBox(active.box, active.kind);
+  let html = '';
+  quad.forEach((p, idx) => {
+    html += '<div class="scan-handle" data-edit-handle="' + idx + '" style="left:' +
+      (Number(p.x || 0) * 100).toFixed(2) + '%;top:' +
+      (Number(p.y || 0) * 100).toFixed(2) + '%;"></div>';
+  });
+  html += '<div class="scan-edit-tip"><span>拖动四角调整</span>' +
+    '<button class="btn small primary" type="button" id="scan-edit-done">完成</button></div>';
+  return html;
+}
+
 function renderScanOverlay() {
   const overlay = $('#scan-overlay');
   if (!overlay || !scanRuntime) return;
   overlay.classList.toggle('auto-mode', scanRuntime.mode === 'auto');
+  const active = scanActiveBox(scanRuntime);
   let html = '';
   if (scanRuntime.mode === 'auto') {
     let svg = '<svg class="scan-svg" viewBox="0 0 1 1" preserveAspectRatio="none">';
     scanRuntime.autoBoxes.forEach((box, idx) => {
-      const quad = Array.isArray(box.quad) && box.quad.length === 4
-        ? box.quad
-        : [
-          { x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 },
-          { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 },
-        ];
+      const quad = scanQuadFromBox(box, 'auto');
+      const editing = active && active.kind === 'auto' && active.idx === idx;
       svg += '<polygon class="scan-quad' + (box.selected ? ' selected' : '') +
-        '" data-auto-box="' + idx + '" points="' + scanQuadPoints(quad) +
+        (editing ? ' editing' : '') + '" data-auto-box="' + idx + '" points="' + scanQuadPoints(quad) +
         '" vector-effect="non-scaling-stroke"><title>点击选择或取消这道题</title></polygon>';
     });
     html = svg + '</svg>';
+    if (active && active.kind === 'auto') html += scanEditOverlayHtml(active);
   } else {
     scanRuntime.manualBoxes.forEach((box, idx) => {
-      html += '<div class="scan-box manual" data-manual-box="' + idx + '" style="' + scanBoxStyle(box) + '"></div>';
+      const editing = active && active.kind === 'manual' && active.idx === idx;
+      html += '<div class="scan-box manual' + (editing ? ' editing' : '') +
+        '" data-manual-box="' + idx + '" style="' + scanBoxStyle(box) + '"></div>';
     });
+    if (active && active.kind === 'manual') html += scanEditOverlayHtml(active);
   }
   overlay.innerHTML = html;
   const autoBoxes = $$('[data-auto-box]', overlay);
@@ -6241,6 +6427,16 @@ function renderScanOverlay() {
       renderScanBoxList();
     };
   });
+  const done = $('#scan-edit-done', overlay);
+  if (done) {
+    done.onclick = (ev) => {
+      ev.stopPropagation();
+      if (!scanRuntime) return;
+      scanRuntime.editing = null;
+      renderScanOverlay();
+      renderScanBoxList();
+    };
+  }
 }
 
 function renderScanBoxList() {
@@ -6251,13 +6447,19 @@ function renderScanBoxList() {
       box.innerHTML = '<div class="muted small">没有自动切出题目，请切换到“手动框选”。</div>';
       return;
     }
-    box.innerHTML = scanRuntime.autoBoxes.map((item, idx) =>
-      '<div class="scan-box-row' + (item.selected ? ' selected' : '') + '" data-scan-row="' + idx + '">' +
-        '<button class="btn small ghost" type="button" data-scan-toggle="' + idx + '">' + (item.selected ? '✓' : '○') + '</button>' +
-        '<div class="scan-box-text"><strong>' + esc(item.title || '题目') + '</strong>' +
-          '<div class="muted small">' + esc((item.text || '').slice(0, 90)) + '</div></div>' +
-      '</div>'
-    ).join('');
+    box.innerHTML =
+      '<div class="scan-box-bar"><span class="muted small">已选 ' + scanSelectedCount(scanRuntime) + ' / ' +
+        scanRuntime.autoBoxes.length + ' 道</span></div>' +
+      scanRuntime.autoBoxes.map((item, idx) => {
+        const editing = scanRuntime.editing && scanRuntime.editing.kind === 'auto' && scanRuntime.editing.idx === idx;
+        return '<div class="scan-box-row' + (item.selected ? ' selected' : '') + (editing ? ' editing' : '') +
+          '" data-scan-row="' + idx + '">' +
+          '<button class="btn small ghost" type="button" data-scan-toggle="' + idx + '">' + (item.selected ? '✓' : '○') + '</button>' +
+          '<div class="scan-box-text"><strong>' + esc(item.title || '题目') + '</strong>' +
+            '<div class="muted small">' + esc((item.text || '').slice(0, 90)) + '</div></div>' +
+          '<button class="btn small ghost" type="button" data-scan-edit="' + idx + '">调整框</button>' +
+        '</div>';
+      }).join('');
     $$('[data-scan-toggle]', box).forEach((btn) => {
       btn.onclick = () => {
         const idx = Number(btn.dataset.scanToggle);
@@ -6268,22 +6470,36 @@ function renderScanBoxList() {
         renderScanBoxList();
       };
     });
+    $$('[data-scan-edit]', box).forEach((btn) => {
+      btn.onclick = () => scanBeginEdit('auto', Number(btn.dataset.scanEdit));
+    });
   } else {
     box.innerHTML = '<div class="muted small">在图片上拖动手指/鼠标框出题目；每框一次会生成一道题卡。' +
       (scanRuntime.manualBoxes.length ? ' 已框 ' + scanRuntime.manualBoxes.length + ' 道。' : '') + '</div>' +
-      (scanRuntime.manualBoxes.length ? scanRuntime.manualBoxes.map((item, idx) =>
-        '<div class="scan-box-row"><div class="scan-box-text"><strong>手动框 ' + (idx + 1) + '</strong>' +
-        '<div class="muted small">' + esc((item.text || '').slice(0, 90) || '保存后提取 OCR 文字') + '</div></div>' +
-        '<button class="btn small ghost" type="button" data-scan-remove-manual="' + idx + '">删除</button></div>'
-      ).join('') : '');
+      (scanRuntime.manualBoxes.length ? scanRuntime.manualBoxes.map((item, idx) => {
+        const editing = scanRuntime.editing && scanRuntime.editing.kind === 'manual' && scanRuntime.editing.idx === idx;
+        return '<div class="scan-box-row' + (editing ? ' editing' : '') + '"><div class="scan-box-text"><strong>手动框 ' + (idx + 1) + '</strong>' +
+          '<div class="muted small">' + esc((item.text || '').slice(0, 90) || '保存后提取 OCR 文字') + '</div></div>' +
+          '<button class="btn small ghost" type="button" data-scan-edit-manual="' + idx + '">调整框</button>' +
+          '<button class="btn small ghost" type="button" data-scan-remove-manual="' + idx + '">删除</button></div>';
+      }).join('') : '');
+    $$('[data-scan-edit-manual]', box).forEach((btn) => {
+      btn.onclick = () => scanBeginEdit('manual', Number(btn.dataset.scanEditManual));
+    });
     $$('[data-scan-remove-manual]', box).forEach((btn) => {
       btn.onclick = () => {
-        scanRuntime.manualBoxes.splice(Number(btn.dataset.scanRemoveManual), 1);
+        const idx = Number(btn.dataset.scanRemoveManual);
+        scanRuntime.manualBoxes.splice(idx, 1);
+        if (scanRuntime.editing && scanRuntime.editing.kind === 'manual' && scanRuntime.editing.idx === idx) {
+          scanRuntime.editing = null;
+        }
         renderScanOverlay();
         renderScanBoxList();
       };
     });
   }
+  const countEl = $('#scan-selected-count');
+  if (countEl) countEl.textContent = '已选 ' + scanSelectedCount(scanRuntime) + ' 道';
 }
 
 async function renderScanReview() {
@@ -6296,7 +6512,7 @@ async function renderScanReview() {
     '<div class="card">' +
       '<div class="scan-mode-head">' +
         '<div><strong>扫描档 ' + esc(String(r.width)) + ' × ' + esc(String(r.height)) + '</strong>' +
-        '<div class="muted small">自动切题会沿文字行生成斜框并拉平，可直接勾选；手动框选可自行裁定每道题的范围。拍歪时可点“调整纸张/旋转”拖四角重新拉平。AI 辅助：' + (r.useAi ? '开启' : '关闭') + '</div></div>' +
+        '<div class="muted small">自动切题会沿文字行生成斜框并拉平；默认不选中，点框/列表选择，或点全选。手动框选可自行裁定每道题的范围。拍歪时可点“调整纸张/旋转”拖四角重新拉平。AI 辅助：' + (r.useAi ? '开启' : '关闭') + '</div></div>' +
         '<div class="chips">' +
           '<button class="btn small" id="scan-adjust-paper" type="button">调整纸张/旋转</button>' +
           '<button class="btn small" id="scan-again" type="button">重新扫描</button>' +
@@ -6305,6 +6521,11 @@ async function renderScanReview() {
       '<div class="chips scan-mode-tabs">' +
         '<button class="btn small' + (r.mode === 'auto' ? ' primary' : '') + '" id="scan-mode-auto" type="button">自动切题</button>' +
         '<button class="btn small' + (r.mode === 'manual' ? ' primary' : '') + '" id="scan-mode-manual" type="button">手动框选</button>' +
+        (r.mode === 'auto'
+          ? '<button class="btn small" id="scan-select-all" type="button">全选</button>' +
+            '<button class="btn small" id="scan-clear-all" type="button">全不选</button>' +
+            '<span class="muted small" id="scan-selected-count" style="align-self:center">已选 ' + scanSelectedCount(r) + ' 道</span>'
+          : '') +
       '</div>' +
       '<div id="scan-page-wrap" class="scan-page-wrap" style="aspect-ratio:' + r.width + ' / ' + r.height + ';">' +
         '<img id="scan-page-img" src="' + r.pageUrl + '" alt="扫描档">' +
@@ -6315,20 +6536,36 @@ async function renderScanReview() {
     '</div>' +
     '<div class="card">' +
       '<h3>保存为题卡</h3>' +
-      '<p class="muted small">保存后会进入“题库 → 自定义”；同时可以加入错题集。</p>' +
+      '<p class="muted small">保存后会进入“题库 → 自定义题集”；同时可以加入错题本。</p>' +
       '<div style="display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:8px 0;width:100%">' +
         '<input type="checkbox" id="scan-add-mistakes" style="width:auto;flex:0 0 auto;margin:0">' +
-        '<span class="muted small">同时加入错题集</span>' +
+        '<span class="muted small">同时加入错题本</span>' +
       '</div>' +
-      '<label>错题集文件夹<select id="scan-mistake-folder" disabled>' + folderOptions + '</select></label>' +
+      '<label>错题本文件夹<select id="scan-mistake-folder" disabled>' + folderOptions + '</select></label>' +
       '<div class="chips" style="margin-top:10px">' +
         '<button class="btn primary" id="scan-save" type="button">保存为题卡</button>' +
         '<button class="btn" id="scan-cancel" type="button">取消</button>' +
       '</div>' +
       '<div id="scan-save-msg" class="muted small" style="margin-top:8px"></div>' +
     '</div>';
-  $('#scan-mode-auto').onclick = () => { r.mode = 'auto'; renderScanReview(); };
-  $('#scan-mode-manual').onclick = () => { r.mode = 'manual'; renderScanReview(); };
+  $('#scan-mode-auto').onclick = () => { r.mode = 'auto'; r.editing = null; renderScanReview(); };
+  $('#scan-mode-manual').onclick = () => { r.mode = 'manual'; r.editing = null; renderScanReview(); };
+  const selectAllBtn = $('#scan-select-all');
+  const clearAllBtn = $('#scan-clear-all');
+  if (selectAllBtn) {
+    selectAllBtn.onclick = () => {
+      r.autoBoxes.forEach((b) => { b.selected = true; });
+      renderScanOverlay();
+      renderScanBoxList();
+    };
+  }
+  if (clearAllBtn) {
+    clearAllBtn.onclick = () => {
+      r.autoBoxes.forEach((b) => { b.selected = false; });
+      renderScanOverlay();
+      renderScanBoxList();
+    };
+  }
   $('#scan-adjust-paper').onclick = () => renderPaperEditor();
   $('#scan-again').onclick = () => viewScan();
   $('#scan-cancel').onclick = () => viewScan();
@@ -6366,16 +6603,19 @@ async function renderScanReview() {
         const added = Number(result.mistakes_added || 0);
         $('#scan-review').innerHTML =
           '<div class="card"><div class="notice green"><strong>已保存 ' + esc(String(result.card_count || 0)) + ' 张题卡</strong>' +
-          '<div>已收录到题库的自定义题卡中' + (addCheck.checked ? '，错题集新增 ' + added + ' 道。' : '。') + '</div></div>' +
+          '<div>已收录到自定义题集（题库 → 自定义题集）中' + (addCheck.checked ? '，错题本新增 ' + added + ' 道。' : '。') + '</div></div>' +
           '<div class="chips" style="margin-top:12px">' +
             '<button class="btn primary" id="scan-go-bank" type="button">去题库查看</button>' +
-            '<button class="btn" id="scan-go-mistakes" type="button">去错题集</button>' +
+            '<button class="btn" id="scan-go-mistakes" type="button">去自定义题集</button>' +
             '<button class="btn" id="scan-again-2" type="button">再扫一页</button>' +
           '</div></div>';
         revokeScanImages();
         scanRuntime = null;
         $('#scan-go-bank').onclick = () => showView('bank');
-        $('#scan-go-mistakes').onclick = () => showView('mistakes');
+        $('#scan-go-mistakes').onclick = () => {
+          customSetState.tab = 'mistakes';
+          showView('custom');
+        };
         $('#scan-again-2').onclick = () => viewScan();
         setScanStatus('扫描题卡已保存到本地。');
       } else {
@@ -6524,6 +6764,7 @@ async function applyPaperCorners() {
     scanRuntime.candidates = res.candidates || [];
     scanRuntime.autoBoxes = scanAutoBoxesFromCandidates(scanRuntime.candidates);
     scanRuntime.manualBoxes = [];
+    scanRuntime.editing = null;
     scanRuntime.mode = scanRuntime.autoBoxes.length ? 'auto' : 'manual';
     setScanStatus('已按调整后的四角重新拉平并 OCR，请确认切题范围。');
     await renderScanReview();
@@ -6536,12 +6777,59 @@ async function applyPaperCorners() {
   }
 }
 
+function scanEditCorner(active, handleIdx, p) {
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  if (active.kind === 'auto') {
+    const quad = active.box.quad;
+    if (!Array.isArray(quad) || quad.length !== 4) return;
+    quad[handleIdx] = { x: clamp(p.x), y: clamp(p.y) };
+    scanRefreshAutoBox(active.box);
+    return;
+  }
+  const box = active.box;
+  const minW = 0.025, minH = 0.012;
+  if (handleIdx === 0) {
+    box.x0 = Math.min(clamp(p.x), box.x1 - minW);
+    box.y0 = Math.min(clamp(p.y), box.y1 - minH);
+  } else if (handleIdx === 1) {
+    box.x1 = Math.max(clamp(p.x), box.x0 + minW);
+    box.y0 = Math.min(clamp(p.y), box.y1 - minH);
+  } else if (handleIdx === 2) {
+    box.x1 = Math.max(clamp(p.x), box.x0 + minW);
+    box.y1 = Math.max(clamp(p.y), box.y0 + minH);
+  } else {
+    box.x0 = Math.min(clamp(p.x), box.x1 - minW);
+    box.y1 = Math.max(clamp(p.y), box.y0 + minH);
+  }
+  scanRefreshAutoBox(box);
+}
+
+function scanUpdateEditDom(active) {
+  const overlay = $('#scan-overlay');
+  if (!overlay || !active) return;
+  const quad = scanQuadFromBox(active.box, active.kind);
+  quad.forEach((p, idx) => {
+    const handle = overlay.querySelector('[data-edit-handle="' + idx + '"]');
+    if (!handle) return;
+    handle.style.left = (Number(p.x || 0) * 100).toFixed(2) + '%';
+    handle.style.top = (Number(p.y || 0) * 100).toFixed(2) + '%';
+  });
+  if (active.kind === 'auto') {
+    const poly = overlay.querySelector('[data-auto-box="' + active.idx + '"]');
+    if (poly) poly.setAttribute('points', scanQuadPoints(quad));
+  } else {
+    const boxEl = overlay.querySelector('[data-manual-box="' + active.idx + '"]');
+    if (boxEl) boxEl.style.cssText = scanBoxStyle(active.box);
+  }
+}
+
 function bindScanDrawing() {
   const overlay = $('#scan-overlay');
   if (!overlay) return;
   if (overlay.dataset.bound === '1') return;
   overlay.dataset.bound = '1';
   let draft = null;
+  let editDrag = null;
   const point = (ev) => {
     const rect = overlay.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -6551,7 +6839,16 @@ function bindScanDrawing() {
     };
   };
   overlay.addEventListener('pointerdown', (ev) => {
-    if (!scanRuntime || scanRuntime.mode !== 'manual') return;
+    const handle = ev.target.closest ? ev.target.closest('[data-edit-handle]') : null;
+    if (handle && scanRuntime && scanRuntime.editing) {
+      editDrag = { idx: Number(handle.dataset.editHandle), id: ev.pointerId };
+      try { overlay.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    if (ev.target.closest && ev.target.closest('button')) return;
+    if (!scanRuntime || scanRuntime.mode !== 'manual' || scanRuntime.editing) return;
     const p = point(ev);
     if (!p) return;
     draft = { start: p, id: ev.pointerId };
@@ -6559,6 +6856,17 @@ function bindScanDrawing() {
     ev.preventDefault();
   });
   overlay.addEventListener('pointermove', (ev) => {
+    if (editDrag) {
+      if (ev.pointerId !== editDrag.id) return;
+      const active = scanActiveBox(scanRuntime);
+      if (!active) return;
+      const p = point(ev);
+      if (!p) return;
+      scanEditCorner(active, editDrag.idx, p);
+      scanUpdateEditDom(active);
+      ev.preventDefault();
+      return;
+    }
     if (!draft || ev.pointerId !== draft.id || !scanRuntime || scanRuntime.mode !== 'manual') return;
     const p = point(ev);
     if (!p) return;
@@ -6574,6 +6882,13 @@ function bindScanDrawing() {
     el.style.cssText = scanBoxStyle({ x0, y0, x1, y1 });
   });
   overlay.addEventListener('pointerup', (ev) => {
+    if (editDrag) {
+      if (ev.pointerId !== editDrag.id) return;
+      editDrag = null;
+      renderScanOverlay();
+      renderScanBoxList();
+      return;
+    }
     if (!draft || ev.pointerId !== draft.id || !scanRuntime || scanRuntime.mode !== 'manual') return;
     const p = point(ev);
     if (!p) return;
@@ -6593,6 +6908,7 @@ function bindScanDrawing() {
     renderScanBoxList();
   });
   overlay.addEventListener('pointercancel', () => {
+    editDrag = null;
     draft = null;
     const el = overlay.querySelector('[data-scan-draft]');
     if (el) el.remove();
@@ -6642,6 +6958,7 @@ async function scanPrepareFile(file, filename) {
       autoCorners: scanCornerCopy(initialCorners),
       rotation: Number(r.rotation || 0),
       manualBoxes: [],
+      editing: null,
       mode: (r.candidates || []).length ? 'auto' : 'manual',
       folders,
     };
@@ -6780,12 +7097,12 @@ async function openMistakeFolderModal(opts) {
   try {
     folders = ((await api('/api/mistakes/folders')).items || []);
   } catch (e) {
-    toast('读取错题集失败：' + (e.message || e), 'error');
+    toast('读取错题本失败：' + (e.message || e), 'error');
     return;
   }
   const root = $('#modal-root');
   if (!root) return;
-  const title = options.title || '加入错题集';
+  const title = options.title || '加入错题本';
   root.innerHTML =
     '<div class="modal-mask"><div class="modal wide">' +
       '<h3>' + esc(title) + '</h3>' +
@@ -6826,7 +7143,7 @@ async function openMistakeFolderModal(opts) {
           method: 'POST',
           body: { kind: options.kind || 'bank', ref_id: options.refId || '', folder_id: folderId },
         });
-        toast(r && r.item && r.item.created === false ? '已在错题集，已移动到所选文件夹' : '已加入错题集', 'success');
+        toast(r && r.item && r.item.created === false ? '已在错题本，已移动到所选文件夹' : '已加入错题本', 'success');
       }
       if (state.view === 'mistakes') await refreshMistakesView();
     } catch (e) { toast('操作失败：' + (e.message || e), 'error'); }
@@ -7055,7 +7372,7 @@ function renderMistakeFilesBody() {
   $$('[data-mistake-rel]', body).forEach((btn) => { btn.onclick = () => openRelationModal('item', btn.dataset.mistakeRel); });
   $$('[data-mistake-del]', body).forEach((btn) => {
     btn.onclick = async () => {
-      if (!confirm('从错题集移出这道题？题库里的题卡不会删除。')) return;
+      if (!confirm('从错题本移出这道题？题库里的题卡不会删除。')) return;
       try {
         await api('/api/mistakes/items/' + Number(btn.dataset.mistakeDel), { method: 'DELETE' });
         await refreshMistakesView();
@@ -7276,38 +7593,80 @@ async function renderMistakeGraphBody() {
   });
 }
 
-async function renderMistakePage() {
+async function renderMistakePage(compact) {
   const root = $('#mistake-root');
   if (!root) return;
+  const tabs = '<div class="chips">' +
+    '<button class="btn small' + (mistakeState.tab === 'files' ? ' primary' : '') + '" id="mistake-tab-files" type="button">文件夹</button>' +
+    '<button class="btn small' + (mistakeState.tab === 'graph' ? ' primary' : '') + '" id="mistake-tab-graph" type="button">关系图</button>' +
+  '</div>';
   root.innerHTML =
-    '<div class="page-head"><div><h2>错题集</h2>' +
-      '<div class="sub">像文件管理器一样分文件夹；可把任何错题或文件夹连成关系图。</div></div>' +
-      '<div class="chips">' +
-        '<button class="btn small' + (mistakeState.tab === 'files' ? ' primary' : '') + '" id="mistake-tab-files" type="button">文件夹</button>' +
-        '<button class="btn small' + (mistakeState.tab === 'graph' ? ' primary' : '') + '" id="mistake-tab-graph" type="button">关系图</button>' +
-      '</div>' +
-    '</div>' +
+    (compact ? tabs : '<div class="page-head"><div><h2>错题本</h2>' +
+      '<div class="sub">像文件管理器一样分文件夹；可把任何错题或文件夹连成关系图。</div></div>' + tabs + '</div>') +
     '<div id="mistake-body"></div>';
-  $('#mistake-tab-files').onclick = async () => { mistakeState.tab = 'files'; await renderMistakePage(); };
-  $('#mistake-tab-graph').onclick = async () => { mistakeState.tab = 'graph'; await renderMistakePage(); };
+  $('#mistake-tab-files').onclick = async () => { mistakeState.tab = 'files'; await renderMistakePage(compact); };
+  $('#mistake-tab-graph').onclick = async () => { mistakeState.tab = 'graph'; await renderMistakePage(compact); };
   if (mistakeState.tab === 'graph') await renderMistakeGraphBody();
   else renderMistakeFilesBody();
 }
 
 async function refreshMistakesView() {
+  if (state.view === 'custom') {
+    if (customSetState.tab !== 'mistakes') return;
+    await loadMistakeData();
+    await renderMistakePage(true);
+    return;
+  }
   if (state.view !== 'mistakes') return;
   await loadMistakeData();
-  await renderMistakePage();
+  await renderMistakePage(false);
+}
+
+let customSetState = { tab: 'mine' };
+
+async function viewCustomSet() {
+  const main = $('#main');
+  const tab = customSetState.tab || 'mine';
+  main.innerHTML =
+    '<div class="page-head"><div><h2>自定义题集</h2>' +
+      '<div class="sub">我的上传/扫描题集与错题本合并管理；题库和抽题来源可按具体题集或错题本文件夹筛选。</div></div>' +
+      '<div class="chips">' +
+        '<button class="btn small' + (tab === 'mine' ? ' primary' : '') + '" id="custom-set-tab-mine" type="button">我的题集</button>' +
+        '<button class="btn small' + (tab === 'mistakes' ? ' primary' : '') + '" id="custom-set-tab-mistakes" type="button">错题本</button>' +
+      '</div>' +
+    '</div>' +
+    '<div id="custom-set-body"></div>';
+  $('#custom-set-tab-mine').onclick = async () => {
+    customSetState.tab = 'mine';
+    await viewCustomSet();
+  };
+  $('#custom-set-tab-mistakes').onclick = async () => {
+    customSetState.tab = 'mistakes';
+    await viewCustomSet();
+  };
+  const body = $('#custom-set-body');
+  if (tab === 'mistakes') {
+    body.innerHTML = '<div id="mistake-root"><div class="empty"><span class="spinner"></span>加载错题本…</div></div>';
+    try {
+      await loadMistakeData();
+      await renderMistakePage(true);
+    } catch (e) {
+      body.innerHTML = '<div class="card"><div class="notice red">加载错题本失败：' + esc(e.message || e) + '</div></div>';
+    }
+  } else {
+    body.innerHTML = '<div id="custom-manager-root"></div>';
+    await renderCustomManager($('#custom-manager-root'));
+  }
 }
 
 async function viewMistakes() {
   const main = $('#main');
-  main.innerHTML = '<div id="mistake-root"><div class="empty"><span class="spinner"></span>加载错题集…</div></div>';
+  main.innerHTML = '<div id="mistake-root"><div class="empty"><span class="spinner"></span>加载错题本…</div></div>';
   try {
     await loadMistakeData();
-    await renderMistakePage();
+    await renderMistakePage(false);
   } catch (e) {
-    main.innerHTML = '<div class="card"><div class="notice red">加载错题集失败：' + esc(e.message || e) + '</div></div>';
+    main.innerHTML = '<div class="card"><div class="notice red">加载错题本失败：' + esc(e.message || e) + '</div></div>';
   }
 }
 
@@ -7317,6 +7676,7 @@ const VIEWS = {
   points: viewPoints,
   bank: viewBank,
   scan: viewScan,
+  custom: viewCustomSet,
   mistakes: viewMistakes,
   quiz: viewQuiz,
   analysis: viewAnalysis,
@@ -7345,7 +7705,7 @@ async function init() {
     ev.preventDefault();
     ev.stopPropagation();
     openMistakeFolderModal({
-      title: '加入错题集',
+      title: '加入错题本',
       kind: btn.dataset.mistakeKind || 'bank',
       refId: btn.dataset.mistakeAdd || '',
     });

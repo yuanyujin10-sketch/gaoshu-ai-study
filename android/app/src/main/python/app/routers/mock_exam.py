@@ -18,6 +18,8 @@ class MockExamIn(BaseModel):
     source: str = ""
     type_counts: dict[str, int] = {}
     title: str = ""
+    custom_source_ids: list[int] = []
+    mistake_folder_ids: list[int] = []
 
 
 @router.post("/mock-exams")
@@ -31,6 +33,8 @@ def create_mock_exam(payload: MockExamIn, user: dict = Depends(active_user)):
             source=payload.source,
             type_counts=payload.type_counts,
             title=payload.title,
+            custom_source_ids=payload.custom_source_ids,
+            mistake_folder_ids=payload.mistake_folder_ids,
         )
     except mock_exam.MockExamError as e:
         raise HTTPException(400, detail={"code": "mock_exam_failed", "message": str(e)})
