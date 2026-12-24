@@ -38,11 +38,13 @@
 ### macOS 未公证 DMG（GitHub Actions）
 
 - 分支 `feature/mac-unsigned`；工作流 `.github/workflows/mac-unsigned.yml` 在 `macos-26-intel` 上用单 job 顺序构建 x86_64 原生包和 arm64 交叉包（2026-12 免费 macOS runner 容量排队；并行任务曾被取消）。
-- 已发布 GitHub Release `v1.1.4-mac-unsigned`：<https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/tag/v1.1.4-mac-unsigned>；Actions run `51404912718`。官网 Mac 下载页：`https://viberteach.com/static/intro/mac.html`（介绍页已加入口）。
+- 已发布 GitHub Release `v1.1.5-mac-unsigned`：<https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/tag/v1.1.5-mac-unsigned>；Actions run `51646965928`。官网 Mac 下载页：`https://viberteach.com/static/intro/mac.html`（介绍页已加入口）。
+- 1.1.5 起注册不再要求先分享给 3 位访客（8100 已允许 `macos-local` 走 `/api/auth/register/client`）；官网注册入口仍保留分享门槛。1.1.4 需手动安装 1.1.5 一次，1.1.5 起后续 Mac 版本会在启动并登录后提示更新。
+- 更新检测按平台隔离：Windows 用 `/api/client/update`；Android 原生用 `/static/updates/latest.json`（Android Web UI 不再消费 Windows update）；Mac 用 `/static/updates/macos.json` 并按芯片选择 DMG。
 - 不交 Apple Developer 费用、不做 notarization、不上 Mac App Store；只做临时 ad-hoc 签名。
 - 外壳为 Swift/AppKit + WKWebView（`mac/`），后端/题库/教材随包；账号走 8100 平台账号，凭据进 macOS Keychain。
 - 下载后把 App 拖到 Applications；首次打开需右键 App → 打开，或到“系统设置 → 隐私与安全性”点“仍要打开”。不要宣传“双击无警告”。
-- 用户没有 Mac 真机，Gatekeeper/权限/真实账号等仍未在真机验证；arm64 为交叉组装，未在 Apple Silicon 上启动。注册仍为 1.1.4 分享流程，未同步 Windows 1.1.5 的 windows-local 无分享入口。详见 [docs/Mac-未公证.md](docs/Mac-未公证.md)。
+- 用户没有 Mac 真机，Gatekeeper/权限/真实账号/更新弹窗等仍未在真机验证；arm64 为交叉组装，未在 Apple Silicon 上启动。Mac 1.1.5 仍基于 1.1.4，未同步 Windows 1.1.5 的 AI 面板/打赏/推荐等其余改动。详见 [docs/Mac-未公证.md](docs/Mac-未公证.md)。
 
 > 未配置 API Key 时：课本、速成课阅读、资料分析的离线关键词兜底、模拟卷生成（原题拼装 + PDF）、**AI 客服的离线帮助**仍可用；AI 讲解、精准分析、解题步骤需要 Key。
 

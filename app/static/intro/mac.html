@@ -29,7 +29,7 @@
 <main>
   <div class="card">
     <h1>高数 AI 学习包 macOS 未公证版</h1>
-    <p class="muted">第一版 1.1.4 · 未公证 DMG · 不上 Mac App Store</p>
+    <p class="muted">第一版 1.1.5 · 未公证 DMG · 不上 Mac App Store</p>
 
     <div class="notice">
       <strong>这不是 Apple 公证版本。</strong>没有 Apple Developer 付费签名，没有 notarization，也没有上架 Mac App Store。
@@ -40,19 +40,19 @@
     <p class="muted">按你的 Mac 芯片选择：Apple Silicon（M1/M2/M3/M4 等）选 arm64；Intel Mac 选 x86_64。</p>
     <h3>Apple Silicon / arm64</h3>
     <p>
-      <a class="download" href="https://viberteach.com/downloads/GaoshuAI-Mac-1.1.4-unsigned-arm64-build4.dmg" download>下载 Apple Silicon 版 DMG（约 281 MB）</a>
-      <a class="download alt" href="https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.4-mac-unsigned/GaoshuAI-Mac-1.1.4-unsigned-arm64.dmg" download>GitHub 备用</a>
+      <a class="download" href="https://viberteach.com/downloads/GaoshuAI-Mac-1.1.5-unsigned-arm64-build11.dmg" download>下载 Apple Silicon 版 DMG（约 304 MB）</a>
+      <a class="download alt" href="https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.5-mac-unsigned/GaoshuAI-Mac-1.1.5-unsigned-arm64.dmg" download>GitHub 备用</a>
     </p>
     <p class="muted">SHA-256：</p>
-    <span class="hash">2b9a90c3ebf97215d33e5bc1579130882f9990eee393bb2cc3254a007dc29ab7</span>
+    <span class="hash">5224a13d1194b14d8d8f1b0429097e41f2215aa912540d76348c998c68abe3a4</span>
 
     <h3>Intel / x86_64</h3>
     <p>
-      <a class="download" href="https://viberteach.com/downloads/GaoshuAI-Mac-1.1.4-unsigned-x86_64-build4.dmg" download>下载 Intel 版 DMG（约 322 MB）</a>
-      <a class="download alt" href="https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.4-mac-unsigned/GaoshuAI-Mac-1.1.4-unsigned-x86_64.dmg" download>GitHub 备用</a>
+      <a class="download" href="https://viberteach.com/downloads/GaoshuAI-Mac-1.1.5-unsigned-x86_64-build11.dmg" download>下载 Intel 版 DMG（约 343 MB）</a>
+      <a class="download alt" href="https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.5-mac-unsigned/GaoshuAI-Mac-1.1.5-unsigned-x86_64.dmg" download>GitHub 备用</a>
     </p>
     <p class="muted">SHA-256：</p>
-    <span class="hash">a450dd18770a12ba2b122001caa6c40b467d886bceaef003880523f9760779d2</span>
+    <span class="hash">5b6830d1023a175fb21444a3315930f5468093862024efdbec0874f53cf8bffd</span>
 
     <h2>安装与首次打开</h2>
     <ol class="steps">
@@ -64,8 +64,9 @@
     </ol>
 
     <div class="tip">
-      当前第一版仍使用 <span class="key">https://viberteach.com/account-api</span> 的 8100 平台账号，需要联网登录。
-      注册/登录/设备冲突/问卷的逻辑与 Windows 客户端共用服务端；没有 Mac 真机，真实账号流程尚未在 Mac 上验证。
+      <strong>从 1.1.4 升级：</strong>1.1.4 没有应用内更新检测，必须手动下载 1.1.5 安装一次；从 1.1.5 开始，后续 Mac 版本会在启动并登录后提示更新。
+      <br>1.1.5 起注册不再要求先转发给 3 位访客；账号仍走 8100 平台账号，需要联网登录。官网注册入口仍保留分享门槛。
+      没有 Mac 真机，真实账号流程尚未在 Mac 上验证。
     </div>
 
     <h2>包含与暂不支持</h2>
@@ -73,25 +74,28 @@
       <li>可启动：Swift/AppKit + WKWebView 外壳，内置 Python 后端、Web UI、题库/知识库 JSON 和教材 PDF。</li>
       <li>可打开：应考首页、AI 老师、题库、课本/教材页、学习报告等基础页面（以实际运行情况为准）。</li>
       <li>账号凭据存放在 macOS 登录钥匙串；API Key 的加密主密钥也在钥匙串，密文存本机数据库。</li>
-      <li>暂不支持：应用内自动更新、语音输入、旧版 <span class="key">.doc/.ppt</span> 自动转换；请另存为 .docx/.pptx 或使用语音以外的输入方式。</li>
+      <li>应用内会检测并提示 Mac 新版本，但不会自动安装；点击后会打开对应 DMG 下载地址，仍需手动下载安装。</li>
+      <li>暂不支持：语音输入、旧版 <span class="key">.doc/.ppt</span> 自动转换；请另存为 .docx/.pptx 或使用语音以外的输入方式。</li>
       <li>题库截图在首次打开某张截图题时可能要从教材 PDF 现场生成，会稍慢。</li>
-      <li>注册目前仍沿用 8100 的分享流程；Windows 1.1.5 的无分享注册入口目前只对 Windows 客户端开放，Mac 这版尚未同步，后续版本会跟进。</li>
+      <li>注册不再要求转发分享；Windows、Android、Mac 的更新检测分别使用各自渠道，不会互相弹出对方平台的更新。</li>
     </ul>
 
     <h2>验证说明（请先读）</h2>
     <p class="muted">
-      已在 GitHub Actions macOS runner 上完成：后端 pytest、x86_64 原生后端 smoke test、ad-hoc 签名校验、DMG 校验和挂载检查。
+      已在 GitHub Actions macOS runner 上完成：后端 pytest、x86_64 原生后端 smoke test、ad-hoc 签名校验、DMG 校验和暂存 App 可执行文件检查。
       arm64 版是在 Intel 构建机上交叉组装（arm64 Python 运行时 + arm64 wheels + arm64 Swift 启动器），<strong>没有在 Apple Silicon 上启动验证</strong>。
+      8100 注册入口已做门槛测试：macos-local 与 windows-local 可通过客户端门槛，官网 /api/auth/register 仍返回 share_required，服务健康检查正常。
     </p>
     <p class="muted">
-      开发环境没有 Mac 真机。以下项目尚未验证：Gatekeeper 右键/系统设置放行、WKWebView 页面兼容性、文件选择/拖拽/剪贴板、中文输入、系统代理、麦克风/屏幕录制/文件访问权限、真实 8100 账号登录/注册/设备冲突/问卷、Intel 和 Apple Silicon 实机运行。
+      开发环境没有 Mac 真机。以下项目尚未验证：Gatekeeper 右键/系统设置放行、WKWebView 页面兼容性、文件选择/拖拽/剪贴板、中文输入、系统代理、麦克风/屏幕录制/文件访问权限、真实 8100 账号无分享注册/登录/设备冲突/问卷、Intel 和 Apple Silicon 实机运行。
+      1.1.5 首次打开只会显示“当前已是最新版本”；真正的更新弹窗和下载流程要等后续 Mac 版本（macOS 更新清单版本高于本机）才能验证。
     </p>
     <p class="muted">
       如果你遇到无法打开、白屏、登录失败或功能缺失，请把具体机型、macOS 版本、芯片（Apple Silicon/Intel）和现象发给开发者。日志在 <span class="key">~/Library/Logs/GaoshuAI/</span>。
     </p>
 
     <h2>文件校验</h2>
-    <p class="muted">GitHub Release 中每个 DMG 旁有同名 <span class="key">.sha256</span> 和 <span class="key">.manifest.json</span>；官网镜像文件名带 <span class="key">-build4</span> 后缀（避免 CDN 缓存旧版本），内容与 GitHub Release 同名文件一致，SHA-256 相同。下载后可用 <span class="key">shasum -a 256 文件名</span> 核对。</p>
+    <p class="muted">GitHub Release 中每个 DMG 旁有同名 <span class="key">.sha256</span> 和 <span class="key">.manifest.json</span>；官网镜像与 GitHub Release 同名文件内容一致，SHA-256 相同。下载后可用 <span class="key">shasum -a 256 文件名</span> 核对。</p>
     <p class="muted">如果你不是从本页或本项目的 GitHub Release 下载，或者文件哈希对不上，请不要运行。</p>
 
     <a class="back" href="/intro">← 返回介绍页</a>
