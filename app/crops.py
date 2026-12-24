@@ -20,7 +20,7 @@ import numpy as np
 
 from . import bank, config
 
-CROP_DIR = config.DATA_DIR / "question_crops"
+CROP_DIR = config.CONTENT_DATA_DIR / "question_crops"
 ASSETS_DIR = Path(__file__).with_name("bank_assets")
 
 SCAN_SCALE = 1.4
