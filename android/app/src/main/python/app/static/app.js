@@ -686,7 +686,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '0.12.0';
+const APP_VERSION = '0.12.1';
 
 function newAISessionId() {
   try {
@@ -6131,7 +6131,9 @@ async function viewPack() {
 /* ============================================================ 拍照扫描 */
 let scanRuntime = null;
 let scanPageBlobUrl = '';
+let scanOriginalBlobUrl = '';
 let scanBusy = false;
+let scanRequestSeq = 0;
 
 function base64ToBlob(base64, mime) {
   const binary = atob(base64 || '');
@@ -6145,6 +6147,48 @@ function revokeScanPage() {
     try { URL.revokeObjectURL(scanPageBlobUrl); } catch (e) { /* ignore */ }
     scanPageBlobUrl = '';
   }
+}
+
+function revokeScanOriginal() {
+  if (scanOriginalBlobUrl) {
+    try { URL.revokeObjectURL(scanOriginalBlobUrl); } catch (e) { /* ignore */ }
+    scanOriginalBlobUrl = '';
+  }
+}
+
+function revokeScanImages() {
+  revokeScanPage();
+  revokeScanOriginal();
+}
+
+function scanQuadPoints(quad) {
+  return (quad || []).map((p) => {
+    const x = Math.max(0, Math.min(1, Number(p.x || 0)));
+    const y = Math.max(0, Math.min(1, Number(p.y || 0)));
+    return x.toFixed(4) + ',' + y.toFixed(4);
+  }).join(' ');
+}
+
+function scanDefaultCorners() {
+  return [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+}
+
+function scanCornerCopy(corners) {
+  const src = (Array.isArray(corners) && corners.length === 4) ? corners : scanDefaultCorners();
+  return src.map((p) => ({ x: Number(p.x || 0), y: Number(p.y || 0) }));
+}
+
+function scanAutoBoxesFromCandidates(candidates) {
+  return (candidates || []).map((c, idx) => {
+    const box = c.box || { x0: 0, y0: 0, x1: 1, y1: 1 };
+    return {
+      ...box,
+      quad: Array.isArray(c.quad) && c.quad.length === 4 ? c.quad : null,
+      text: c.text || '',
+      title: c.title || ('题目 ' + (idx + 1)),
+      selected: true,
+    };
+  });
 }
 
 function setScanStatus(html, kind) {
@@ -6163,12 +6207,22 @@ function scanBoxStyle(box) {
 function renderScanOverlay() {
   const overlay = $('#scan-overlay');
   if (!overlay || !scanRuntime) return;
+  overlay.classList.toggle('auto-mode', scanRuntime.mode === 'auto');
   let html = '';
   if (scanRuntime.mode === 'auto') {
+    let svg = '<svg class="scan-svg" viewBox="0 0 1 1" preserveAspectRatio="none">';
     scanRuntime.autoBoxes.forEach((box, idx) => {
-      html += '<div class="scan-box auto' + (box.selected ? ' selected' : '') +
-        '" data-auto-box="' + idx + '" style="' + scanBoxStyle(box) + '" title="点击选择或取消这道题"></div>';
+      const quad = Array.isArray(box.quad) && box.quad.length === 4
+        ? box.quad
+        : [
+          { x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 },
+          { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 },
+        ];
+      svg += '<polygon class="scan-quad' + (box.selected ? ' selected' : '') +
+        '" data-auto-box="' + idx + '" points="' + scanQuadPoints(quad) +
+        '" vector-effect="non-scaling-stroke"><title>点击选择或取消这道题</title></polygon>';
     });
+    html = svg + '</svg>';
   } else {
     scanRuntime.manualBoxes.forEach((box, idx) => {
       html += '<div class="scan-box manual" data-manual-box="' + idx + '" style="' + scanBoxStyle(box) + '"></div>';
@@ -6242,8 +6296,11 @@ async function renderScanReview() {
     '<div class="card">' +
       '<div class="scan-mode-head">' +
         '<div><strong>扫描档 ' + esc(String(r.width)) + ' × ' + esc(String(r.height)) + '</strong>' +
-        '<div class="muted small">自动切题可直接勾选；手动框选可自行裁定每道题的范围。AI 辅助：' + (r.useAi ? '开启' : '关闭') + '</div></div>' +
-        '<button class="btn small" id="scan-again" type="button">重新扫描</button>' +
+        '<div class="muted small">自动切题会沿文字行生成斜框并拉平，可直接勾选；手动框选可自行裁定每道题的范围。拍歪时可点“调整纸张/旋转”拖四角重新拉平。AI 辅助：' + (r.useAi ? '开启' : '关闭') + '</div></div>' +
+        '<div class="chips">' +
+          '<button class="btn small" id="scan-adjust-paper" type="button">调整纸张/旋转</button>' +
+          '<button class="btn small" id="scan-again" type="button">重新扫描</button>' +
+        '</div>' +
       '</div>' +
       '<div class="chips scan-mode-tabs">' +
         '<button class="btn small' + (r.mode === 'auto' ? ' primary' : '') + '" id="scan-mode-auto" type="button">自动切题</button>' +
@@ -6272,6 +6329,7 @@ async function renderScanReview() {
     '</div>';
   $('#scan-mode-auto').onclick = () => { r.mode = 'auto'; renderScanReview(); };
   $('#scan-mode-manual').onclick = () => { r.mode = 'manual'; renderScanReview(); };
+  $('#scan-adjust-paper').onclick = () => renderPaperEditor();
   $('#scan-again').onclick = () => viewScan();
   $('#scan-cancel').onclick = () => viewScan();
   const addCheck = $('#scan-add-mistakes');
@@ -6295,7 +6353,10 @@ async function renderScanReview() {
         method: 'POST',
         body: {
           token: r.token,
-          boxes: boxes.map((b) => ({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 })),
+          boxes: boxes.map((b) => ({
+            x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1,
+            quad: Array.isArray(b.quad) && b.quad.length === 4 ? b.quad : null,
+          })),
           add_to_mistakes: !!addCheck.checked,
           folder_id: addCheck.checked && folderSelect.value !== '0' ? Number(folderSelect.value) : null,
           use_ai: !!r.useAi,
@@ -6311,7 +6372,7 @@ async function renderScanReview() {
             '<button class="btn" id="scan-go-mistakes" type="button">去错题集</button>' +
             '<button class="btn" id="scan-again-2" type="button">再扫一页</button>' +
           '</div></div>';
-        revokeScanPage();
+        revokeScanImages();
         scanRuntime = null;
         $('#scan-go-bank').onclick = () => showView('bank');
         $('#scan-go-mistakes').onclick = () => showView('mistakes');
@@ -6331,6 +6392,148 @@ async function renderScanReview() {
   renderScanOverlay();
   renderScanBoxList();
   bindScanDrawing();
+}
+
+function renderPaperEditor() {
+  const review = $('#scan-review');
+  const r = scanRuntime;
+  if (!review || !r) return;
+  if (!r.originalUrl) {
+    toast('原始照片不可用，请重新扫描', 'error');
+    return;
+  }
+  const w = Number(r.originalWidth || r.width || 1);
+  const h = Number(r.originalHeight || r.height || 1);
+  review.innerHTML =
+    '<div class="card">' +
+      '<div class="scan-mode-head">' +
+        '<div><strong>调整纸张四角</strong>' +
+        '<div class="muted small">拖动四个角到纸张边缘，必要时旋转；确认后重新拉平并 OCR。纯本地处理，不消耗 token。</div></div>' +
+        '<button class="btn small" id="paper-back" type="button">返回</button>' +
+      '</div>' +
+      '<div id="paper-wrap" class="scan-page-wrap" style="aspect-ratio:' + w + ' / ' + h + ';">' +
+        '<img id="paper-img" src="' + r.originalUrl + '" alt="原始照片">' +
+        '<div id="paper-overlay" class="scan-overlay paper-overlay">' +
+          '<svg class="paper-svg" viewBox="0 0 1 1" preserveAspectRatio="none">' +
+            '<polygon class="paper-quad" points="' + scanQuadPoints(r.corners) + '"></polygon>' +
+          '</svg>' +
+          r.corners.map((p, idx) =>
+            '<div class="corner-handle" data-corner="' + idx + '" style="left:' +
+              (Number(p.x || 0) * 100).toFixed(2) + '%;top:' +
+              (Number(p.y || 0) * 100).toFixed(2) + '%;"></div>'
+          ).join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="chips" style="margin-top:10px">' +
+        '<button class="btn small" id="paper-rotate-left" type="button">↺ 90°</button>' +
+        '<button class="btn small" id="paper-rotate-right" type="button">↻ 90°</button>' +
+        '<button class="btn small" id="paper-reset" type="button">恢复自动检测</button>' +
+        '<button class="btn primary" id="paper-apply" type="button">拉平并识别</button>' +
+        '<button class="btn" id="paper-cancel" type="button">取消</button>' +
+      '</div>' +
+      '<div id="paper-rotation-label" class="muted small" style="margin-top:8px">拉平后旋转：' + Number(r.rotation || 0) + '°</div>' +
+      '<div id="paper-msg" class="muted small" style="margin-top:8px"></div>' +
+    '</div>';
+  bindPaperEditor();
+}
+
+function bindPaperEditor() {
+  const r = scanRuntime;
+  const overlay = $('#paper-overlay');
+  if (!r || !overlay) return;
+  const update = () => {
+    const poly = overlay.querySelector('.paper-quad');
+    if (poly) poly.setAttribute('points', scanQuadPoints(r.corners));
+    overlay.querySelectorAll('.corner-handle').forEach((el) => {
+      const p = r.corners[Number(el.dataset.corner)];
+      if (!p) return;
+      el.style.left = (Number(p.x || 0) * 100).toFixed(2) + '%';
+      el.style.top = (Number(p.y || 0) * 100).toFixed(2) + '%';
+    });
+  };
+  let drag = null;
+  overlay.querySelectorAll('.corner-handle').forEach((handle) => {
+    const idx = Number(handle.dataset.corner);
+    handle.addEventListener('pointerdown', (ev) => {
+      drag = { idx, id: ev.pointerId };
+      try { handle.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    handle.addEventListener('pointermove', (ev) => {
+      if (!drag || drag.id !== ev.pointerId) return;
+      const rect = overlay.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+      r.corners[idx] = { x, y };
+      update();
+    });
+    const end = (ev) => {
+      if (drag && drag.id === ev.pointerId) drag = null;
+    };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  });
+  const label = $('#paper-rotation-label');
+  const setRotation = (deg) => {
+    r.rotation = ((Number(r.rotation || 0) + deg) % 360 + 360) % 360;
+    if (label) label.textContent = '拉平后旋转：' + r.rotation + '°';
+  };
+  $('#paper-rotate-left').onclick = () => setRotation(-90);
+  $('#paper-rotate-right').onclick = () => setRotation(90);
+  $('#paper-reset').onclick = () => {
+    r.corners = scanCornerCopy(r.autoCorners || r.corners);
+    r.rotation = 0;
+    update();
+    if (label) label.textContent = '拉平后旋转：0°';
+  };
+  $('#paper-back').onclick = () => renderScanReview();
+  $('#paper-cancel').onclick = () => renderScanReview();
+  $('#paper-apply').onclick = applyPaperCorners;
+}
+
+async function applyPaperCorners() {
+  const r = scanRuntime;
+  if (!r) return;
+  const btn = $('#paper-apply');
+  const msg = $('#paper-msg');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '正在拉平并识别…';
+  }
+  if (msg) msg.innerHTML = '<div class="notice">正在按调整后的四角重新拉平、OCR…</div>';
+  try {
+    const res = await api('/api/custom-bank/scan/' + encodeURIComponent(r.token) + '/rewarp', {
+      method: 'POST',
+      body: { corners: r.corners, rotation: Number(r.rotation || 0), use_ai: !!r.useAi },
+    });
+    if (state.view !== 'scan' || !scanRuntime || scanRuntime.token !== r.token) return;
+    if (!res || !res.ok) throw new Error((res && (res.message || res.error)) || '重新拉平失败');
+    const newUrl = await fetchAuthBlobUrl(res.page_url);
+    if (state.view !== 'scan' || !scanRuntime || scanRuntime.token !== r.token) return;
+    revokeScanPage();
+    scanPageBlobUrl = newUrl;
+    scanRuntime.pageUrl = newUrl;
+    scanRuntime.width = Number(res.width || scanRuntime.width || 1);
+    scanRuntime.height = Number(res.height || scanRuntime.height || 1);
+    scanRuntime.corners = scanCornerCopy(res.corners || scanRuntime.corners);
+    scanRuntime.rotation = Number(res.rotation || 0);
+    scanRuntime.corrected = true;
+    scanRuntime.ocrText = res.ocr_text || '';
+    scanRuntime.candidates = res.candidates || [];
+    scanRuntime.autoBoxes = scanAutoBoxesFromCandidates(scanRuntime.candidates);
+    scanRuntime.manualBoxes = [];
+    scanRuntime.mode = scanRuntime.autoBoxes.length ? 'auto' : 'manual';
+    setScanStatus('已按调整后的四角重新拉平并 OCR，请确认切题范围。');
+    await renderScanReview();
+  } catch (e) {
+    if (msg) msg.innerHTML = '<div class="notice red">' + esc(e.message || e) + '</div>';
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '拉平并识别';
+    }
+  }
 }
 
 function bindScanDrawing() {
@@ -6398,6 +6601,7 @@ function bindScanDrawing() {
 
 async function scanPrepareFile(file, filename) {
   if (scanBusy) return;
+  const seq = ++scanRequestSeq;
   scanBusy = true;
   setScanStatus('<span class="spinner"></span>正在上传扫描档并识别文字…');
   try {
@@ -6406,41 +6610,51 @@ async function scanPrepareFile(file, filename) {
     fd.append('file', file, filename || (file && file.name) || '扫描档.jpg');
     fd.append('use_ai', useAi ? 'true' : 'false');
     const r = await api('/api/custom-bank/scan/prepare', { method: 'POST', body: fd });
+    if (seq !== scanRequestSeq || state.view !== 'scan') return;
     if (!r || !r.ok) throw new Error((r && (r.message || r.error)) || '扫描处理失败');
     let folders = [];
     try {
       const fr = await api('/api/mistakes/folders');
       folders = (fr && fr.items) || [];
     } catch (e) { /* ignore */ }
-    revokeScanPage();
+    revokeScanImages();
     scanPageBlobUrl = await fetchAuthBlobUrl(r.page_url);
+    scanOriginalBlobUrl = '';
+    if (r.original_url) {
+      try { scanOriginalBlobUrl = await fetchAuthBlobUrl(r.original_url); } catch (e) { /* review still works */ }
+    }
+    if (seq !== scanRequestSeq || state.view !== 'scan') return;
+    const initialCorners = scanCornerCopy(r.corners);
     scanRuntime = {
       token: r.token,
       width: Number(r.width || 1),
       height: Number(r.height || 1),
+      originalWidth: Number(r.original_width || r.width || 1),
+      originalHeight: Number(r.original_height || r.height || 1),
       pageUrl: scanPageBlobUrl,
+      originalUrl: scanOriginalBlobUrl,
       corrected: !!r.corrected,
       useAi,
       ocrText: r.ocr_text || '',
       candidates: r.candidates || [],
-      autoBoxes: (r.candidates || []).map((c, idx) => ({
-        ...c.box,
-        text: c.text || '',
-        title: c.title || ('题目 ' + (idx + 1)),
-        selected: true,
-      })),
+      autoBoxes: scanAutoBoxesFromCandidates(r.candidates),
+      corners: scanCornerCopy(initialCorners),
+      autoCorners: scanCornerCopy(initialCorners),
+      rotation: Number(r.rotation || 0),
       manualBoxes: [],
       mode: (r.candidates || []).length ? 'auto' : 'manual',
       folders,
     };
-    setScanStatus((r.corrected ? '已自动检测纸张边缘并矫正为扫描档。' : '未检测到明显纸张边缘，使用原图。') + ' OCR 完成，请确认切题范围后保存。');
+    setScanStatus((r.corrected ? '已自动检测纸张边缘并矫正为扫描档。' : '未检测到明显纸张边缘，使用原图。') + ' OCR 完成，请确认切题范围后保存；拍歪可点“调整纸张/旋转”。');
     const aiBox = $('#scan-use-ai');
     if (aiBox) aiBox.disabled = true;
     await renderScanReview();
   } catch (e) {
-    setScanStatus('扫描失败：' + esc(e.message || e), 'error');
+    if (seq === scanRequestSeq && state.view === 'scan') {
+      setScanStatus('扫描失败：' + esc(e.message || e), 'error');
+    }
   } finally {
-    scanBusy = false;
+    if (seq === scanRequestSeq) scanBusy = false;
   }
 }
 
@@ -6467,19 +6681,21 @@ window.__gaoshuScanResult = function (raw) {
 };
 
 async function viewScan() {
-  revokeScanPage();
+  scanRequestSeq += 1;
+  scanBusy = false;
+  revokeScanImages();
   scanRuntime = null;
   const main = $('#main');
   main.innerHTML =
     '<div class="page-head"><div><h2>拍照扫描</h2>' +
-      '<div class="sub">拍一张题目页或从相册选图；先自动检测纸张边缘、矫正透视并增强为扫描档，再 OCR、自动切题或手动框选，保存后收录进题库。</div></div></div>' +
+      '<div class="sub">拍一张题目页或从相册选图；自动检测纸张边缘、矫正透视并增强；拍歪时可手动拖四角或旋转，再 OCR、自动切题或手动框选。自动切题会沿文字行生成斜框并拉平，保存后收录进题库。</div></div></div>' +
     '<div class="card">' +
       '<div class="chips">' +
         '<button class="btn primary" id="scan-camera" type="button">📷 拍照扫描</button>' +
         '<label class="btn" for="scan-file">从相册选择</label>' +
         '<input id="scan-file" type="file" accept="image/*" style="display:none">' +
       '</div>' +
-      '<p class="muted small" style="margin-top:10px">拍照会打开系统相机；照片和相册图片都会在本地自动检测纸张边缘、矫正透视并增强。若没有检测到明显纸张边缘，会保留原图，仍可 OCR 和手动裁题。</p>' +
+      '<p class="muted small" style="margin-top:10px">拍照会打开系统相机；照片和相册图片都会在本地自动检测纸张边缘、矫正透视并增强。若没有检测到明显纸张边缘，会保留原图；审核页仍可点“调整纸张/旋转”手动拖四角，或手动裁题。纸张四角和斜框拉平都是本地处理，不消耗 token。</p>' +
       '<div style="display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:8px 0;width:100%">' +
         '<input type="checkbox" id="scan-use-ai" style="width:auto;flex:0 0 auto;margin:0">' +
         '<span class="muted small">AI 辅助识别/分类（可选，会消耗 API 额度）</span>' +

@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
@@ -82,6 +83,17 @@ public final class NativeBridge {
                         item.put("y0", box.top);
                         item.put("x1", box.right);
                         item.put("y1", box.bottom);
+                    }
+                    Point[] corners = line.getCornerPoints();
+                    if (corners != null && corners.length >= 4) {
+                        JSONArray points = new JSONArray();
+                        for (int i = 0; i < 4; i++) {
+                            JSONObject point = new JSONObject();
+                            point.put("x", corners[i].x);
+                            point.put("y", corners[i].y);
+                            points.put(point);
+                        }
+                        item.put("points", points);
                     }
                     lines.put(item);
                     if (allText.length() > 0) {

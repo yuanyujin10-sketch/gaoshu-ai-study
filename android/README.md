@@ -16,15 +16,15 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - 本轮只验证了 arm64-v8a 真机；x86_64 构建选项保留但未在本轮实际运行
 
 当前正式发行 APK：
-`dist/GaoshuAI-Android-0.12.0-release.apk`
+`dist/GaoshuAI-Android-0.12.1-release.apk`
 - 包名：`com.viberteach.gaoshu`
-- 版本：`0.12.0`（versionCode 20）
+- 版本：`0.12.1`（versionCode 21）
 - ABI：arm64-v8a；`-PtargetAbi=x86_64` 的模拟器构建选项保留但未验证
-- 官网下载页：`https://viberteach.com/static/intro/android-0.12.0.html`
-- 官网直链：`https://viberteach.com/downloads/GaoshuAI-Android-0.12.0-release.apk`
-- 大小：354,630,567 字节；SHA-256：`0EE3D6B239CD69AA559CA964A67A9D99EEDA494D48EA3B6E21DF562025AE8AF7`
-- 0.12.0 新增：拍照扫描题卡（纸张边缘检测、透视矫正、OCR、自动/手动裁题、保存进题库）和错题集（文件夹分类、移动、任意节点关系图，可从题库或扫描题卡加入）；同时修复本地 Web UI 误弹 Windows 更新框的问题。
-- 0.11.0 起支持教材包独立增量更新；本轮保留。
+- 官网下载页：`https://viberteach.com/static/intro/android-0.12.1.html`
+- 官网直链：`https://viberteach.com/downloads/GaoshuAI-Android-0.12.1-release.apk`
+- 大小：354,646,951 字节；SHA-256：`5DE483A984410353AAF94C2622331B5727CE16EE78361FDE1DA7671E1BB2FC1B`
+- 0.12.1 新增：手动拖纸张四角与 90° 旋转；OCR 行四角点；自动切题生成斜四边形并按透视拉平；自动模式下图片滚动不再误选题目框；扫描异步结果序号保护。
+- 0.12.0 已有：拍照扫描题卡、错题集（文件夹/关系图）、题库自定义题卡；0.11.0 起支持教材包独立增量更新；本轮保留。
 - 签名：本机正式 release 签名（v2/v3；证书 `CN=Gaoshu AI`）；签名文件和密码不提交 Git
 - 大小说明：包含题卡截图、教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型及原生运行库
 

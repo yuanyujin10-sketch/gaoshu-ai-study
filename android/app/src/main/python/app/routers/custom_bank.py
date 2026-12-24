@@ -12,11 +12,23 @@ from .. import config, custom_bank, llm
 from ..deps import active_user
 
 
+class ScanPoint(BaseModel):
+    x: float = Field(ge=0.0, le=1.0)
+    y: float = Field(ge=0.0, le=1.0)
+
+
 class ScanBox(BaseModel):
     x0: float = Field(default=0.0, ge=0.0, le=1.0)
     y0: float = Field(default=0.0, ge=0.0, le=1.0)
     x1: float = Field(default=1.0, ge=0.0, le=1.0)
     y1: float = Field(default=1.0, ge=0.0, le=1.0)
+    quad: list[ScanPoint] | None = None
+
+
+class ScanRewarpIn(BaseModel):
+    corners: list[ScanPoint] = Field(default_factory=list)
+    rotation: int = 0
+    use_ai: bool = False
 
 
 class ScanCommitIn(BaseModel):
@@ -98,6 +110,40 @@ def scan_page(token: str, user: dict = Depends(active_user)):
     if not data:
         raise _err("no_scan_page", "扫描档已过期或不存在", 404)
     return Response(content=data, media_type=mime or "image/jpeg", headers={"Cache-Control": "private, max-age=600"})
+
+
+@router.get("/scan/{token}/original")
+def scan_original(token: str, user: dict = Depends(active_user)):
+    data, mime = custom_bank.scan_original_image(user["id"], token)
+    if not data:
+        raise _err("no_scan_original", "原始扫描照片已过期或不存在", 404)
+    return Response(content=data, media_type=mime or "image/jpeg", headers={"Cache-Control": "private, max-age=600"})
+
+
+@router.post("/scan/{token}/rewarp")
+async def scan_rewarp(token: str, payload: ScanRewarpIn, user: dict = Depends(active_user)):
+    if not payload.corners:
+        raise _err("no_corners", "请先调整纸张四角")
+    cfg = None
+    if payload.use_ai:
+        try:
+            cfg = llm.get_user_config(user["id"])
+        except Exception:  # noqa: BLE001
+            cfg = None
+    try:
+        result = await run_in_threadpool(
+            custom_bank.rewarp_scan,
+            user["id"],
+            token,
+            [point.dict() for point in payload.corners],
+            payload.rotation,
+            cfg,
+        )
+    except custom_bank.CustomBankError as exc:
+        raise _err("scan_rewarp_failed", str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise _err("scan_rewarp_failed", f"重新拉平失败：{exc}")
+    return result
 
 
 @router.post("/scan/commit")

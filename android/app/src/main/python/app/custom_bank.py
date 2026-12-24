@@ -384,15 +384,22 @@ def _line_entries_from_ocr(img) -> list[dict]:
                 if not text:
                     continue
                 try:
-                    native_out.append(
-                        {
-                            "text": text,
-                            "x0": float(item["x0"]),
-                            "y0": float(item["y0"]),
-                            "x1": float(item["x1"]),
-                            "y1": float(item["y1"]),
-                        }
-                    )
+                    entry = {
+                        "text": text,
+                        "x0": float(item["x0"]),
+                        "y0": float(item["y0"]),
+                        "x1": float(item["x1"]),
+                        "y1": float(item["y1"]),
+                    }
+                    raw_points = item.get("points")
+                    if isinstance(raw_points, list):
+                        points = []
+                        for p in raw_points[:4]:
+                            if isinstance(p, dict) and "x" in p and "y" in p:
+                                points.append({"x": float(p["x"]), "y": float(p["y"])})
+                        if len(points) == 4:
+                            entry["points"] = points
+                    native_out.append(entry)
                 except (KeyError, TypeError, ValueError):
                     continue
             if native_out:
@@ -417,15 +424,16 @@ def _line_entries_from_ocr(img) -> list[dict]:
         try:
             ys = [float(p[1]) for p in box]
             xs = [float(p[0]) for p in box]
-            out.append(
-                {
-                    "text": text,
-                    "x0": min(xs),
-                    "y0": min(ys),
-                    "x1": max(xs),
-                    "y1": max(ys),
-                }
-            )
+            entry = {
+                "text": text,
+                "x0": min(xs),
+                "y0": min(ys),
+                "x1": max(xs),
+                "y1": max(ys),
+            }
+            if len(box) >= 4:
+                entry["points"] = [{"x": float(p[0]), "y": float(p[1])} for p in box[:4]]
+            out.append(entry)
         except (TypeError, ValueError, IndexError):
             continue
     return out
@@ -783,34 +791,97 @@ def _scan_image_path(user_id: int, token: str) -> Path:
     return _scan_dir(user_id) / f"{token}.jpg"
 
 
-def _cleanup_scan_sessions(user_id: int) -> None:
-    cutoff = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=7)).isoformat(timespec="seconds")
-    with connect() as conn:
-        rows = conn.execute(
-            "SELECT token, image_path FROM scan_sessions WHERE user_id = ? AND created_at < ?",
-            (user_id, cutoff),
-        ).fetchall()
-        for row in rows:
-            try:
-                (SCAN_DIR / row["image_path"]).unlink()
-            except OSError:
-                pass
-        conn.execute("DELETE FROM scan_sessions WHERE user_id = ? AND created_at < ?", (user_id, cutoff))
-        conn.commit()
+def _scan_original_path(user_id: int, token: str) -> Path:
+    return _scan_dir(user_id) / f"{token}-original.jpg"
 
 
-def prepare_scan(user_id: int, filename: str, data: bytes, cfg: dict | None = None) -> dict:
-    """保存一页已矫正的扫描档，OCR 后返回自动切题候选和人工裁题所需信息。"""
+def _scan_norm_corners(corners: list[tuple[float, float]] | None, width: int, height: int) -> list[dict] | None:
+    if not corners or len(corners) != 4:
+        return None
+    return [
+        {
+            "x": max(0.0, min(1.0, float(x) / max(1, width))),
+            "y": max(0.0, min(1.0, float(y) / max(1, height))),
+        }
+        for x, y in corners
+    ]
+
+
+def _scan_pixel_corners(corners: list | None, width: int, height: int) -> list[tuple[float, float]]:
+    if not isinstance(corners, list) or len(corners) != 4:
+        raise CustomBankError("请先调整纸张四角")
+    out: list[tuple[float, float]] = []
+    for item in corners:
+        try:
+            x = float(item.get("x"))
+            y = float(item.get("y"))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise CustomBankError("纸张四角坐标不正确") from exc
+        if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+            raise CustomBankError("纸张四角超出图片范围")
+        out.append((x * width, y * height))
+    return out
+
+
+def _scan_line_points(line: dict) -> list[tuple[float, float]]:
+    raw = line.get("points")
+    points: list[tuple[float, float]] = []
+    if isinstance(raw, list):
+        for item in raw[:4]:
+            if isinstance(item, dict):
+                try:
+                    points.append((float(item["x"]), float(item["y"])))
+                except (KeyError, TypeError, ValueError):
+                    points = []
+                    break
+    if len(points) == 4:
+        return points
     try:
-        img, scan_meta = scan_utils.correct_document(data)
-    except Exception as exc:  # noqa: BLE001
-        raise CustomBankError(f"扫描图片无法打开：{exc}") from exc
-    if img.width < 80 or img.height < 80:
-        raise CustomBankError("扫描图片太小，请重新拍摄")
-    token = uuid.uuid4().hex
-    path = _scan_image_path(user_id, token)
-    img.save(path, format="JPEG", quality=92)
-    lines = _line_entries_from_ocr(img)
+        x0, y0 = float(line.get("x0") or 0), float(line.get("y0") or 0)
+        x1, y1 = float(line.get("x1") or 0), float(line.get("y1") or 0)
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    except (TypeError, ValueError):
+        return []
+
+
+def _scan_quad_from_lines(lines: list[dict], y0: float, y1: float, width: int, height: int) -> list[dict] | None:
+    """Fit a slanted quadrilateral around the OCR lines of one question."""
+    selected = []
+    top_px, bottom_px = y0 * height, y1 * height
+    for line in lines:
+        try:
+            cy = (float(line.get("y0") or 0) + float(line.get("y1") or 1)) / 2
+        except (TypeError, ValueError):
+            continue
+        if top_px <= cy <= bottom_px:
+            selected.append(line)
+    if not selected:
+        return None
+    points: list[tuple[float, float]] = []
+    for line in selected:
+        points.extend(_scan_line_points(line))
+    if len(points) < 4:
+        return None
+    tl = min(points, key=lambda p: p[0] + p[1])
+    tr = max(points, key=lambda p: p[0] - p[1])
+    br = max(points, key=lambda p: p[0] + p[1])
+    bl = min(points, key=lambda p: p[0] - p[1])
+    corners = [tl, tr, br, bl]
+    cx = sum(p[0] for p in corners) / 4.0
+    cy = sum(p[1] for p in corners) / 4.0
+    out = []
+    for x, y in corners:
+        # 给 OCR 紧框留一点余量，避免斜边切到笔画。
+        nx = cx + (x - cx) * 1.03
+        ny = cy + (y - cy) * 1.03
+        out.append({
+            "x": max(0.0, min(1.0, nx / max(1, width))),
+            "y": max(0.0, min(1.0, ny / max(1, height))),
+        })
+    return out
+
+
+def _scan_candidates(img: Image.Image, lines: list[dict], cfg: dict | None) -> list[dict]:
     items = _items_from_image_ocr(img, lines, cfg)
     candidates: list[dict] = []
     for idx, item in enumerate(items, 1):
@@ -820,27 +891,103 @@ def prepare_scan(user_id: int, filename: str, data: bytes, cfg: dict | None = No
             continue
         text = (item.get("text") or "").strip()
         first = (text.splitlines() or [""])[0][:80] if text else ""
+        quad = _scan_quad_from_lines(lines, y0, y1, img.width, img.height)
+        if quad:
+            xs = [p["x"] for p in quad]
+            ys = [p["y"] for p in quad]
+            box = {"x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys)}
+        else:
+            box = {"x0": 0.0, "y0": y0, "x1": 1.0, "y1": y1}
+            quad = [
+                {"x": box["x0"], "y": box["y0"]},
+                {"x": box["x1"], "y": box["y0"]},
+                {"x": box["x1"], "y": box["y1"]},
+                {"x": box["x0"], "y": box["y1"]},
+            ]
         candidates.append({
             "id": f"c{idx}",
-            "box": {"x0": 0.0, "y0": y0, "x1": 1.0, "y1": y1},
+            "box": box,
+            "quad": quad,
             "text": text[:6000],
             "title": first or f"题目 {idx}",
         })
     if not candidates and lines:
         text = "\n".join(l["text"] for l in lines).strip()
         if text:
+            quad = _scan_quad_from_lines(lines, 0.0, 1.0, img.width, img.height)
+            if not quad:
+                quad = [
+                    {"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0},
+                    {"x": 1.0, "y": 1.0}, {"x": 0.0, "y": 1.0},
+                ]
+            xs = [p["x"] for p in quad]
+            ys = [p["y"] for p in quad]
             candidates.append({
                 "id": "c1",
-                "box": {"x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0},
+                "box": {"x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys)},
+                "quad": quad,
                 "text": text[:6000],
                 "title": "整页题目",
             })
+    return candidates
+
+
+def _cleanup_scan_sessions(user_id: int) -> None:
+    cutoff = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=7)).isoformat(timespec="seconds")
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT token, image_path FROM scan_sessions WHERE user_id = ? AND created_at < ?",
+            (user_id, cutoff),
+        ).fetchall()
+        for row in rows:
+            for file_path in (
+                SCAN_DIR / row["image_path"],
+                _scan_original_path(user_id, row["token"]),
+            ):
+                try:
+                    file_path.unlink()
+                except OSError:
+                    pass
+        conn.execute("DELETE FROM scan_sessions WHERE user_id = ? AND created_at < ?", (user_id, cutoff))
+        conn.commit()
+
+
+def prepare_scan(user_id: int, filename: str, data: bytes, cfg: dict | None = None) -> dict:
+    """保存原图和自动矫正图，返回四角调整和 OCR 自动切题所需信息。"""
+    try:
+        original = scan_utils.open_image(data)
+    except Exception as exc:  # noqa: BLE001
+        raise CustomBankError(f"扫描图片无法打开：{exc}") from exc
+    if original.width < 80 or original.height < 80:
+        raise CustomBankError("扫描图片太小，请重新拍摄")
+    corners_px = scan_utils.detect_corners(original)
+    if corners_px:
+        img, _ = scan_utils.warp_document(original, corners_px, 0, True)
+    else:
+        img = original.copy()
+    token = uuid.uuid4().hex
+    path = _scan_image_path(user_id, token)
+    original_path = _scan_original_path(user_id, token)
+    original.save(original_path, format="JPEG", quality=92)
+    img.save(path, format="JPEG", quality=92)
+    norm_corners = _scan_norm_corners(corners_px, original.width, original.height)
+    if not norm_corners:
+        norm_corners = [
+            {"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0},
+            {"x": 1.0, "y": 1.0}, {"x": 0.0, "y": 1.0},
+        ]
+    lines = _line_entries_from_ocr(img)
+    candidates = _scan_candidates(img, lines, cfg)
     meta = {
         "filename": filename,
         "width": img.width,
         "height": img.height,
+        "original_width": original.width,
+        "original_height": original.height,
+        "corners": norm_corners,
+        "rotation": 0,
         "lines": lines,
-        "scan": scan_meta,
+        "scan": {"corrected": bool(corners_px), "corners": norm_corners, "rotation": 0},
         "created_at": now_iso(),
     }
     now = now_iso()
@@ -855,10 +1002,15 @@ def prepare_scan(user_id: int, filename: str, data: bytes, cfg: dict | None = No
         "ok": True,
         "token": token,
         "page_url": f"/api/custom-bank/scan/{token}/page",
+        "original_url": f"/api/custom-bank/scan/{token}/original",
         "width": img.width,
         "height": img.height,
+        "original_width": original.width,
+        "original_height": original.height,
+        "corners": norm_corners,
+        "rotation": 0,
         "candidates": candidates,
-        "corrected": bool(scan_meta.get("corrected")),
+        "corrected": bool(corners_px),
         "ocr_text": "\n".join(l["text"] for l in lines),
     }
 
@@ -876,12 +1028,117 @@ def scan_page_image(user_id: int, token: str) -> tuple[bytes | None, str]:
     return path.read_bytes(), "image/jpeg"
 
 
+def scan_original_image(user_id: int, token: str) -> tuple[bytes | None, str]:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id)
+        ).fetchone()
+    if not row:
+        return None, ""
+    path = _scan_original_path(user_id, token)
+    if not path.is_file():
+        return None, ""
+    return path.read_bytes(), "image/jpeg"
+
+
+def rewarp_scan(
+    user_id: int,
+    token: str,
+    corners: list,
+    rotation: int = 0,
+    cfg: dict | None = None,
+) -> dict:
+    """按人工调整后的四角和旋转，从原图重新拉平、OCR、自动切题。"""
+    with connect() as conn:
+        session = conn.execute(
+            "SELECT * FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id)
+        ).fetchone()
+    if not session:
+        raise CustomBankError("扫描会话不存在，可能已经保存或已过期")
+    try:
+        meta = json.loads(session["meta_json"] or "{}")
+    except (TypeError, ValueError):
+        meta = {}
+    original_path = _scan_original_path(user_id, token)
+    if not original_path.is_file():
+        raise CustomBankError("原始扫描照片已不存在，请重新扫描")
+    try:
+        original = Image.open(original_path).convert("RGB")
+    except Exception as exc:  # noqa: BLE001
+        raise CustomBankError(f"原始扫描照片无法打开：{exc}") from exc
+    corners_px = _scan_pixel_corners(corners, original.width, original.height)
+    try:
+        img, _ = scan_utils.warp_document(original, corners_px, rotation, True)
+    except Exception as exc:  # noqa: BLE001
+        raise CustomBankError(f"按当前四角拉平失败：{exc}") from exc
+    path = _scan_image_path(user_id, token)
+    img.save(path, format="JPEG", quality=92)
+    norm_corners = _scan_norm_corners(corners_px, original.width, original.height) or corners
+    lines = _line_entries_from_ocr(img)
+    candidates = _scan_candidates(img, lines, cfg)
+    meta.update({
+        "width": img.width,
+        "height": img.height,
+        "original_width": original.width,
+        "original_height": original.height,
+        "corners": norm_corners,
+        "rotation": int(rotation or 0) % 360,
+        "lines": lines,
+        "scan": {"corrected": True, "corners": norm_corners, "rotation": int(rotation or 0) % 360},
+    })
+    with connect() as conn:
+        conn.execute(
+            "UPDATE scan_sessions SET meta_json = ? WHERE token = ? AND user_id = ?",
+            (json.dumps(meta, ensure_ascii=False), token, user_id),
+        )
+        conn.commit()
+    return {
+        "ok": True,
+        "token": token,
+        "page_url": f"/api/custom-bank/scan/{token}/page",
+        "original_url": f"/api/custom-bank/scan/{token}/original",
+        "width": img.width,
+        "height": img.height,
+        "original_width": original.width,
+        "original_height": original.height,
+        "corners": norm_corners,
+        "rotation": int(rotation or 0) % 360,
+        "candidates": candidates,
+        "corrected": True,
+        "ocr_text": "\n".join(l["text"] for l in lines),
+    }
+
+
 def _scan_box_text(lines: list[dict], left: float, top: float, right: float, bottom: float) -> str:
     picked = []
     for line in lines:
         cx = (float(line.get("x0") or 0) + float(line.get("x1") or 0)) / 2
         cy = (float(line.get("y0") or 0) + float(line.get("y1") or 0)) / 2
         if left <= cx <= right and top <= cy <= bottom:
+            picked.append(line)
+    picked.sort(key=lambda l: (float(l.get("y0") or 0), float(l.get("x0") or 0)))
+    return "\n".join(str(l.get("text") or "").strip() for l in picked if str(l.get("text") or "").strip())
+
+
+def _scan_point_in_quad(px: float, py: float, quad: list[tuple[float, float]]) -> bool:
+    inside = False
+    n = len(quad)
+    for i in range(n):
+        x1, y1 = quad[i]
+        x2, y2 = quad[(i + 1) % n]
+        if (y1 > py) != (y2 > py):
+            x_cross = (x2 - x1) * (py - y1) / (y2 - y1) + x1
+            if px < x_cross:
+                inside = not inside
+    return inside
+
+
+def _scan_quad_text(lines: list[dict], quad: list[tuple[float, float]]) -> str:
+    picked = []
+    for line in lines:
+        cx = (float(line.get("x0") or 0) + float(line.get("x1") or 0)) / 2
+        cy = (float(line.get("y0") or 0) + float(line.get("y1") or 0)) / 2
+        if _scan_point_in_quad(cx, cy, quad):
             picked.append(line)
     picked.sort(key=lambda l: (float(l.get("y0") or 0), float(l.get("x0") or 0)))
     return "\n".join(str(l.get("text") or "").strip() for l in picked if str(l.get("text") or "").strip())
@@ -926,21 +1183,49 @@ def commit_scan(
     page_w, page_h = img.size
     items: list[dict] = []
     for box in boxes:
-        try:
-            x0 = max(0.0, min(1.0, float(box.get("x0"))))
-            y0 = max(0.0, min(1.0, float(box.get("y0"))))
-            x1 = max(0.0, min(1.0, float(box.get("x1"))))
-            y1 = max(0.0, min(1.0, float(box.get("y1"))))
-        except (TypeError, ValueError):
+        quad_in = box.get("quad")
+        quad_px: list[tuple[float, float]] | None = None
+        if isinstance(quad_in, list) and len(quad_in) == 4:
+            try:
+                quad_px = [
+                    (
+                        max(0.0, min(1.0, float(p.get("x")))) * page_w,
+                        max(0.0, min(1.0, float(p.get("y")))) * page_h,
+                    )
+                    for p in quad_in
+                ]
+            except (AttributeError, TypeError, ValueError):
+                quad_px = None
+        if quad_px:
+            xs = [p[0] for p in quad_px]
+            ys = [p[1] for p in quad_px]
+            x0, x1 = min(xs) / page_w, max(xs) / page_w
+            y0, y1 = min(ys) / page_h, max(ys) / page_h
+            if x1 <= x0 or y1 <= y0:
+                continue
+            try:
+                crop = scan_utils.warp_quad(img, quad_px)
+            except Exception:  # noqa: BLE001
+                continue
+            text = _scan_quad_text(lines, quad_px)
+        else:
+            try:
+                x0 = max(0.0, min(1.0, float(box.get("x0"))))
+                y0 = max(0.0, min(1.0, float(box.get("y0"))))
+                x1 = max(0.0, min(1.0, float(box.get("x1"))))
+                y1 = max(0.0, min(1.0, float(box.get("y1"))))
+            except (TypeError, ValueError):
+                continue
+            if x1 <= x0 or y1 <= y0:
+                continue
+            left, right = int(x0 * page_w), int(x1 * page_w)
+            top, bottom = int(y0 * page_h), int(y1 * page_h)
+            if right - left < 24 or bottom - top < 24:
+                continue
+            crop = img.crop((left, top, right, bottom))
+            text = _scan_box_text(lines, left, top, right, bottom)
+        if crop.width < 24 or crop.height < 24:
             continue
-        if x1 <= x0 or y1 <= y0:
-            continue
-        left, right = int(x0 * page_w), int(x1 * page_w)
-        top, bottom = int(y0 * page_h), int(y1 * page_h)
-        if right - left < 24 or bottom - top < 24:
-            continue
-        crop = img.crop((left, top, right, bottom))
-        text = _scan_box_text(lines, left, top, right, bottom)
         if not text:
             text = "\n".join(l["text"] for l in _line_entries_from_ocr(crop) if l.get("text"))
         items.append({
@@ -1014,19 +1299,12 @@ def commit_scan(
                     added_to_mistakes += 1
                 except Exception:  # noqa: BLE001
                     continue
-            with connect() as conn:
-                conn.execute("DELETE FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id))
-                conn.commit()
+        with connect() as conn:
+            conn.execute("DELETE FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id))
+            conn.commit()
+        for file_path in (path, _scan_original_path(user_id, token)):
             try:
-                path.unlink()
-            except OSError:
-                pass
-        else:
-            with connect() as conn:
-                conn.execute("DELETE FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id))
-                conn.commit()
-            try:
-                path.unlink()
+                file_path.unlink()
             except OSError:
                 pass
         return {

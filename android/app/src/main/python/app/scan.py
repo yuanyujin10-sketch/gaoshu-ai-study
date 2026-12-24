@@ -172,17 +172,56 @@ def _enhance(img: Image.Image) -> Image.Image:
     return out
 
 
+def open_image(data: bytes) -> Image.Image:
+    """Decode, apply EXIF orientation and keep a sensible working resolution."""
+    return _open_rgb(data)
+
+
+def detect_corners(img: Image.Image) -> list[tuple[float, float]] | None:
+    try:
+        return _find_corners(img)
+    except Exception:
+        return None
+
+
+def rotate_image(img: Image.Image, rotation: int) -> Image.Image:
+    angle = int(rotation or 0) % 360
+    if angle not in (90, 180, 270):
+        return img
+    return img.rotate(-angle, expand=True, resample=Image.BICUBIC)
+
+
+def warp_document(
+    img: Image.Image,
+    corners: list[tuple[float, float]] | None = None,
+    rotation: int = 0,
+    enhance: bool = True,
+) -> tuple[Image.Image, dict]:
+    """Warp a four-corner document, optionally rotate and enhance it."""
+    corrected = bool(corners and len(corners) == 4)
+    if corrected:
+        out = _warp(img, corners)
+    else:
+        out = img.copy()
+    out = rotate_image(out, rotation)
+    if enhance:
+        out = _enhance(out)
+    return out, {"corrected": corrected, "corners": corners, "rotation": int(rotation or 0) % 360}
+
+
+def warp_quad(img: Image.Image, corners: list[tuple[float, float]]) -> Image.Image:
+    """Rectify one slanted question quadrilateral into an axis-aligned crop."""
+    return _warp(img, corners)
+
+
 def correct_document(data: bytes) -> tuple[Image.Image, dict]:
     """Return (corrected_or_original_image, meta). Never raises for bad detection."""
     img = _open_rgb(data)
-    meta = {"corrected": False, "corners": None}
     try:
         corners = _find_corners(img)
         if corners:
-            corrected = _warp(img, corners)
-            img = _enhance(corrected)
-            meta = {"corrected": True, "corners": corners}
+            return warp_document(img, corners, 0, True)
     except Exception:
         # 扫描增强失败时保留原图，仍允许 OCR 和手动裁题。
         pass
-    return img, meta
+    return img, {"corrected": False, "corners": None, "rotation": 0}
