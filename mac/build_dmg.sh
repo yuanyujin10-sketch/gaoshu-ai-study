@@ -198,17 +198,17 @@ mkdir -p "$BUILD/dmg"
 ditto "$APP" "$BUILD/dmg/GaoshuAI.app"
 ln -s /Applications "$BUILD/dmg/Applications"
 cp "$ROOT/mac/安装说明.txt" "$BUILD/dmg/安装说明.txt"
-hdiutil create -volname "GaoshuAI-${TARGET_ARCH}" -srcfolder "$BUILD/dmg" -ov -format UDZO "$DMG"
-hdiutil verify "$DMG"
-
-echo "Verifying DMG contents..."
-MOUNT_POINT="$(hdiutil attach -nobrowse -readonly "$DMG" | tail -1 | awk '{print $NF}')"
-if [[ ! -x "$MOUNT_POINT/GaoshuAI.app/Contents/MacOS/GaoshuAI" ]]; then
-  echo "DMG does not contain the expected app: $MOUNT_POINT" >&2
-  hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || hdiutil detach "$MOUNT_POINT" -force >/dev/null 2>&1 || true
+if [[ ! -x "$BUILD/dmg/GaoshuAI.app/Contents/MacOS/GaoshuAI" ]]; then
+  echo "Staged app missing executable: $BUILD/dmg/GaoshuAI.app" >&2
   exit 1
 fi
-hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || hdiutil detach "$MOUNT_POINT" -force >/dev/null 2>&1 || true
+if [[ ! -L "$BUILD/dmg/Applications" ]]; then
+  echo "Staged Applications link missing" >&2
+  exit 1
+fi
+# 不挂载生成的 DMG，避免连续构建两个架构时 hdiutil 卷/挂载占用导致 create 报 Resource busy。
+hdiutil create -volname "GaoshuAI-${TARGET_ARCH}" -srcfolder "$BUILD/dmg" -ov -format UDZO "$DMG"
+hdiutil verify "$DMG"
 
 ( cd "$BUILD" && shasum -a 256 "$(basename "$DMG")" > "$DMG.sha256" )
 
