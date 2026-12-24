@@ -164,6 +164,50 @@ CREATE TABLE IF NOT EXISTS custom_cards (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_custom_cards_user ON custom_cards(user_id, source_id);
+CREATE TABLE IF NOT EXISTS scan_sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  image_path TEXT NOT NULL,
+  meta_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scan_sessions_user ON scan_sessions(user_id, created_at);
+CREATE TABLE IF NOT EXISTS mistake_folders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id INTEGER,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mistake_folders_user ON mistake_folders(user_id, parent_id);
+CREATE TABLE IF NOT EXISTS mistake_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folder_id INTEGER,
+  kind TEXT NOT NULL,
+  ref_id TEXT NOT NULL,
+  title TEXT,
+  question_text TEXT,
+  answer_text TEXT,
+  image_path TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id, kind, ref_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mistake_items_user ON mistake_items(user_id, folder_id);
+CREATE TABLE IF NOT EXISTS mistake_relations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  source_type TEXT NOT NULL,
+  source_id INTEGER NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  label TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mistake_relations_user ON mistake_relations(user_id);
 CREATE TABLE IF NOT EXISTS share_visits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -267,6 +311,9 @@ SYNC_TABLES = (
     "mock_exams",
     "custom_sources",
     "custom_cards",
+    "mistake_folders",
+    "mistake_items",
+    "mistake_relations",
     "feedback",
     "support_tickets",
     "questionnaire_responses",

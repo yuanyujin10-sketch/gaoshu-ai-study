@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import datetime as _dt
 import io
 import json
 import re
@@ -11,12 +12,13 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import config, extract, kb, tagging
+from . import config, extract, kb, scan as scan_utils, tagging
 from .db import connect
 from .utils import now_iso
 
 CUSTOM_DIR = config.DATA_DIR / "custom_cards"
 ORIGINAL_DIR = config.DATA_DIR / "custom_uploads"
+SCAN_DIR = config.DATA_DIR / "scan_sessions"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 SUPPORTED_EXTS = {".pdf"} | IMAGE_EXTS
 MAX_CUSTOM_PAGES = max(1, int(getattr(config, "MAX_OCR_PAGES", 30) or 30))
@@ -713,6 +715,10 @@ def _slice_image(data: bytes, cfg: dict | None = None) -> list[dict]:
     except Exception as e:  # noqa: BLE001
         raise CustomBankError(f"图片无法打开：{e}") from e
     lines = _line_entries_from_ocr(img)
+    return _items_from_image_ocr(img, lines, cfg)
+
+
+def _items_from_image_ocr(img: Image.Image, lines: list[dict], cfg: dict | None = None) -> list[dict]:
     starts = sum(1 for l in lines if _question_start(l["text"]))
     if cfg and starts < 2 and len(lines) >= 6:
         ranges = _vision_question_ranges(img, cfg)
@@ -764,6 +770,282 @@ def slice_source(filename: str, data: bytes, cfg: dict | None = None) -> list[di
     if ext in IMAGE_EXTS:
         return _slice_image(data, cfg)
     raise CustomBankError("自定义题库目前支持 PDF、PNG、JPG、JPEG、WEBP、BMP；Word/PPT 请先另存为 PDF 再上传")
+
+
+# ---------------------------------------------------------------- 拍照扫描：OCR 与人工/自动裁题
+def _scan_dir(user_id: int) -> Path:
+    d = SCAN_DIR / str(user_id)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _scan_image_path(user_id: int, token: str) -> Path:
+    return _scan_dir(user_id) / f"{token}.jpg"
+
+
+def _cleanup_scan_sessions(user_id: int) -> None:
+    cutoff = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=7)).isoformat(timespec="seconds")
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT token, image_path FROM scan_sessions WHERE user_id = ? AND created_at < ?",
+            (user_id, cutoff),
+        ).fetchall()
+        for row in rows:
+            try:
+                (SCAN_DIR / row["image_path"]).unlink()
+            except OSError:
+                pass
+        conn.execute("DELETE FROM scan_sessions WHERE user_id = ? AND created_at < ?", (user_id, cutoff))
+        conn.commit()
+
+
+def prepare_scan(user_id: int, filename: str, data: bytes, cfg: dict | None = None) -> dict:
+    """保存一页已矫正的扫描档，OCR 后返回自动切题候选和人工裁题所需信息。"""
+    try:
+        img, scan_meta = scan_utils.correct_document(data)
+    except Exception as exc:  # noqa: BLE001
+        raise CustomBankError(f"扫描图片无法打开：{exc}") from exc
+    if img.width < 80 or img.height < 80:
+        raise CustomBankError("扫描图片太小，请重新拍摄")
+    token = uuid.uuid4().hex
+    path = _scan_image_path(user_id, token)
+    img.save(path, format="JPEG", quality=92)
+    lines = _line_entries_from_ocr(img)
+    items = _items_from_image_ocr(img, lines, cfg)
+    candidates: list[dict] = []
+    for idx, item in enumerate(items, 1):
+        y0 = max(0.0, min(1.0, float(item.get("page_y0") or 0.0)))
+        y1 = max(0.0, min(1.0, float(item.get("page_y1") or 1.0)))
+        if y1 - y0 < 0.01:
+            continue
+        text = (item.get("text") or "").strip()
+        first = (text.splitlines() or [""])[0][:80] if text else ""
+        candidates.append({
+            "id": f"c{idx}",
+            "box": {"x0": 0.0, "y0": y0, "x1": 1.0, "y1": y1},
+            "text": text[:6000],
+            "title": first or f"题目 {idx}",
+        })
+    if not candidates and lines:
+        text = "\n".join(l["text"] for l in lines).strip()
+        if text:
+            candidates.append({
+                "id": "c1",
+                "box": {"x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0},
+                "text": text[:6000],
+                "title": "整页题目",
+            })
+    meta = {
+        "filename": filename,
+        "width": img.width,
+        "height": img.height,
+        "lines": lines,
+        "scan": scan_meta,
+        "created_at": now_iso(),
+    }
+    now = now_iso()
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO scan_sessions (token, user_id, image_path, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+            (token, user_id, f"{user_id}/{token}.jpg", json.dumps(meta, ensure_ascii=False), now),
+        )
+        conn.commit()
+    _cleanup_scan_sessions(user_id)
+    return {
+        "ok": True,
+        "token": token,
+        "page_url": f"/api/custom-bank/scan/{token}/page",
+        "width": img.width,
+        "height": img.height,
+        "candidates": candidates,
+        "corrected": bool(scan_meta.get("corrected")),
+        "ocr_text": "\n".join(l["text"] for l in lines),
+    }
+
+
+def scan_page_image(user_id: int, token: str) -> tuple[bytes | None, str]:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id)
+        ).fetchone()
+    if not row:
+        return None, ""
+    path = SCAN_DIR / row["image_path"]
+    if not path.is_file():
+        return None, ""
+    return path.read_bytes(), "image/jpeg"
+
+
+def _scan_box_text(lines: list[dict], left: float, top: float, right: float, bottom: float) -> str:
+    picked = []
+    for line in lines:
+        cx = (float(line.get("x0") or 0) + float(line.get("x1") or 0)) / 2
+        cy = (float(line.get("y0") or 0) + float(line.get("y1") or 0)) / 2
+        if left <= cx <= right and top <= cy <= bottom:
+            picked.append(line)
+    picked.sort(key=lambda l: (float(l.get("y0") or 0), float(l.get("x0") or 0)))
+    return "\n".join(str(l.get("text") or "").strip() for l in picked if str(l.get("text") or "").strip())
+
+
+def commit_scan(
+    user_id: int,
+    token: str,
+    boxes: list[dict],
+    cfg: dict | None = None,
+    add_to_mistakes: bool = False,
+    folder_id: int | None = None,
+) -> dict:
+    """按自动候选或人工框选矩形裁题，保存为自定义题卡（即进入题库）。"""
+    with connect() as conn:
+        session = conn.execute(
+            "SELECT * FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id)
+        ).fetchone()
+    if not session:
+        raise CustomBankError("扫描会话不存在，可能已经保存或已过期")
+    try:
+        meta = json.loads(session["meta_json"] or "{}")
+    except (TypeError, ValueError):
+        meta = {}
+    path = SCAN_DIR / session["image_path"]
+    if not path.is_file():
+        raise CustomBankError("扫描档文件已不存在，请重新扫描")
+    if not boxes:
+        raise CustomBankError("请至少选择或框选一道题")
+    if len(boxes) > 60:
+        raise CustomBankError("一次最多保存 60 道题")
+    if add_to_mistakes:
+        from . import mistakes
+
+        if folder_id is not None and not mistakes.folder_exists(user_id, folder_id):
+            raise CustomBankError("错题集文件夹不存在")
+    try:
+        img = Image.open(path).convert("RGB")
+    except Exception as exc:  # noqa: BLE001
+        raise CustomBankError(f"扫描档无法打开：{exc}") from exc
+    lines = meta.get("lines") if isinstance(meta.get("lines"), list) else []
+    page_w, page_h = img.size
+    items: list[dict] = []
+    for box in boxes:
+        try:
+            x0 = max(0.0, min(1.0, float(box.get("x0"))))
+            y0 = max(0.0, min(1.0, float(box.get("y0"))))
+            x1 = max(0.0, min(1.0, float(box.get("x1"))))
+            y1 = max(0.0, min(1.0, float(box.get("y1"))))
+        except (TypeError, ValueError):
+            continue
+        if x1 <= x0 or y1 <= y0:
+            continue
+        left, right = int(x0 * page_w), int(x1 * page_w)
+        top, bottom = int(y0 * page_h), int(y1 * page_h)
+        if right - left < 24 or bottom - top < 24:
+            continue
+        crop = img.crop((left, top, right, bottom))
+        text = _scan_box_text(lines, left, top, right, bottom)
+        if not text:
+            text = "\n".join(l["text"] for l in _line_entries_from_ocr(crop) if l.get("text"))
+        items.append({
+            "page_no": 1,
+            "page_y0": y0,
+            "page_y1": y1,
+            "image": crop,
+            "text": text,
+        })
+    if not items:
+        raise CustomBankError("框选区域太小，至少需要框住一道题")
+    page_bytes = path.read_bytes()
+    filename = "扫描档 " + _dt.datetime.now().strftime("%Y-%m-%d %H:%M") + ".jpg"
+    source_id = create_source(user_id, filename, page_count=1)
+    try:
+        save_original(user_id, source_id, filename, page_bytes)
+        try:
+            items = _annotate_items(items, cfg)
+        except Exception:
+            # AI 补充分类失败不应阻止本地保存；保留 OCR 文本即可。
+            pass
+        cards: list[str] = []
+        with connect() as conn:
+            for idx, item in enumerate(items, 1):
+                image = item.get("image")
+                if image is None:
+                    continue
+                card_id = "uc-" + uuid.uuid4().hex[:12]
+                image_filename = card_id + ".png"
+                image.save(image_path(user_id, image_filename), format="PNG", optimize=True)
+                cls = item.get("classification") or {}
+                tags = cls.get("tags") or [{"id": "uncategorized", "name": "未分类"}]
+                sid = cls.get("section_id") or ""
+                title = cls.get("title") or ((item.get("text") or "").strip().splitlines()[0][:40] if item.get("text") else "")
+                conn.execute(
+                    "INSERT INTO custom_cards "
+                    "(id, source_id, user_id, seq, page_no, page_y0, page_y1, image_filename, title, text, solution, section_id, tags_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        card_id,
+                        source_id,
+                        user_id,
+                        idx,
+                        1,
+                        item.get("page_y0"),
+                        item.get("page_y1"),
+                        image_filename,
+                        title,
+                        (item.get("text") or "")[:8000],
+                        (item.get("solution") or "")[:8000],
+                        sid,
+                        json.dumps(tags, ensure_ascii=False),
+                        now_iso(),
+                    ),
+                )
+                cards.append(card_id)
+            if not cards:
+                raise CustomBankError("没有生成题卡，请重新框选")
+            conn.execute(
+                "UPDATE custom_sources SET status = 'done', error = NULL, card_count = ?, page_count = 1 WHERE id = ?",
+                (len(cards), source_id),
+            )
+            conn.commit()
+        added_to_mistakes = 0
+        if add_to_mistakes:
+            from . import mistakes
+
+            for card_id in cards:
+                try:
+                    mistakes.add_item(user_id, "custom", card_id, folder_id)
+                    added_to_mistakes += 1
+                except Exception:  # noqa: BLE001
+                    continue
+            with connect() as conn:
+                conn.execute("DELETE FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id))
+                conn.commit()
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        else:
+            with connect() as conn:
+                conn.execute("DELETE FROM scan_sessions WHERE token = ? AND user_id = ?", (token, user_id))
+                conn.commit()
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        return {
+            "ok": True,
+            "source_id": source_id,
+            "cards": cards,
+            "card_count": len(cards),
+            "mistakes_added": added_to_mistakes,
+        }
+    except Exception as exc:
+        with connect() as conn:
+            conn.execute(
+                "UPDATE custom_sources SET status = 'error', error = ? WHERE id = ?",
+                (str(exc)[:500], source_id),
+            )
+            conn.commit()
+        if isinstance(exc, CustomBankError):
+            raise
+        raise CustomBankError(f"保存扫描题卡失败：{exc}") from exc
 
 
 # ---------------------------------------------------------------- AI 识题、解题、打标签与落库

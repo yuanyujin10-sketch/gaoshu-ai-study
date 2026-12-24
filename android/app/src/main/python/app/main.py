@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from . import bank, kb
 from .config import STATIC_DIR
 from .db import connect, init_db
-from .routers import access, account, activity as activity_router, admin, auth, bank as bank_router, billing, client_feedback, client_update, custom_bank, mock_exam, pack, platform, preflight, share, site as site_router, study, support, voice
+from .routers import access, account, activity as activity_router, admin, auth, bank as bank_router, billing, client_feedback, client_update, custom_bank, mistakes, mock_exam, pack, platform, preflight, share, site as site_router, study, support, voice
 
 
 @asynccontextmanager
@@ -42,6 +42,7 @@ app.include_router(study.router)
 app.include_router(mock_exam.router)
 app.include_router(preflight.router)
 app.include_router(custom_bank.router)
+app.include_router(mistakes.router)
 app.include_router(billing.router)
 app.include_router(billing.feedback_router)
 app.include_router(admin.router)

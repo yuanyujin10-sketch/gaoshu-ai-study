@@ -7,9 +7,14 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognitionListener;
@@ -38,8 +43,11 @@ import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.Socket;
@@ -52,12 +60,14 @@ public class MainActivity extends Activity {
     private static boolean pythonServerStarted = false;
     private static final int REQ_FILE_CHOOSER = 2001;
     private static final int REQ_AUDIO_PERMISSION = 2002;
+    private static final int REQ_DOC_SCANNER = 2003;
     private static final String UPDATE_MANIFEST_URL = "https://viberteach.com/static/updates/latest.json";
     private static final String UPDATE_PAGE_URL = "https://viberteach.com/intro";
 
     private WebView web;
     private ValueCallback<Uri[]> filePathCallback;
     private SpeechRecognizer speechRecognizer;
+    private Uri pendingScanUri;
     private boolean pendingVoiceStart = false;
     private Model voskModel;
     private SpeechService voskService;
@@ -186,6 +196,11 @@ public class MainActivity extends Activity {
         public void openFileBase64(String base64, String filename, String mime) {
             runOnUiThread(() -> openBase64File(base64, filename, mime));
         }
+
+        @JavascriptInterface
+        public void startDocumentScan() {
+            runOnUiThread(MainActivity.this::launchDocumentScanner);
+        }
     }
 
     private void openBase64File(String base64, String filename, String mime) {
@@ -217,6 +232,151 @@ public class MainActivity extends Activity {
             Log.e(TAG, "open downloaded file failed", e);
             Toast.makeText(this, "没有可打开该文件的阅读器，或文件保存失败", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void launchDocumentScanner() {
+        try {
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            if (intent.resolveActivity(getPackageManager()) == null) {
+                dispatchScanError("没有可用的相机应用，请改用“从相册选择”");
+                return;
+            }
+            File dir = new File(getCacheDir(), "scan");
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IllegalStateException("无法创建拍照缓存目录");
+            }
+            File file = new File(dir, "capture-" + System.currentTimeMillis() + ".jpg");
+            pendingScanUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, pendingScanUri);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, REQ_DOC_SCANNER);
+        } catch (Throwable t) {
+            Log.e(TAG, "camera launch failed", t);
+            pendingScanUri = null;
+            dispatchScanError("相机不可用，请改用“从相册选择”");
+        }
+    }
+
+    private void handleDocumentScanResult(int resultCode, Intent data) {
+        Uri uri = pendingScanUri;
+        pendingScanUri = null;
+        if (resultCode == RESULT_CANCELED) {
+            dispatchScanError("已取消拍照");
+            return;
+        }
+        if (resultCode != RESULT_OK || uri == null) {
+            dispatchScanError("拍照失败，请重试");
+            return;
+        }
+        dispatchScanSuccess(uri);
+    }
+
+    private void dispatchScanSuccess(Uri uri) {
+        try {
+            byte[] raw;
+            try (InputStream input = "file".equals(uri.getScheme())
+                    ? new java.io.FileInputStream(new File(uri.getPath()))
+                    : getContentResolver().openInputStream(uri)) {
+                if (input == null) {
+                    throw new IllegalStateException("没有扫描图片输入流");
+                }
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                byte[] chunk = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(chunk)) != -1) {
+                    buffer.write(chunk, 0, read);
+                }
+                raw = buffer.toByteArray();
+            }
+            if ("file".equals(uri.getScheme())) {
+                try {
+                    new File(uri.getPath()).delete();
+                } catch (Exception ignored) {
+                    // 缓存文件清理失败不影响本次扫描。
+                }
+            }
+            byte[] jpeg = raw;
+            try {
+                int orientation = ExifInterface.ORIENTATION_NORMAL;
+                try {
+                    ExifInterface exif = new ExifInterface(new ByteArrayInputStream(raw));
+                    orientation = exif.getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                } catch (Exception ignored) {
+                    // 没有 EXIF 时按正常方向处理。
+                }
+                Bitmap bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+                if (bitmap != null) {
+                    Matrix matrix = new Matrix();
+                    if (orientation == ExifInterface.ORIENTATION_ROTATE_90) {
+                        matrix.postRotate(90);
+                    } else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) {
+                        matrix.postRotate(180);
+                    } else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) {
+                        matrix.postRotate(270);
+                    } else if (orientation == ExifInterface.ORIENTATION_FLIP_HORIZONTAL) {
+                        matrix.postScale(-1, 1);
+                    } else if (orientation == ExifInterface.ORIENTATION_FLIP_VERTICAL) {
+                        matrix.postScale(1, -1);
+                    }
+                    if (!matrix.isIdentity()) {
+                        bitmap = Bitmap.createBitmap(
+                                bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
+                    }
+                    int width = bitmap.getWidth();
+                    int height = bitmap.getHeight();
+                    int maxSide = Math.max(width, height);
+                    if (maxSide > 2600) {
+                        float scale = 2600f / maxSide;
+                        bitmap = Bitmap.createScaledBitmap(
+                                bitmap,
+                                Math.max(1, Math.round(width * scale)),
+                                Math.max(1, Math.round(height * scale)),
+                                true
+                        );
+                    }
+                    ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, compressed);
+                    jpeg = compressed.toByteArray();
+                    bitmap.recycle();
+                }
+            } catch (Throwable ignored) {
+                // 二维码/异常图片无法解码时，回退到原始扫描结果。
+            }
+            JSONObject payload = new JSONObject();
+            payload.put("ok", true);
+            payload.put("mime", "image/jpeg");
+            payload.put("base64", Base64.encodeToString(jpeg, Base64.NO_WRAP));
+            evaluateScanResult(payload.toString());
+        } catch (Exception e) {
+            Log.e(TAG, "scan result encoding failed", e);
+            dispatchScanError("读取扫描图片失败");
+        }
+    }
+
+    private void dispatchScanError(String message) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("ok", false);
+            payload.put("error", message);
+            evaluateScanResult(payload.toString());
+        } catch (Exception e) {
+            Log.w(TAG, "scan error dispatch failed", e);
+        }
+    }
+
+    private void evaluateScanResult(String json) {
+        if (web == null) {
+            return;
+        }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUiThread(() -> evaluateScanResult(json));
+            return;
+        }
+        web.evaluateJavascript(
+                "window.__gaoshuScanResult && window.__gaoshuScanResult(" + JSONObject.quote(json) + ");",
+                null
+        );
     }
 
     private void checkForAppUpdate() {
@@ -596,6 +756,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_DOC_SCANNER) {
+            handleDocumentScanResult(resultCode, data);
+            return;
+        }
         if (requestCode != REQ_FILE_CHOOSER) {
             return;
         }

@@ -16,9 +16,11 @@ admin_router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depe
 
 DEFAULT_ANNOUNCEMENT = {"id": "", "title": "", "body": "", "active": False}
 DEFAULT_UPDATE = {
-    "version": "1.0.2",
-    "download_url": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.0.2-local/GaoshuAI-Windows-Local-1.0.2.zip",
-    "notes": "高数 AI 学习包 Windows 本地版 v1.0.2",
+    # Android 的更新提示由 MainActivity 读取 latest.json 后走系统 APK 安装；
+    # 本地 Web UI 不再复用 Windows 的离线安装器版本，避免误弹 Windows 更新框。
+    "version": "",
+    "download_url": "",
+    "notes": "",
     "mandatory": False,
 }
 

@@ -686,7 +686,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '0.11.0';
+const APP_VERSION = '0.12.0';
 
 function newAISessionId() {
   try {
@@ -1648,6 +1648,8 @@ const NAV = [
   { id: 'quiz', label: '抽题模式', icon: '🎲' },
   { id: 'mock', label: '模拟卷生成', icon: '📝' },
   { id: 'bank', label: '题库', icon: '🗂️' },
+  { id: 'scan', label: '拍照扫描', icon: '📷' },
+  { id: 'mistakes', label: '错题集', icon: '📕' },
   { id: 'points', label: '课本', icon: '📚' },
 ];
 const SETTINGS_NAV = [
@@ -1693,6 +1695,8 @@ const VIEW_LABELS = {
   dashboard: '应考首页',
   points: '课本',
   bank: '题库',
+  scan: '拍照扫描',
+  mistakes: '错题集',
   quiz: '抽题模式',
   analysis: '考情分析',
   plan: '智能生成复习计划',
@@ -2195,6 +2199,7 @@ function qcardHtml(card) {
       '<span class="muted small">' + esc(meta) + '</span>' +
       '<span class="qcard-actions">' +
         '<span class="qcard-drag" draggable="true" data-qdrag="' + esc(card.id) + '" title="拖到右侧 AI 对话框提问">⠿ 拖到 AI</span>' +
+        '<button class="btn small ghost" type="button" data-mistake-add="' + esc(card.id) + '" data-mistake-kind="' + (card.custom ? 'custom' : 'bank') + '">＋错题集</button>' +
         aiBtn +
       '</span>' +
     '</div>' + locLine + tagsLine + body + '</article>';
@@ -6123,11 +6128,980 @@ async function viewPack() {
   };
 }
 
+/* ============================================================ 拍照扫描 */
+let scanRuntime = null;
+let scanPageBlobUrl = '';
+let scanBusy = false;
+
+function base64ToBlob(base64, mime) {
+  const binary = atob(base64 || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime || 'image/jpeg' });
+}
+
+function revokeScanPage() {
+  if (scanPageBlobUrl) {
+    try { URL.revokeObjectURL(scanPageBlobUrl); } catch (e) { /* ignore */ }
+    scanPageBlobUrl = '';
+  }
+}
+
+function setScanStatus(html, kind) {
+  const box = $('#scan-status');
+  if (!box) return;
+  box.className = 'muted small' + (kind === 'error' ? ' scan-status-error' : '');
+  box.innerHTML = html || '';
+}
+
+function scanBoxStyle(box) {
+  return 'left:' + (Number(box.x0) * 100).toFixed(2) + '%;top:' + (Number(box.y0) * 100).toFixed(2) +
+    '%;width:' + ((Number(box.x1) - Number(box.x0)) * 100).toFixed(2) +
+    '%;height:' + ((Number(box.y1) - Number(box.y0)) * 100).toFixed(2) + '%;';
+}
+
+function renderScanOverlay() {
+  const overlay = $('#scan-overlay');
+  if (!overlay || !scanRuntime) return;
+  let html = '';
+  if (scanRuntime.mode === 'auto') {
+    scanRuntime.autoBoxes.forEach((box, idx) => {
+      html += '<div class="scan-box auto' + (box.selected ? ' selected' : '') +
+        '" data-auto-box="' + idx + '" style="' + scanBoxStyle(box) + '" title="点击选择或取消这道题"></div>';
+    });
+  } else {
+    scanRuntime.manualBoxes.forEach((box, idx) => {
+      html += '<div class="scan-box manual" data-manual-box="' + idx + '" style="' + scanBoxStyle(box) + '"></div>';
+    });
+  }
+  overlay.innerHTML = html;
+  const autoBoxes = $$('[data-auto-box]', overlay);
+  autoBoxes.forEach((el) => {
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      const idx = Number(el.dataset.autoBox);
+      const box = scanRuntime.autoBoxes[idx];
+      if (!box) return;
+      box.selected = !box.selected;
+      renderScanOverlay();
+      renderScanBoxList();
+    };
+  });
+}
+
+function renderScanBoxList() {
+  const box = $('#scan-box-list');
+  if (!box || !scanRuntime) return;
+  if (scanRuntime.mode === 'auto') {
+    if (!scanRuntime.autoBoxes.length) {
+      box.innerHTML = '<div class="muted small">没有自动切出题目，请切换到“手动框选”。</div>';
+      return;
+    }
+    box.innerHTML = scanRuntime.autoBoxes.map((item, idx) =>
+      '<div class="scan-box-row' + (item.selected ? ' selected' : '') + '" data-scan-row="' + idx + '">' +
+        '<button class="btn small ghost" type="button" data-scan-toggle="' + idx + '">' + (item.selected ? '✓' : '○') + '</button>' +
+        '<div class="scan-box-text"><strong>' + esc(item.title || '题目') + '</strong>' +
+          '<div class="muted small">' + esc((item.text || '').slice(0, 90)) + '</div></div>' +
+      '</div>'
+    ).join('');
+    $$('[data-scan-toggle]', box).forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.scanToggle);
+        const item = scanRuntime.autoBoxes[idx];
+        if (!item) return;
+        item.selected = !item.selected;
+        renderScanOverlay();
+        renderScanBoxList();
+      };
+    });
+  } else {
+    box.innerHTML = '<div class="muted small">在图片上拖动手指/鼠标框出题目；每框一次会生成一道题卡。' +
+      (scanRuntime.manualBoxes.length ? ' 已框 ' + scanRuntime.manualBoxes.length + ' 道。' : '') + '</div>' +
+      (scanRuntime.manualBoxes.length ? scanRuntime.manualBoxes.map((item, idx) =>
+        '<div class="scan-box-row"><div class="scan-box-text"><strong>手动框 ' + (idx + 1) + '</strong>' +
+        '<div class="muted small">' + esc((item.text || '').slice(0, 90) || '保存后提取 OCR 文字') + '</div></div>' +
+        '<button class="btn small ghost" type="button" data-scan-remove-manual="' + idx + '">删除</button></div>'
+      ).join('') : '');
+    $$('[data-scan-remove-manual]', box).forEach((btn) => {
+      btn.onclick = () => {
+        scanRuntime.manualBoxes.splice(Number(btn.dataset.scanRemoveManual), 1);
+        renderScanOverlay();
+        renderScanBoxList();
+      };
+    });
+  }
+}
+
+async function renderScanReview() {
+  const review = $('#scan-review');
+  if (!review || !scanRuntime) return;
+  const r = scanRuntime;
+  const folderOptions = '<option value="0">未分类（根目录）</option>' +
+    (r.folders || []).map((f) => '<option value="' + f.id + '">' + esc(f.path) + '</option>').join('');
+  review.innerHTML =
+    '<div class="card">' +
+      '<div class="scan-mode-head">' +
+        '<div><strong>扫描档 ' + esc(String(r.width)) + ' × ' + esc(String(r.height)) + '</strong>' +
+        '<div class="muted small">自动切题可直接勾选；手动框选可自行裁定每道题的范围。AI 辅助：' + (r.useAi ? '开启' : '关闭') + '</div></div>' +
+        '<button class="btn small" id="scan-again" type="button">重新扫描</button>' +
+      '</div>' +
+      '<div class="chips scan-mode-tabs">' +
+        '<button class="btn small' + (r.mode === 'auto' ? ' primary' : '') + '" id="scan-mode-auto" type="button">自动切题</button>' +
+        '<button class="btn small' + (r.mode === 'manual' ? ' primary' : '') + '" id="scan-mode-manual" type="button">手动框选</button>' +
+      '</div>' +
+      '<div id="scan-page-wrap" class="scan-page-wrap" style="aspect-ratio:' + r.width + ' / ' + r.height + ';">' +
+        '<img id="scan-page-img" src="' + r.pageUrl + '" alt="扫描档">' +
+        '<div id="scan-overlay" class="scan-overlay"></div>' +
+      '</div>' +
+      '<div id="scan-box-list" class="scan-box-list"></div>' +
+      '<details class="scan-ocr-details"><summary>查看 OCR 文本</summary><pre>' + esc(r.ocrText || '（本页没有识别到文字）') + '</pre></details>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h3>保存为题卡</h3>' +
+      '<p class="muted small">保存后会进入“题库 → 自定义”；同时可以加入错题集。</p>' +
+      '<div style="display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:8px 0;width:100%">' +
+        '<input type="checkbox" id="scan-add-mistakes" style="width:auto;flex:0 0 auto;margin:0">' +
+        '<span class="muted small">同时加入错题集</span>' +
+      '</div>' +
+      '<label>错题集文件夹<select id="scan-mistake-folder" disabled>' + folderOptions + '</select></label>' +
+      '<div class="chips" style="margin-top:10px">' +
+        '<button class="btn primary" id="scan-save" type="button">保存为题卡</button>' +
+        '<button class="btn" id="scan-cancel" type="button">取消</button>' +
+      '</div>' +
+      '<div id="scan-save-msg" class="muted small" style="margin-top:8px"></div>' +
+    '</div>';
+  $('#scan-mode-auto').onclick = () => { r.mode = 'auto'; renderScanReview(); };
+  $('#scan-mode-manual').onclick = () => { r.mode = 'manual'; renderScanReview(); };
+  $('#scan-again').onclick = () => viewScan();
+  $('#scan-cancel').onclick = () => viewScan();
+  const addCheck = $('#scan-add-mistakes');
+  const folderSelect = $('#scan-mistake-folder');
+  addCheck.onchange = () => { folderSelect.disabled = !addCheck.checked; };
+  $('#scan-save').onclick = async () => {
+    const saveBtn = $('#scan-save');
+    const msg = $('#scan-save-msg');
+    const boxes = r.mode === 'auto'
+      ? r.autoBoxes.filter((b) => b.selected)
+      : r.manualBoxes.slice();
+    if (!boxes.length) {
+      if (msg) msg.innerHTML = '<div class="notice red">请至少选择或框选一道题</div>';
+      return;
+    }
+    saveBtn.disabled = true;
+    saveBtn.textContent = '正在保存…';
+    if (msg) msg.innerHTML = '<div class="notice">正在切题、OCR、分类并写入本地…</div>';
+    try {
+      const result = await api('/api/custom-bank/scan/commit', {
+        method: 'POST',
+        body: {
+          token: r.token,
+          boxes: boxes.map((b) => ({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 })),
+          add_to_mistakes: !!addCheck.checked,
+          folder_id: addCheck.checked && folderSelect.value !== '0' ? Number(folderSelect.value) : null,
+          use_ai: !!r.useAi,
+        },
+      });
+      if (result && result.ok) {
+        const added = Number(result.mistakes_added || 0);
+        $('#scan-review').innerHTML =
+          '<div class="card"><div class="notice green"><strong>已保存 ' + esc(String(result.card_count || 0)) + ' 张题卡</strong>' +
+          '<div>已收录到题库的自定义题卡中' + (addCheck.checked ? '，错题集新增 ' + added + ' 道。' : '。') + '</div></div>' +
+          '<div class="chips" style="margin-top:12px">' +
+            '<button class="btn primary" id="scan-go-bank" type="button">去题库查看</button>' +
+            '<button class="btn" id="scan-go-mistakes" type="button">去错题集</button>' +
+            '<button class="btn" id="scan-again-2" type="button">再扫一页</button>' +
+          '</div></div>';
+        revokeScanPage();
+        scanRuntime = null;
+        $('#scan-go-bank').onclick = () => showView('bank');
+        $('#scan-go-mistakes').onclick = () => showView('mistakes');
+        $('#scan-again-2').onclick = () => viewScan();
+        setScanStatus('扫描题卡已保存到本地。');
+      } else {
+        if (msg) msg.innerHTML = '<div class="notice red">' + esc((result && (result.message || result.error)) || '保存失败') + '</div>';
+        saveBtn.disabled = false;
+        saveBtn.textContent = '保存为题卡';
+      }
+    } catch (e) {
+      if (msg) msg.innerHTML = '<div class="notice red">保存失败：' + esc(e.message || e) + '</div>';
+      saveBtn.disabled = false;
+      saveBtn.textContent = '保存为题卡';
+    }
+  };
+  renderScanOverlay();
+  renderScanBoxList();
+  bindScanDrawing();
+}
+
+function bindScanDrawing() {
+  const overlay = $('#scan-overlay');
+  if (!overlay) return;
+  if (overlay.dataset.bound === '1') return;
+  overlay.dataset.bound = '1';
+  let draft = null;
+  const point = (ev) => {
+    const rect = overlay.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height)),
+    };
+  };
+  overlay.addEventListener('pointerdown', (ev) => {
+    if (!scanRuntime || scanRuntime.mode !== 'manual') return;
+    const p = point(ev);
+    if (!p) return;
+    draft = { start: p, id: ev.pointerId };
+    overlay.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  });
+  overlay.addEventListener('pointermove', (ev) => {
+    if (!draft || ev.pointerId !== draft.id || !scanRuntime || scanRuntime.mode !== 'manual') return;
+    const p = point(ev);
+    if (!p) return;
+    const x0 = Math.min(draft.start.x, p.x), y0 = Math.min(draft.start.y, p.y);
+    const x1 = Math.max(draft.start.x, p.x), y1 = Math.max(draft.start.y, p.y);
+    let el = overlay.querySelector('[data-scan-draft]');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'scan-box draft';
+      el.dataset.scanDraft = '1';
+      overlay.appendChild(el);
+    }
+    el.style.cssText = scanBoxStyle({ x0, y0, x1, y1 });
+  });
+  overlay.addEventListener('pointerup', (ev) => {
+    if (!draft || ev.pointerId !== draft.id || !scanRuntime || scanRuntime.mode !== 'manual') return;
+    const p = point(ev);
+    if (!p) return;
+    const start = draft.start;
+    const x0 = Math.min(start.x, p.x), y0 = Math.min(start.y, p.y);
+    const x1 = Math.max(start.x, p.x), y1 = Math.max(start.y, p.y);
+    draft = null;
+    const el = overlay.querySelector('[data-scan-draft]');
+    if (el) el.remove();
+    if (x1 - x0 < 0.025 || y1 - y0 < 0.012) return;
+    if (scanRuntime.manualBoxes.length >= 60) {
+      toast('一次最多框选 60 道题', 'error');
+      return;
+    }
+    scanRuntime.manualBoxes.push({ x0, y0, x1, y1, text: '', title: '手动框' + (scanRuntime.manualBoxes.length + 1) });
+    renderScanOverlay();
+    renderScanBoxList();
+  });
+  overlay.addEventListener('pointercancel', () => {
+    draft = null;
+    const el = overlay.querySelector('[data-scan-draft]');
+    if (el) el.remove();
+  });
+}
+
+async function scanPrepareFile(file, filename) {
+  if (scanBusy) return;
+  scanBusy = true;
+  setScanStatus('<span class="spinner"></span>正在上传扫描档并识别文字…');
+  try {
+    const fd = new FormData();
+    const useAi = !!($('#scan-use-ai') && $('#scan-use-ai').checked);
+    fd.append('file', file, filename || (file && file.name) || '扫描档.jpg');
+    fd.append('use_ai', useAi ? 'true' : 'false');
+    const r = await api('/api/custom-bank/scan/prepare', { method: 'POST', body: fd });
+    if (!r || !r.ok) throw new Error((r && (r.message || r.error)) || '扫描处理失败');
+    let folders = [];
+    try {
+      const fr = await api('/api/mistakes/folders');
+      folders = (fr && fr.items) || [];
+    } catch (e) { /* ignore */ }
+    revokeScanPage();
+    scanPageBlobUrl = await fetchAuthBlobUrl(r.page_url);
+    scanRuntime = {
+      token: r.token,
+      width: Number(r.width || 1),
+      height: Number(r.height || 1),
+      pageUrl: scanPageBlobUrl,
+      corrected: !!r.corrected,
+      useAi,
+      ocrText: r.ocr_text || '',
+      candidates: r.candidates || [],
+      autoBoxes: (r.candidates || []).map((c, idx) => ({
+        ...c.box,
+        text: c.text || '',
+        title: c.title || ('题目 ' + (idx + 1)),
+        selected: true,
+      })),
+      manualBoxes: [],
+      mode: (r.candidates || []).length ? 'auto' : 'manual',
+      folders,
+    };
+    setScanStatus((r.corrected ? '已自动检测纸张边缘并矫正为扫描档。' : '未检测到明显纸张边缘，使用原图。') + ' OCR 完成，请确认切题范围后保存。');
+    const aiBox = $('#scan-use-ai');
+    if (aiBox) aiBox.disabled = true;
+    await renderScanReview();
+  } catch (e) {
+    setScanStatus('扫描失败：' + esc(e.message || e), 'error');
+  } finally {
+    scanBusy = false;
+  }
+}
+
+window.__gaoshuScanResult = function (raw) {
+  if (state.view !== 'scan') return;
+  let result;
+  try {
+    result = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch (e) {
+    setScanStatus('扫描结果解析失败', 'error');
+    return;
+  }
+  if (!result) return;
+  if (!result.ok) {
+    setScanStatus(esc(result.error || '扫描失败'), 'error');
+    return;
+  }
+  try {
+    const blob = base64ToBlob(result.base64, result.mime || 'image/jpeg');
+    scanPrepareFile(blob, '扫描档.jpg');
+  } catch (e) {
+    setScanStatus('扫描图片处理失败：' + esc(e.message || e), 'error');
+  }
+};
+
+async function viewScan() {
+  revokeScanPage();
+  scanRuntime = null;
+  const main = $('#main');
+  main.innerHTML =
+    '<div class="page-head"><div><h2>拍照扫描</h2>' +
+      '<div class="sub">拍一张题目页或从相册选图；先自动检测纸张边缘、矫正透视并增强为扫描档，再 OCR、自动切题或手动框选，保存后收录进题库。</div></div></div>' +
+    '<div class="card">' +
+      '<div class="chips">' +
+        '<button class="btn primary" id="scan-camera" type="button">📷 拍照扫描</button>' +
+        '<label class="btn" for="scan-file">从相册选择</label>' +
+        '<input id="scan-file" type="file" accept="image/*" style="display:none">' +
+      '</div>' +
+      '<p class="muted small" style="margin-top:10px">拍照会打开系统相机；照片和相册图片都会在本地自动检测纸张边缘、矫正透视并增强。若没有检测到明显纸张边缘，会保留原图，仍可 OCR 和手动裁题。</p>' +
+      '<div style="display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:8px 0;width:100%">' +
+        '<input type="checkbox" id="scan-use-ai" style="width:auto;flex:0 0 auto;margin:0">' +
+        '<span class="muted small">AI 辅助识别/分类（可选，会消耗 API 额度）</span>' +
+      '</div>' +
+      '<div id="scan-status" class="muted small" style="margin-top:10px"></div>' +
+    '</div>' +
+    '<div id="scan-review"></div>';
+  $('#scan-camera').onclick = () => {
+    if (window.GaoshuNative && typeof window.GaoshuNative.startDocumentScan === 'function') {
+      setScanStatus('<span class="spinner"></span>正在打开相机…');
+      try {
+        window.GaoshuNative.startDocumentScan();
+      } catch (e) {
+        setScanStatus('无法打开相机：' + esc(e.message || e), 'error');
+      }
+    } else {
+      $('#scan-file').click();
+    }
+  };
+  $('#scan-file').onchange = () => {
+    const input = $('#scan-file');
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (file) scanPrepareFile(file, file.name);
+  };
+}
+
+/* ============================================================ 错题集 */
+let mistakeState = {
+  folders: [],
+  stats: {},
+  selectedFolder: 'all',
+  tab: 'files',
+  items: [],
+  graph: { nodes: [], edges: [] },
+  positions: {},
+  graphKey: '',
+  drag: null,
+};
+
+function mistakeFolderOptions(folders) {
+  return '<option value="0">未分类（根目录）</option>' +
+    (folders || []).map((f) => '<option value="' + f.id + '">' + esc(f.path) + '</option>').join('');
+}
+
+function closeModalRoot() {
+  const root = $('#modal-root');
+  if (root) root.innerHTML = '';
+}
+
+function openInputModal(title, placeholder, initialValue) {
+  return new Promise((resolve) => {
+    const root = $('#modal-root');
+    if (!root) { resolve(null); return; }
+    root.innerHTML =
+      '<div class="modal-mask"><div class="modal">' +
+        '<h3>' + esc(title || '请输入') + '</h3>' +
+        '<input id="prompt-input" type="text" placeholder="' + esc(placeholder || '') + '" autocomplete="off">' +
+        '<div class="chips" style="margin-top:14px">' +
+          '<button class="btn primary" id="prompt-ok" type="button">确定</button>' +
+          '<button class="btn" id="prompt-cancel" type="button">取消</button>' +
+        '</div>' +
+      '</div></div>';
+    const input = $('#prompt-input');
+    input.value = initialValue || '';
+    const done = (value) => {
+      root.innerHTML = '';
+      resolve(value);
+    };
+    $('#prompt-cancel').onclick = () => done(null);
+    $('#prompt-ok').onclick = () => done(input.value.trim() || null);
+    input.onkeydown = (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); done(input.value.trim() || null); }
+    };
+    setTimeout(() => { input.focus(); input.select(); }, 20);
+  });
+}
+
+async function openMistakeFolderModal(opts) {
+  const options = opts || {};
+  let folders = [];
+  try {
+    folders = ((await api('/api/mistakes/folders')).items || []);
+  } catch (e) {
+    toast('读取错题集失败：' + (e.message || e), 'error');
+    return;
+  }
+  const root = $('#modal-root');
+  if (!root) return;
+  const title = options.title || '加入错题集';
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide">' +
+      '<h3>' + esc(title) + '</h3>' +
+      '<label>放到<select id="mf-folder">' + mistakeFolderOptions(folders) + '</select></label>' +
+      '<label>新建文件夹（可选，在当前选择下创建）<input id="mf-new" type="text" placeholder="输入文件夹名" autocomplete="off"></label>' +
+      '<div class="chips"><button class="btn small" id="mf-create" type="button">新建并选中</button></div>' +
+      '<div class="chips" style="margin-top:14px">' +
+        '<button class="btn primary" id="mf-ok" type="button">确定</button>' +
+        '<button class="btn" id="mf-cancel" type="button">取消</button>' +
+      '</div>' +
+    '</div></div>';
+  const select = $('#mf-folder');
+  if (options.currentFolderId != null) select.value = String(options.currentFolderId);
+  $('#mf-cancel').onclick = () => closeModalRoot();
+  $('#mf-create').onclick = async () => {
+    const input = $('#mf-new');
+    const name = input.value.trim();
+    if (!name) { toast('请输入文件夹名称', 'error'); return; }
+    const parent = select.value === '0' ? null : Number(select.value);
+    try {
+      const r = await api('/api/mistakes/folders', { method: 'POST', body: { name, parent_id: parent } });
+      folders = ((await api('/api/mistakes/folders')).items || []);
+      select.innerHTML = mistakeFolderOptions(folders);
+      if (r && r.folder) select.value = String(r.folder.id);
+      input.value = '';
+      toast('文件夹已创建', 'success');
+    } catch (e) { toast('新建文件夹失败：' + (e.message || e), 'error'); }
+  };
+  $('#mf-ok').onclick = async () => {
+    const folderId = select.value === '0' ? null : Number(select.value);
+    closeModalRoot();
+    try {
+      if (options.itemId != null) {
+        await api('/api/mistakes/items/' + Number(options.itemId), { method: 'PATCH', body: { folder_id: folderId } });
+        toast('已移动到所选文件夹', 'success');
+      } else {
+        const r = await api('/api/mistakes/items', {
+          method: 'POST',
+          body: { kind: options.kind || 'bank', ref_id: options.refId || '', folder_id: folderId },
+        });
+        toast(r && r.item && r.item.created === false ? '已在错题集，已移动到所选文件夹' : '已加入错题集', 'success');
+      }
+      if (state.view === 'mistakes') await refreshMistakesView();
+    } catch (e) { toast('操作失败：' + (e.message || e), 'error'); }
+  };
+}
+
+async function openRelationModal(sourceType, sourceId) {
+  let graph;
+  try { graph = await api('/api/mistakes/graph'); } catch (e) { toast('读取关系图失败：' + (e.message || e), 'error'); return; }
+  const nodes = graph.nodes || [];
+  const source = sourceType + ':' + sourceId;
+  const targets = nodes.filter((n) => n.id !== source);
+  if (!targets.length) { toast('还没有其他节点可连接', 'error'); return; }
+  const root = $('#modal-root');
+  if (!root) return;
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide">' +
+      '<h3>建立关系</h3>' +
+      '<p class="muted small">可把错题、文件夹连到任意其他节点；关系名称可以自己写，例如“同类”“前置”“易错关联”。</p>' +
+      '<label>连接到<select id="mr-target">' +
+        targets.map((n) => '<option value="' + esc(n.id) + '">' + esc((n.type === 'folder' ? '📁 ' : '📄 ') + n.label) + '</option>').join('') +
+      '</select></label>' +
+      '<label>关系名称（可选）<input id="mr-label" type="text" maxlength="60" placeholder="例如：同类题 / 用到这个知识点"></label>' +
+      '<div class="chips" style="margin-top:14px">' +
+        '<button class="btn primary" id="mr-ok" type="button">添加关系</button>' +
+        '<button class="btn" id="mr-cancel" type="button">取消</button>' +
+      '</div>' +
+    '</div></div>';
+  $('#mr-cancel').onclick = () => closeModalRoot();
+  $('#mr-ok').onclick = async () => {
+    const target = String($('#mr-target').value || '').split(':');
+    const label = $('#mr-label').value.trim();
+    if (target.length !== 2) return;
+    try {
+      await api('/api/mistakes/relations', {
+        method: 'POST',
+        body: {
+          source_type: sourceType,
+          source_id: Number(sourceId),
+          target_type: target[0],
+          target_id: Number(target[1]),
+          label,
+        },
+      });
+      closeModalRoot();
+      toast('关系已添加', 'success');
+      if (state.view === 'mistakes') {
+        mistakeState.tab = 'graph';
+        await refreshMistakesView();
+      }
+    } catch (e) { toast('添加关系失败：' + (e.message || e), 'error'); }
+  };
+}
+
+function openMistakeDetailModal(itemId) {
+  const item = (mistakeState.items || []).find((x) => Number(x.id) === Number(itemId));
+  if (!item) return;
+  const root = $('#modal-root');
+  if (!root) return;
+  root.innerHTML =
+    '<div class="modal-mask"><div class="modal wide">' +
+      '<h3>' + esc(item.title || '错题详情') + '</h3>' +
+      '<div class="muted small">' + esc(item.kind_label || '') + '</div>' +
+      '<div id="mistake-detail-img" class="mistake-detail-img"></div>' +
+      '<div class="mistake-detail-q">' + esc(item.question_text || '（没有识别到文字，查看图片）').replace(/\n/g, '<br>') + '</div>' +
+      (item.answer_text ? '<details class="scan-ocr-details"><summary>查看答案解析</summary><div class="mistake-detail-a">' + esc(item.answer_text).replace(/\n/g, '<br>') + '</div></details>' : '') +
+      '<div class="chips" style="margin-top:14px">' +
+        '<button class="btn small" id="md-move" type="button">移动到文件夹</button>' +
+        '<button class="btn small" id="md-rel" type="button">建立关系</button>' +
+        '<button class="btn" id="md-close" type="button">关闭</button>' +
+      '</div>' +
+    '</div></div>';
+  $('#md-close').onclick = () => closeModalRoot();
+  $('#md-move').onclick = () => { closeModalRoot(); openMistakeFolderModal({ title: '移动到文件夹', itemId: item.id, currentFolderId: item.folder_id }); };
+  $('#md-rel').onclick = () => { closeModalRoot(); openRelationModal('item', item.id); };
+  if (item.has_image) {
+    fetchAuthBlobUrl('/api/mistakes/items/' + Number(item.id) + '/image')
+      .then((url) => {
+        const box = $('#mistake-detail-img');
+        if (box) box.innerHTML = '<img src="' + url + '" alt="错题快照">';
+      })
+      .catch(() => { const box = $('#mistake-detail-img'); if (box) box.innerHTML = '<div class="muted small">图片不可用</div>'; });
+  } else {
+    const box = $('#mistake-detail-img');
+    if (box) box.innerHTML = '<div class="muted small">这道题没有快照图</div>';
+  }
+}
+
+async function loadMistakeData() {
+  const tree = await api('/api/mistakes/tree');
+  mistakeState.folders = tree.folders || [];
+  mistakeState.stats = tree.stats || {};
+  if (mistakeState.selectedFolder !== 'all' && mistakeState.selectedFolder !== '0' &&
+      !mistakeState.folders.some((f) => String(f.id) === String(mistakeState.selectedFolder))) {
+    mistakeState.selectedFolder = 'all';
+  }
+  let q = '';
+  if (mistakeState.selectedFolder === '0') q = '?folder_id=0';
+  else if (mistakeState.selectedFolder !== 'all') q = '?folder_id=' + encodeURIComponent(mistakeState.selectedFolder);
+  const r = await api('/api/mistakes/items' + q);
+  mistakeState.items = r.items || [];
+}
+
+function mistakeFolderTreeHtml() {
+  const folders = mistakeState.folders || [];
+  const ids = new Set(folders.map((f) => Number(f.id)));
+  const children = new Map();
+  folders.forEach((f) => {
+    let parent = f.parent_id == null ? 0 : Number(f.parent_id);
+    if (!ids.has(parent)) parent = 0;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(f);
+  });
+  const walk = (parent, depth) => (children.get(parent) || []).map((f) => {
+    const active = String(mistakeState.selectedFolder) === String(f.id);
+    return '<button class="mistake-folder' + (active ? ' active' : '') + '" data-mfolder="' + f.id + '" style="padding-left:' + (12 + depth * 16) + 'px" type="button">' +
+        '<span>📁 ' + esc(f.name) + '</span><span class="muted small">' + Number(f.item_count || 0) + '</span>' +
+      '</button>' + walk(Number(f.id), depth + 1);
+  }).join('');
+  const allActive = mistakeState.selectedFolder === 'all';
+  const rootActive = mistakeState.selectedFolder === '0';
+  return '<button class="mistake-folder' + (allActive ? ' active' : '') + '" data-mfolder="all" type="button">' +
+      '<span>📚 全部错题</span><span class="muted small">' + Number((mistakeState.stats || {}).items || 0) + '</span></button>' +
+    '<button class="mistake-folder' + (rootActive ? ' active' : '') + '" data-mfolder="0" type="button">' +
+      '<span>📂 未分类</span><span class="muted small">' + Number((mistakeState.stats || {}).root_items || 0) + '</span></button>' +
+    walk(0, 0);
+}
+
+function renderMistakeFilesBody() {
+  const body = $('#mistake-body');
+  if (!body) return;
+  const selected = mistakeState.selectedFolder;
+  const numeric = selected !== 'all' && selected !== '0';
+  const current = (mistakeState.folders || []).find((f) => String(f.id) === String(selected));
+  const title = selected === 'all' ? '全部错题' : selected === '0' ? '未分类' : (current ? current.name : '文件夹');
+  const items = mistakeState.items || [];
+  body.innerHTML =
+    '<div class="mistake-toolbar">' +
+      '<button class="btn small primary" id="mistake-new-folder" type="button">＋新建文件夹</button>' +
+      (numeric ? '<button class="btn small" id="mistake-rename-folder" type="button">重命名</button>' +
+        '<button class="btn small ghost" id="mistake-delete-folder" type="button">删除文件夹</button>' : '') +
+      '<button class="btn small" id="mistake-goto-bank" type="button">去题库加错题</button>' +
+      '<button class="btn small" id="mistake-goto-scan" type="button">拍照扫描加错题</button>' +
+    '</div>' +
+    '<div class="mistake-layout">' +
+      '<aside class="mistake-folders">' +
+        '<div class="mistake-pane-title">文件夹</div>' +
+        mistakeFolderTreeHtml() +
+      '</aside>' +
+      '<section class="mistake-items">' +
+        '<div class="mistake-list-head"><strong>' + esc(title) + '</strong><span class="muted small">' + items.length + ' 道题</span></div>' +
+        (items.length ? items.map((item) =>
+          '<article class="mistake-card">' +
+            '<div class="mistake-thumb"' + (item.has_image ? ' data-mistake-img="' + item.id + '"' : '') + '>' +
+              (item.has_image ? '<span class="spinner"></span>' : '<span class="muted small">无图</span>') +
+            '</div>' +
+            '<div class="mistake-body">' +
+              '<div class="mistake-title">' + esc(item.title || '错题') + '</div>' +
+              '<div class="muted small">' + esc(item.kind_label || item.kind || '') + '</div>' +
+              '<div class="mistake-question">' + esc((item.question_text || '').slice(0, 180) || '（无文字，查看图片）') + '</div>' +
+              '<div class="chips">' +
+                '<button class="btn small" data-mistake-open="' + item.id + '" type="button">查看</button>' +
+                '<button class="btn small" data-mistake-move="' + item.id + '" type="button">移动</button>' +
+                '<button class="btn small" data-mistake-rel="' + item.id + '" type="button">关系</button>' +
+                '<button class="btn small ghost" data-mistake-del="' + item.id + '" type="button">移出</button>' +
+              '</div>' +
+            '</div>' +
+          '</article>'
+        ).join('') : '<div class="empty">这个文件夹里还没有错题。可以从题库加入，或拍照扫描新题。</div>') +
+      '</section>' +
+    '</div>';
+  $$('[data-mfolder]', body).forEach((btn) => {
+    btn.onclick = async () => {
+      mistakeState.selectedFolder = btn.dataset.mfolder;
+      await refreshMistakesView();
+    };
+  });
+  const newFolder = $('#mistake-new-folder');
+  if (newFolder) newFolder.onclick = async () => {
+    const name = await openInputModal('新建文件夹', '文件夹名称');
+    if (!name) return;
+    const parent = numeric ? Number(selected) : null;
+    try {
+      const r = await api('/api/mistakes/folders', { method: 'POST', body: { name, parent_id: parent } });
+      if (r && r.folder) mistakeState.selectedFolder = String(r.folder.id);
+      await refreshMistakesView();
+    } catch (e) { toast('新建文件夹失败：' + (e.message || e), 'error'); }
+  };
+  const rename = $('#mistake-rename-folder');
+  if (rename) rename.onclick = async () => {
+    if (!current) return;
+    const name = await openInputModal('重命名文件夹', '文件夹名称', current.name);
+    if (!name) return;
+    try {
+      await api('/api/mistakes/folders/' + current.id, { method: 'PATCH', body: { name } });
+      await refreshMistakesView();
+    } catch (e) { toast('重命名失败：' + (e.message || e), 'error'); }
+  };
+  const delFolder = $('#mistake-delete-folder');
+  if (delFolder) delFolder.onclick = async () => {
+    if (!current) return;
+    if (!confirm('删除文件夹“' + current.name + '”？里面的题目和子文件夹会移到上一级，不会删除题卡。')) return;
+    try {
+      await api('/api/mistakes/folders/' + current.id, { method: 'DELETE' });
+      mistakeState.selectedFolder = 'all';
+      await refreshMistakesView();
+    } catch (e) { toast('删除文件夹失败：' + (e.message || e), 'error'); }
+  };
+  const toBank = $('#mistake-goto-bank');
+  if (toBank) toBank.onclick = () => showView('bank');
+  const toScan = $('#mistake-goto-scan');
+  if (toScan) toScan.onclick = () => showView('scan');
+  $$('[data-mistake-img]', body).forEach((box) => {
+    const id = Number(box.dataset.mistakeImg);
+    fetchAuthBlobUrl('/api/mistakes/items/' + id + '/image')
+      .then((url) => { box.innerHTML = '<img src="' + url + '" alt="错题快照">'; })
+      .catch(() => { box.innerHTML = '<span class="muted small">图片不可用</span>'; });
+  });
+  $$('[data-mistake-open]', body).forEach((btn) => { btn.onclick = () => openMistakeDetailModal(btn.dataset.mistakeOpen); });
+  $$('[data-mistake-move]', body).forEach((btn) => {
+    btn.onclick = () => {
+      const item = items.find((x) => String(x.id) === String(btn.dataset.mistakeMove));
+      openMistakeFolderModal({ title: '移动到文件夹', itemId: btn.dataset.mistakeMove, currentFolderId: item ? item.folder_id : null });
+    };
+  });
+  $$('[data-mistake-rel]', body).forEach((btn) => { btn.onclick = () => openRelationModal('item', btn.dataset.mistakeRel); });
+  $$('[data-mistake-del]', body).forEach((btn) => {
+    btn.onclick = async () => {
+      if (!confirm('从错题集移出这道题？题库里的题卡不会删除。')) return;
+      try {
+        await api('/api/mistakes/items/' + Number(btn.dataset.mistakeDel), { method: 'DELETE' });
+        await refreshMistakesView();
+      } catch (e) { toast('移出失败：' + (e.message || e), 'error'); }
+    };
+  });
+}
+
+function ensureGraphPositions() {
+  const nodes = mistakeState.graph.nodes || [];
+  const pos = mistakeState.positions;
+  nodes.forEach((node, idx) => {
+    if (!pos[node.id]) {
+      const angle = (idx / Math.max(1, nodes.length)) * Math.PI * 2;
+      pos[node.id] = { x: 500 + 300 * Math.cos(angle), y: 350 + 220 * Math.sin(angle) };
+    }
+  });
+}
+
+function layoutGraph() {
+  const nodes = mistakeState.graph.nodes || [];
+  const edges = mistakeState.graph.edges || [];
+  if (!nodes.length) return;
+  const pos = mistakeState.positions;
+  const point = (id) => pos[id] || { x: 500, y: 350 };
+  for (let iter = 0; iter < 120; iter++) {
+    const force = {};
+    nodes.forEach((n) => { force[n.id] = { x: 0, y: 0 }; });
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i], b = nodes[j];
+        const pa = point(a.id), pb = point(b.id);
+        let dx = pa.x - pb.x, dy = pa.y - pb.y;
+        let dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const push = 14000 / (dist * dist);
+        dx /= dist; dy /= dist;
+        force[a.id].x += dx * push; force[a.id].y += dy * push;
+        force[b.id].x -= dx * push; force[b.id].y -= dy * push;
+      }
+    }
+    edges.forEach((e) => {
+      const pa = point(e.source), pb = point(e.target);
+      let dx = pb.x - pa.x, dy = pb.y - pa.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      const pull = (dist - 190) * 0.008;
+      dx /= dist; dy /= dist;
+      force[e.source].x += dx * pull; force[e.source].y += dy * pull;
+      force[e.target].x -= dx * pull; force[e.target].y -= dy * pull;
+    });
+    nodes.forEach((n) => {
+      const p = pos[n.id];
+      p.x = Math.max(80, Math.min(920, p.x + force[n.id].x + (500 - p.x) * 0.002));
+      p.y = Math.max(60, Math.min(640, p.y + force[n.id].y + (350 - p.y) * 0.002));
+    });
+  }
+}
+
+function renderGraphSvg() {
+  const container = $('#mistake-graph');
+  if (!container) return;
+  let svg = $('#mistake-graph-svg');
+  if (!svg) {
+    container.innerHTML = '<svg id="mistake-graph-svg" viewBox="0 0 1000 700" xmlns="http://www.w3.org/2000/svg"></svg>';
+    svg = $('#mistake-graph-svg');
+    bindGraphDrag(svg);
+  }
+  const nodes = mistakeState.graph.nodes || [];
+  const edges = mistakeState.graph.edges || [];
+  const pos = mistakeState.positions;
+  const nodeMap = {};
+  nodes.forEach((n) => { nodeMap[n.id] = n; });
+  let html = '<defs><marker id="mistake-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+    '<path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"></path></marker></defs><g class="graph-edges">';
+  edges.forEach((e) => {
+    const pa = pos[e.source], pb = pos[e.target];
+    if (!pa || !pb) return;
+    html += '<line x1="' + pa.x + '" y1="' + pa.y + '" x2="' + pb.x + '" y2="' + pb.y + '" marker-end="url(#mistake-arrow)"></line>';
+    if (e.label) {
+      html += '<text class="graph-edge-label" x="' + ((pa.x + pb.x) / 2) + '" y="' + ((pa.y + pb.y) / 2 - 6) + '">' + esc(e.label) + '</text>';
+    }
+  });
+  html += '</g><g class="graph-nodes">';
+  nodes.forEach((n) => {
+    const p = pos[n.id];
+    if (!p) return;
+    const label = (n.label || '').length > 11 ? (n.label || '').slice(0, 11) + '…' : (n.label || '');
+    const w = 150, h = 52;
+    html += '<g class="graph-node ' + (n.type === 'folder' ? 'folder' : 'item') + '" data-graph-node="' + esc(n.id) + '" transform="translate(' + p.x + ',' + p.y + ')">' +
+      '<rect x="' + (-w / 2) + '" y="' + (-h / 2) + '" width="' + w + '" height="' + h + '" rx="' + (n.type === 'folder' ? 20 : 10) + '"></rect>' +
+      '<text x="0" y="-2" text-anchor="middle">' + esc(label) + '</text>' +
+      '<text class="graph-node-sub" x="0" y="14" text-anchor="middle">' + esc((n.type === 'folder' ? '📁 ' : '') + (n.subtitle || '')) + '</text>' +
+    '</g>';
+  });
+  html += '</g>';
+  svg.innerHTML = html;
+}
+
+function bindGraphDrag(svg) {
+  if (!svg || svg.dataset.bound === '1') return;
+  svg.dataset.bound = '1';
+  const point = (ev) => {
+    const rect = svg.getBoundingClientRect();
+    return {
+      x: (ev.clientX - rect.left) / Math.max(1, rect.width) * 1000,
+      y: (ev.clientY - rect.top) / Math.max(1, rect.height) * 700,
+    };
+  };
+  svg.addEventListener('pointerdown', (ev) => {
+    const group = ev.target.closest && ev.target.closest('[data-graph-node]');
+    if (!group) return;
+    const id = group.dataset.graphNode;
+    const p = mistakeState.positions[id];
+    if (!p) return;
+    const cur = point(ev);
+    mistakeState.drag = { id, dx: p.x - cur.x, dy: p.y - cur.y, pointerId: ev.pointerId };
+    svg.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  });
+  svg.addEventListener('pointermove', (ev) => {
+    const drag = mistakeState.drag;
+    if (!drag || drag.pointerId !== ev.pointerId) return;
+    const cur = point(ev);
+    mistakeState.positions[drag.id] = {
+      x: Math.max(80, Math.min(920, cur.x + drag.dx)),
+      y: Math.max(60, Math.min(640, cur.y + drag.dy)),
+    };
+    renderGraphSvg();
+  });
+  const end = (ev) => {
+    if (mistakeState.drag && mistakeState.drag.pointerId === ev.pointerId) mistakeState.drag = null;
+  };
+  svg.addEventListener('pointerup', end);
+  svg.addEventListener('pointercancel', end);
+}
+
+async function renderMistakeGraphBody() {
+  const body = $('#mistake-body');
+  if (!body) return;
+  body.innerHTML = '<div class="empty"><span class="spinner"></span>加载关系图…</div>';
+  let graph;
+  try { graph = await api('/api/mistakes/graph'); } catch (e) {
+    body.innerHTML = '<div class="card"><div class="notice red">加载关系图失败：' + esc(e.message || e) + '</div></div>';
+    return;
+  }
+  mistakeState.graph = { nodes: graph.nodes || [], edges: graph.edges || [] };
+  const nodes = mistakeState.graph.nodes;
+  const edges = mistakeState.graph.edges;
+  if (!nodes.length) {
+    body.innerHTML = '<div class="card"><div class="empty">还没有错题或文件夹。先加入错题，再建立关系。</div></div>';
+    return;
+  }
+  const key = nodes.map((n) => n.id).sort().join('|');
+  if (mistakeState.graphKey !== key) {
+    mistakeState.graphKey = key;
+    mistakeState.positions = {};
+    ensureGraphPositions();
+    layoutGraph();
+  }
+  const nodeOptions = nodes.map((n) => '<option value="' + esc(n.id) + '">' + esc((n.type === 'folder' ? '📁 ' : '📄 ') + n.label) + '</option>').join('');
+  const nodeMap = {};
+  nodes.forEach((n) => { nodeMap[n.id] = n; });
+  const relationRows = edges.map((e) => {
+    const s = nodeMap[e.source], t = nodeMap[e.target];
+    return '<div class="mistake-relation-row">' +
+      '<span>' + esc(s ? s.label : e.source) + ' → ' + esc(t ? t.label : e.target) + (e.label ? ' · ' + esc(e.label) : '') + '</span>' +
+      '<button class="btn small ghost" data-graph-del="' + e.id + '" type="button">删除</button></div>';
+  }).join('');
+  body.innerHTML =
+    '<div class="card">' +
+      '<div class="chips">' +
+        '<select id="graph-source">' + nodeOptions + '</select>' +
+        '<span class="muted small">→</span>' +
+        '<select id="graph-target">' + nodeOptions + '</select>' +
+        '<input id="graph-label" type="text" maxlength="60" placeholder="关系名称，如：同类 / 前置">' +
+        '<button class="btn small primary" id="graph-add" type="button">添加关系</button>' +
+      '</div>' +
+      '<p class="muted small">可以连接错题、文件夹到任意其他节点；拖动节点可调整布局。</p>' +
+      '<div class="mistake-graph" id="mistake-graph"></div>' +
+      '<div class="chips">' +
+        '<button class="btn small" id="graph-refresh" type="button">刷新</button>' +
+        '<button class="btn small ghost" id="graph-reset" type="button">重置节点位置</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h3>关系列表</h3>' + (relationRows || '<div class="muted small">还没有关系。可以用上面的表单创建。</div>') + '</div>';
+  renderGraphSvg();
+  const targetSelect = $('#graph-target');
+  if (targetSelect && targetSelect.options.length > 1) targetSelect.selectedIndex = 1;
+  $('#graph-add').onclick = async () => {
+    const source = String($('#graph-source').value || '').split(':');
+    const target = String($('#graph-target').value || '').split(':');
+    if (source.length !== 2 || target.length !== 2) return;
+    try {
+      await api('/api/mistakes/relations', {
+        method: 'POST',
+        body: {
+          source_type: source[0], source_id: Number(source[1]),
+          target_type: target[0], target_id: Number(target[1]),
+          label: $('#graph-label').value.trim(),
+        },
+      });
+      await refreshMistakesView();
+    } catch (e) { toast('添加关系失败：' + (e.message || e), 'error'); }
+  };
+  $('#graph-refresh').onclick = () => refreshMistakesView();
+  $('#graph-reset').onclick = () => {
+    mistakeState.positions = {};
+    ensureGraphPositions();
+    layoutGraph();
+    renderGraphSvg();
+  };
+  $$('[data-graph-del]', body).forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await api('/api/mistakes/relations/' + Number(btn.dataset.graphDel), { method: 'DELETE' });
+        await refreshMistakesView();
+      } catch (e) { toast('删除关系失败：' + (e.message || e), 'error'); }
+    };
+  });
+}
+
+async function renderMistakePage() {
+  const root = $('#mistake-root');
+  if (!root) return;
+  root.innerHTML =
+    '<div class="page-head"><div><h2>错题集</h2>' +
+      '<div class="sub">像文件管理器一样分文件夹；可把任何错题或文件夹连成关系图。</div></div>' +
+      '<div class="chips">' +
+        '<button class="btn small' + (mistakeState.tab === 'files' ? ' primary' : '') + '" id="mistake-tab-files" type="button">文件夹</button>' +
+        '<button class="btn small' + (mistakeState.tab === 'graph' ? ' primary' : '') + '" id="mistake-tab-graph" type="button">关系图</button>' +
+      '</div>' +
+    '</div>' +
+    '<div id="mistake-body"></div>';
+  $('#mistake-tab-files').onclick = async () => { mistakeState.tab = 'files'; await renderMistakePage(); };
+  $('#mistake-tab-graph').onclick = async () => { mistakeState.tab = 'graph'; await renderMistakePage(); };
+  if (mistakeState.tab === 'graph') await renderMistakeGraphBody();
+  else renderMistakeFilesBody();
+}
+
+async function refreshMistakesView() {
+  if (state.view !== 'mistakes') return;
+  await loadMistakeData();
+  await renderMistakePage();
+}
+
+async function viewMistakes() {
+  const main = $('#main');
+  main.innerHTML = '<div id="mistake-root"><div class="empty"><span class="spinner"></span>加载错题集…</div></div>';
+  try {
+    await loadMistakeData();
+    await renderMistakePage();
+  } catch (e) {
+    main.innerHTML = '<div class="card"><div class="notice red">加载错题集失败：' + esc(e.message || e) + '</div></div>';
+  }
+}
+
 /* ============================================================ 启动 */
 const VIEWS = {
   dashboard: viewDashboard,
   points: viewPoints,
   bank: viewBank,
+  scan: viewScan,
+  mistakes: viewMistakes,
   quiz: viewQuiz,
   analysis: viewAnalysis,
   plan: viewPlan,
@@ -6149,6 +7123,17 @@ async function init() {
   initVoiceInput();
   bindPlanFileDrop();
   bindBankFileDrop();
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('[data-mistake-add]') : null;
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openMistakeFolderModal({
+      title: '加入错题集',
+      kind: btn.dataset.mistakeKind || 'bank',
+      refId: btn.dataset.mistakeAdd || '',
+    });
+  });
   const params = new URLSearchParams(location.search);
   const ref = params.get('ref');
   if (ref) {
