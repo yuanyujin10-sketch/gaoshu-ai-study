@@ -15,8 +15,8 @@ android {
         applicationId = "com.viberteach.gaoshu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 17
-        versionName = "0.10.6"
+        versionCode = 19
+        versionName = "0.11.0"
         ndk {
             abiFilters += listOf(targetAbi)
         }
