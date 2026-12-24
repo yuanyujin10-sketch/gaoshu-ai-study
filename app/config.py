@@ -62,7 +62,9 @@ if PACK_DIR:
     MD_DIR = PACK_DIR / "source" if (PACK_DIR / "source").is_dir() else (BASE_DIR / "AI炼化")
 else:
     CONTENT_DATA_DIR = DATA_DIR
-    MD_DIR = BASE_DIR / "AI炼化"
+    MD_DIR = DATA_DIR / "AI炼化" if (DATA_DIR / "AI炼化").is_dir() else (BASE_DIR / "AI炼化")
+PACK_UPDATE_URL = os.environ.get("GAOSHU_PACK_UPDATE_URL") or "https://viberteach.com/static/updates/latest.json"
+PACK_BASE_URL = os.environ.get("GAOSHU_PACK_BASE_URL") or "https://viberteach.com/static/packs/gaoshu-tongji-7"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 DB_PATH = DATA_DIR / "app.db"

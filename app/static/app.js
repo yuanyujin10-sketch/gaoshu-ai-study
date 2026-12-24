@@ -669,7 +669,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.6';
+const APP_VERSION = '1.1.7';
 
 function newAISessionId() {
   try {
@@ -1519,6 +1519,7 @@ const NAV = [
 ];
 const SETTINGS_NAV = [
   { id: 'key', label: '我的 API Key', icon: '🔑' },
+  { id: 'pack', label: '教材包', icon: '📦' },
   { id: 'account', label: '账号与设备', icon: '👤' },
   // 邀请与反馈、管理后台不在 Windows 本地学生端展示；账号/邀请/管理由主机侧独立工具负责。
 ];
@@ -1566,6 +1567,7 @@ const VIEW_LABELS = {
   lectures: '速成课',
   mock: '模拟卷生成',
   key: '我的 API Key',
+  pack: '教材包',
   account: '账号与设备',
   billing: '邀请与反馈',
   admin: '管理后台',
@@ -5842,6 +5844,67 @@ function bindBankFileDrop() {
   document.addEventListener('dragend', () => setOverlay(false));
 }
 
+async function viewPack() {
+  const main = $('#main');
+  main.innerHTML = '<div class="empty"><span class="spinner"></span>正在检查教材包…</div>';
+  let st;
+  try {
+    st = await api('/api/pack/status');
+  } catch (e) {
+    main.innerHTML = '<div class="page-head"><div><h2>教材包</h2><div class="sub">只更新教材内容，不重新下载软件本体。</div></div></div>' +
+      '<div class="card"><div class="notice red">检查教材包失败：' + esc(e.message || e) + '</div>' +
+      '<button class="btn" id="btn-pack-refresh" type="button">重试</button></div>';
+    const retry = $('#btn-pack-refresh');
+    if (retry) retry.onclick = () => viewPack();
+    return;
+  }
+  const mb = (n) => (Number(n || 0) / 1048576).toFixed(1) + ' MB';
+  const version = st.remote_version || '未知';
+  const changed = Number(st.changed_files || 0);
+  const changedText = changed ? ('需要下载 ' + changed + ' 个变化文件，约 ' + mb(st.download_bytes)) : '当前内容已是最新';
+  main.innerHTML =
+    '<div class="page-head"><div><h2>教材包</h2>' +
+      '<div class="sub">教材包更新只下载变化的题库、知识点、课图和讲义，不需要重新下载完整软件。</div></div></div>' +
+    '<div class="card">' +
+      '<h3>当前教材包</h3>' +
+      '<div class="grid cols-2">' +
+        '<div><strong>版本</strong><div class="muted small">远端 ' + esc(version) + (st.installed_version ? '，上次更新 ' + esc(st.installed_version) : '') + '</div></div>' +
+        '<div><strong>状态</strong><div class="muted small">' + esc(changedText) + '</div></div>' +
+      '</div>' +
+      (st.active_pack ? '<p class="muted small">当前使用外部 pack：' + esc(st.active_pack) + '</p>' : '<p class="muted small">当前使用内置内容；更新内容会写入本机数据目录，不会改软件本体。</p>') +
+      '<div class="chips" style="margin-top:12px">' +
+        '<button class="btn primary" id="btn-pack-update" type="button" ' + (changed ? '' : 'disabled') + '>更新教材包</button>' +
+        '<button class="btn" id="btn-pack-refresh" type="button">重新检查</button>' +
+      '</div>' +
+      '<div id="pack-msg" style="margin-top:10px"></div>' +
+    '</div>' +
+    '<div class="card"><h3>说明</h3><p class="muted small">题库、知识点、页图、速成讲义等放进了独立的教材包。' +
+      '以后这些内容变化只更新变化文件；AI 老师、界面、Python 引擎等软件本体变化仍然需要完整安装包。' +
+      '更新完成后重新打开软件即可生效。</p></div>';
+  $('#btn-pack-refresh').onclick = () => viewPack();
+  $('#btn-pack-update').onclick = async () => {
+    const btn = $('#btn-pack-update');
+    const msg = $('#pack-msg');
+    if (btn) { btn.disabled = true; btn.textContent = '正在更新…'; }
+    if (msg) msg.innerHTML = '<div class="notice">正在下载并校验变化的教材文件，请不要关闭软件…</div>';
+    try {
+      const r = await api('/api/pack/update', { method: 'POST' });
+      if (r && r.ok) {
+        if (msg) msg.innerHTML = '<div class="notice green">' + esc(r.message || '教材包更新完成') +
+          (r.updated ? '（' + esc(String(r.updated)) + ' 个文件，' + esc(mb(r.bytes)) + '）' : '') + '</div>';
+        if (r.updated) setTimeout(() => { location.reload(); }, 1500);
+        else viewPack();
+      } else {
+        if (msg) msg.innerHTML = '<div class="notice red">' + esc((r && (r.message || r.error)) || '更新失败') + '</div>';
+        if (btn) { btn.disabled = false; btn.textContent = '更新教材包'; }
+      }
+    } catch (e) {
+      if (msg) msg.innerHTML = '<div class="notice red">更新失败：' + esc(e.message || e) + '</div>';
+      if (btn) { btn.disabled = false; btn.textContent = '更新教材包'; }
+    }
+  };
+}
+
 /* ============================================================ 启动 */
 const VIEWS = {
   dashboard: viewDashboard,
@@ -5854,6 +5917,7 @@ const VIEWS = {
   mock: viewMock,
   lectures: viewLectures,
   key: viewKey,
+  pack: viewPack,
   account: viewAccount,
   billing: viewBilling,
   admin: viewAdmin,
