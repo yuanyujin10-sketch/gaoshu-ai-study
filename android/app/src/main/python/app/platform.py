@@ -26,7 +26,7 @@ from .security import (
 )
 from .utils import add_days_iso, now_iso
 
-APP_VERSION = "0.13.0"
+APP_VERSION = "0.13.1"
 PLATFORM_NAME = "android-local"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff]{2,32}$")
 

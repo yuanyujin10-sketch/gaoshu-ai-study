@@ -16,14 +16,15 @@ APK 可以在 Android 上启动 Python FastAPI 服务并用 WebView 打开真实
 - 本轮只验证了 arm64-v8a 真机；x86_64 构建选项保留但未在本轮实际运行
 
 当前正式发行 APK：
-`dist/GaoshuAI-Android-0.13.0-release.apk`
+`dist/GaoshuAI-Android-0.13.1-release.apk`
 - 包名：`com.viberteach.gaoshu`
-- 版本：`0.13.0`（versionCode 22）
+- 版本：`0.13.1`（versionCode 23）
 - ABI：arm64-v8a；`-PtargetAbi=x86_64` 的模拟器构建选项保留但未验证
-- 官网下载页：`https://viberteach.com/static/intro/android-0.13.0.html`
-- 官网直链：`https://viberteach.com/downloads/GaoshuAI-Android-0.13.0-release.apk`
-- 大小：354,663,335 字节；SHA-256：`2C8F7F45D34E683AC77F5FD538790D174A01393D1FBC5CFE26B2928D7D41FA94`
-- 0.13.0 新增：切题行清洗和题号前缀拆分；题框“调整框”四角拖拽、默认不选中、全选/全不选；自定义题库与错题集合并为“自定义题集”；题库/抽题/模拟卷的来源按自定义题集细分并全选；模拟卷支持带解析的自定义题集来源。
+- 官网下载页：`https://viberteach.com/static/intro/android-0.13.1.html`
+- 官网直链：`https://viberteach.com/downloads/GaoshuAI-Android-0.13.1-release.apk`
+- 大小：354,663,335 字节；SHA-256：`F5EF1964AD0A10FEC1DF0B8C475183202887618790AC63B746F1992275C00922`
+- 0.13.1 新增：手动框选撤回/反撤回（新建、平移、拖角调整、删除，最多 80 步）；点框选中后可拖动平移；选中框顶部“删除框”和列表“删除”均进入历史。
+- 0.13.0 已有：切题行清洗和题号前缀拆分；题框“调整框”四角拖拽、默认不选中、全选/全不选；自定义题库与错题集合并为“自定义题集”；题库/抽题/模拟卷的来源按自定义题集细分并全选；模拟卷支持带解析的自定义题集来源。
 - 0.12.x 已有：手动纸张四角/旋转、OCR 行四角点、斜框透视拉平、扫描异步请求保护；0.11.0 起支持教材包独立增量更新；本轮保留。
 - 签名：本机正式 release 签名（v2/v3；证书 `CN=Gaoshu AI`）；签名文件和密码不提交 Git
 - 大小说明：包含题卡截图、教材/习题页图、ML Kit OCR 模型、Vosk 中文语音模型及原生运行库

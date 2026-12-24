@@ -752,7 +752,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '0.13.0';
+const APP_VERSION = '0.13.1';
 
 function newAISessionId() {
   try {
@@ -6351,6 +6351,103 @@ function scanSelectedCount(r) {
   return (r.autoBoxes || []).filter((b) => b.selected).length;
 }
 
+function scanManualClone(boxes) {
+  return (boxes || []).map((b) => ({
+    x0: Number(b.x0), y0: Number(b.y0), x1: Number(b.x1), y1: Number(b.y1),
+    text: b.text || '', title: b.title || '',
+  }));
+}
+
+function scanManualSnapshot(r) {
+  return scanManualClone(r && r.manualBoxes);
+}
+
+function scanManualSame(a, b) {
+  return JSON.stringify(a || []) === JSON.stringify(b || []);
+}
+
+function scanHistoryInit(r) {
+  if (!r) return;
+  if (!r.history || !Array.isArray(r.history.undo) || !Array.isArray(r.history.redo)) {
+    r.history = { undo: [], redo: [] };
+  }
+}
+
+function scanUpdateHistoryUi(r) {
+  if (!r) return;
+  scanHistoryInit(r);
+  const undo = $('#scan-undo');
+  const redo = $('#scan-redo');
+  if (undo) {
+    undo.disabled = !r.history.undo.length;
+    undo.title = r.history.undo.length ? '撤回上一步（可撤回 ' + r.history.undo.length + ' 步）' : '没有可撤回的操作';
+  }
+  if (redo) {
+    redo.disabled = !r.history.redo.length;
+    redo.title = r.history.redo.length ? '反撤回（可反撤回 ' + r.history.redo.length + ' 步）' : '没有可反撤回的操作';
+  }
+}
+
+function scanHistoryCommit(r, before) {
+  if (!r) return;
+  scanHistoryInit(r);
+  if (scanManualSame(before, scanManualSnapshot(r))) return;
+  r.history.undo.push(before);
+  if (r.history.undo.length > 80) r.history.undo.shift();
+  r.history.redo = [];
+  scanUpdateHistoryUi(r);
+}
+
+function scanHistoryRestore(r, snapshot) {
+  if (!r) return;
+  r.manualBoxes = scanManualClone(snapshot);
+  if (r.editing && r.editing.kind === 'manual' && r.editing.idx >= r.manualBoxes.length) {
+    r.editing = null;
+  }
+  renderScanOverlay();
+  renderScanBoxList();
+}
+
+function scanManualUndo(r) {
+  if (!r) return;
+  scanHistoryInit(r);
+  if (!r.history.undo.length) return;
+  const current = scanManualSnapshot(r);
+  const prev = r.history.undo.pop();
+  r.history.redo.push(current);
+  if (r.history.redo.length > 80) r.history.redo.shift();
+  scanHistoryRestore(r, prev);
+  scanUpdateHistoryUi(r);
+}
+
+function scanManualRedo(r) {
+  if (!r) return;
+  scanHistoryInit(r);
+  if (!r.history.redo.length) return;
+  const current = scanManualSnapshot(r);
+  const next = r.history.redo.pop();
+  r.history.undo.push(current);
+  if (r.history.undo.length > 80) r.history.undo.shift();
+  scanHistoryRestore(r, next);
+  scanUpdateHistoryUi(r);
+}
+
+function scanManualDelete(r, idx) {
+  if (!r) return;
+  const i = Number(idx);
+  if (!(i >= 0 && i < r.manualBoxes.length)) return;
+  const before = scanManualSnapshot(r);
+  r.manualBoxes.splice(i, 1);
+  if (r.editing && r.editing.kind === 'manual') {
+    if (r.editing.idx === i) r.editing = null;
+    else if (r.editing.idx > i) r.editing.idx -= 1;
+  }
+  scanHistoryCommit(r, before);
+  scanUpdateHistoryUi(r);
+  renderScanOverlay();
+  renderScanBoxList();
+}
+
 function scanBeginEdit(kind, idx) {
   if (!scanRuntime) return;
   scanRuntime.editing = { kind, idx: Number(idx) };
@@ -6384,7 +6481,9 @@ function scanEditOverlayHtml(active) {
       (Number(p.x || 0) * 100).toFixed(2) + '%;top:' +
       (Number(p.y || 0) * 100).toFixed(2) + '%;"></div>';
   });
-  html += '<div class="scan-edit-tip"><span>拖动四角调整</span>' +
+  const tip = active.kind === 'manual' ? '拖框体平移 · 拖四角调整' : '拖动四角调整';
+  html += '<div class="scan-edit-tip"><span>' + tip + '</span>' +
+    (active.kind === 'manual' ? '<button class="btn small danger" type="button" id="scan-edit-delete">删除框</button>' : '') +
     '<button class="btn small primary" type="button" id="scan-edit-done">完成</button></div>';
   return html;
 }
@@ -6437,6 +6536,15 @@ function renderScanOverlay() {
       renderScanBoxList();
     };
   }
+  const del = $('#scan-edit-delete', overlay);
+  if (del) {
+    del.onclick = (ev) => {
+      ev.stopPropagation();
+      if (!scanRuntime) return;
+      const activeBox = scanActiveBox(scanRuntime);
+      if (activeBox && activeBox.kind === 'manual') scanManualDelete(scanRuntime, activeBox.idx);
+    };
+  }
 }
 
 function renderScanBoxList() {
@@ -6474,7 +6582,7 @@ function renderScanBoxList() {
       btn.onclick = () => scanBeginEdit('auto', Number(btn.dataset.scanEdit));
     });
   } else {
-    box.innerHTML = '<div class="muted small">在图片上拖动手指/鼠标框出题目；每框一次会生成一道题卡。' +
+    box.innerHTML = '<div class="muted small">在图片空白处拖动可新建题框；点框选中后可拖动平移，拖四角调整，点删除可移除。' +
       (scanRuntime.manualBoxes.length ? ' 已框 ' + scanRuntime.manualBoxes.length + ' 道。' : '') + '</div>' +
       (scanRuntime.manualBoxes.length ? scanRuntime.manualBoxes.map((item, idx) => {
         const editing = scanRuntime.editing && scanRuntime.editing.kind === 'manual' && scanRuntime.editing.idx === idx;
@@ -6487,32 +6595,26 @@ function renderScanBoxList() {
       btn.onclick = () => scanBeginEdit('manual', Number(btn.dataset.scanEditManual));
     });
     $$('[data-scan-remove-manual]', box).forEach((btn) => {
-      btn.onclick = () => {
-        const idx = Number(btn.dataset.scanRemoveManual);
-        scanRuntime.manualBoxes.splice(idx, 1);
-        if (scanRuntime.editing && scanRuntime.editing.kind === 'manual' && scanRuntime.editing.idx === idx) {
-          scanRuntime.editing = null;
-        }
-        renderScanOverlay();
-        renderScanBoxList();
-      };
+      btn.onclick = () => scanManualDelete(scanRuntime, Number(btn.dataset.scanRemoveManual));
     });
   }
   const countEl = $('#scan-selected-count');
   if (countEl) countEl.textContent = '已选 ' + scanSelectedCount(scanRuntime) + ' 道';
+  scanUpdateHistoryUi(scanRuntime);
 }
 
 async function renderScanReview() {
   const review = $('#scan-review');
   if (!review || !scanRuntime) return;
   const r = scanRuntime;
+  scanHistoryInit(r);
   const folderOptions = '<option value="0">未分类（根目录）</option>' +
     (r.folders || []).map((f) => '<option value="' + f.id + '">' + esc(f.path) + '</option>').join('');
   review.innerHTML =
     '<div class="card">' +
       '<div class="scan-mode-head">' +
         '<div><strong>扫描档 ' + esc(String(r.width)) + ' × ' + esc(String(r.height)) + '</strong>' +
-        '<div class="muted small">自动切题会沿文字行生成斜框并拉平；默认不选中，点框/列表选择，或点全选。手动框选可自行裁定每道题的范围。拍歪时可点“调整纸张/旋转”拖四角重新拉平。AI 辅助：' + (r.useAi ? '开启' : '关闭') + '</div></div>' +
+        '<div class="muted small">自动切题会沿文字行生成斜框并拉平；默认不选中，点框/列表选择，或点全选。手动框选可自行裁定每道题的范围，点框选中后可拖动平移，支持撤回/反撤回。拍歪时可点“调整纸张/旋转”拖四角重新拉平。AI 辅助：' + (r.useAi ? '开启' : '关闭') + '</div></div>' +
         '<div class="chips">' +
           '<button class="btn small" id="scan-adjust-paper" type="button">调整纸张/旋转</button>' +
           '<button class="btn small" id="scan-again" type="button">重新扫描</button>' +
@@ -6525,7 +6627,9 @@ async function renderScanReview() {
           ? '<button class="btn small" id="scan-select-all" type="button">全选</button>' +
             '<button class="btn small" id="scan-clear-all" type="button">全不选</button>' +
             '<span class="muted small" id="scan-selected-count" style="align-self:center">已选 ' + scanSelectedCount(r) + ' 道</span>'
-          : '') +
+          : '<button class="btn small" id="scan-undo" type="button" disabled title="撤回上一步">↶ 撤回</button>' +
+            '<button class="btn small" id="scan-redo" type="button" disabled title="反撤回">↷ 反撤回</button>' +
+            '<span class="muted small" style="align-self:center">选中框后可拖动平移或删除</span>') +
       '</div>' +
       '<div id="scan-page-wrap" class="scan-page-wrap" style="aspect-ratio:' + r.width + ' / ' + r.height + ';">' +
         '<img id="scan-page-img" src="' + r.pageUrl + '" alt="扫描档">' +
@@ -6550,6 +6654,11 @@ async function renderScanReview() {
     '</div>';
   $('#scan-mode-auto').onclick = () => { r.mode = 'auto'; r.editing = null; renderScanReview(); };
   $('#scan-mode-manual').onclick = () => { r.mode = 'manual'; r.editing = null; renderScanReview(); };
+  const undoBtn = $('#scan-undo');
+  const redoBtn = $('#scan-redo');
+  if (undoBtn) undoBtn.onclick = () => scanManualUndo(r);
+  if (redoBtn) redoBtn.onclick = () => scanManualRedo(r);
+  scanUpdateHistoryUi(r);
   const selectAllBtn = $('#scan-select-all');
   const clearAllBtn = $('#scan-clear-all');
   if (selectAllBtn) {
@@ -6764,6 +6873,7 @@ async function applyPaperCorners() {
     scanRuntime.candidates = res.candidates || [];
     scanRuntime.autoBoxes = scanAutoBoxesFromCandidates(scanRuntime.candidates);
     scanRuntime.manualBoxes = [];
+    scanRuntime.history = { undo: [], redo: [] };
     scanRuntime.editing = null;
     scanRuntime.mode = scanRuntime.autoBoxes.length ? 'auto' : 'manual';
     setScanStatus('已按调整后的四角重新拉平并 OCR，请确认切题范围。');
@@ -6830,6 +6940,7 @@ function bindScanDrawing() {
   overlay.dataset.bound = '1';
   let draft = null;
   let editDrag = null;
+  let moveDrag = null;
   const point = (ev) => {
     const rect = overlay.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -6839,18 +6950,46 @@ function bindScanDrawing() {
     };
   };
   overlay.addEventListener('pointerdown', (ev) => {
+    if (!scanRuntime) return;
     const handle = ev.target.closest ? ev.target.closest('[data-edit-handle]') : null;
-    if (handle && scanRuntime && scanRuntime.editing) {
-      editDrag = { idx: Number(handle.dataset.editHandle), id: ev.pointerId };
+    if (handle && scanRuntime.editing) {
+      editDrag = {
+        idx: Number(handle.dataset.editHandle),
+        id: ev.pointerId,
+        before: scanRuntime.mode === 'manual' ? scanManualSnapshot(scanRuntime) : null,
+      };
       try { overlay.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
       ev.preventDefault();
       ev.stopPropagation();
       return;
     }
     if (ev.target.closest && ev.target.closest('button')) return;
-    if (!scanRuntime || scanRuntime.mode !== 'manual' || scanRuntime.editing) return;
+    if (scanRuntime.mode !== 'manual') return;
     const p = point(ev);
     if (!p) return;
+    const boxEl = ev.target.closest ? ev.target.closest('[data-manual-box]') : null;
+    if (boxEl) {
+      const idx = Number(boxEl.dataset.manualBox);
+      const box = scanRuntime.manualBoxes[idx];
+      if (!box) return;
+      const before = scanManualSnapshot(scanRuntime);
+      try { overlay.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      scanRuntime.editing = { kind: 'manual', idx };
+      renderScanOverlay();
+      renderScanBoxList();
+      moveDrag = {
+        idx,
+        id: ev.pointerId,
+        start: p,
+        startBox: { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 },
+        before,
+        moved: false,
+      };
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    if (scanRuntime.editing) return;
     draft = { start: p, id: ev.pointerId };
     overlay.setPointerCapture(ev.pointerId);
     ev.preventDefault();
@@ -6864,6 +7003,30 @@ function bindScanDrawing() {
       if (!p) return;
       scanEditCorner(active, editDrag.idx, p);
       scanUpdateEditDom(active);
+      ev.preventDefault();
+      return;
+    }
+    if (moveDrag) {
+      if (ev.pointerId !== moveDrag.id || !scanRuntime || scanRuntime.mode !== 'manual') return;
+      const p = point(ev);
+      if (!p) return;
+      if (!moveDrag.moved) {
+        const dist = Math.hypot(p.x - moveDrag.start.x, p.y - moveDrag.start.y);
+        if (dist < 0.004) return;
+        moveDrag.moved = true;
+      }
+      const box = scanRuntime.manualBoxes[moveDrag.idx];
+      if (!box) return;
+      const w = moveDrag.startBox.x1 - moveDrag.startBox.x0;
+      const h = moveDrag.startBox.y1 - moveDrag.startBox.y0;
+      const x0 = Math.max(0, Math.min(1 - w, moveDrag.startBox.x0 + (p.x - moveDrag.start.x)));
+      const y0 = Math.max(0, Math.min(1 - h, moveDrag.startBox.y0 + (p.y - moveDrag.start.y)));
+      box.x0 = x0;
+      box.y0 = y0;
+      box.x1 = x0 + w;
+      box.y1 = y0 + h;
+      const active = scanActiveBox(scanRuntime);
+      if (active) scanUpdateEditDom(active);
       ev.preventDefault();
       return;
     }
@@ -6884,7 +7047,22 @@ function bindScanDrawing() {
   overlay.addEventListener('pointerup', (ev) => {
     if (editDrag) {
       if (ev.pointerId !== editDrag.id) return;
+      const drag = editDrag;
       editDrag = null;
+      if (scanRuntime && scanRuntime.mode === 'manual' && drag.before) {
+        scanHistoryCommit(scanRuntime, drag.before);
+      }
+      renderScanOverlay();
+      renderScanBoxList();
+      return;
+    }
+    if (moveDrag) {
+      if (ev.pointerId !== moveDrag.id) return;
+      const drag = moveDrag;
+      moveDrag = null;
+      if (scanRuntime && scanRuntime.mode === 'manual' && drag.moved) {
+        scanHistoryCommit(scanRuntime, drag.before);
+      }
       renderScanOverlay();
       renderScanBoxList();
       return;
@@ -6903,15 +7081,31 @@ function bindScanDrawing() {
       toast('一次最多框选 60 道题', 'error');
       return;
     }
+    const before = scanManualSnapshot(scanRuntime);
     scanRuntime.manualBoxes.push({ x0, y0, x1, y1, text: '', title: '手动框' + (scanRuntime.manualBoxes.length + 1) });
+    scanHistoryCommit(scanRuntime, before);
     renderScanOverlay();
     renderScanBoxList();
   });
   overlay.addEventListener('pointercancel', () => {
+    let restored = false;
+    if (editDrag && scanRuntime && scanRuntime.mode === 'manual' && editDrag.before) {
+      scanHistoryRestore(scanRuntime, editDrag.before);
+      restored = true;
+    }
+    if (moveDrag && scanRuntime && moveDrag.before) {
+      scanHistoryRestore(scanRuntime, moveDrag.before);
+      restored = true;
+    }
     editDrag = null;
+    moveDrag = null;
     draft = null;
     const el = overlay.querySelector('[data-scan-draft]');
     if (el) el.remove();
+    if (!restored && scanRuntime) {
+      renderScanOverlay();
+      renderScanBoxList();
+    }
   });
 }
 
@@ -6958,6 +7152,7 @@ async function scanPrepareFile(file, filename) {
       autoCorners: scanCornerCopy(initialCorners),
       rotation: Number(r.rotation || 0),
       manualBoxes: [],
+      history: { undo: [], redo: [] },
       editing: null,
       mode: (r.candidates || []).length ? 'auto' : 'manual',
       folders,

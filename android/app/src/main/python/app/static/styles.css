@@ -537,7 +537,8 @@ body.cs-open:not(.ai-open) .ai-fab { right: calc(var(--ai-width) + 20px); bottom
 .scan-overlay.auto-mode .scan-quad { touch-action: pan-y; }
 .scan-box { position: absolute; box-sizing: border-box; border: 2px solid rgba(37, 99, 235, .75); background: rgba(37, 99, 235, .12); border-radius: 4px; }
 .scan-box.auto { pointer-events: auto; cursor: pointer; }
-.scan-box.manual { pointer-events: none; }
+.scan-box.manual { pointer-events: auto; cursor: move; }
+.scan-box.manual.editing { z-index: 3; }
 .scan-box.selected { border-color: #16a34a; background: rgba(22, 163, 74, .16); }
 .scan-box:not(.selected):not(.manual) { border-style: dashed; border-color: rgba(100, 116, 139, .8); background: rgba(100, 116, 139, .08); }
 .scan-box.draft { border: 2px dashed #f59e0b; background: rgba(245, 158, 11, .12); pointer-events: none; }
