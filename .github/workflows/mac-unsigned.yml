@@ -13,9 +13,10 @@ permissions:
 
 jobs:
   mac:
-    # 2026-12 鍏嶈垂 macOS runner 鏈夊閲忔帓闃熼棶棰橈紙arm64 鍜?macOS 15 intel 閮藉嚭鐜拌繃鎺掗槦
-    # 15 鍒嗛挓鍚庤鍙栨秷锛夈€傝繖閲屽彧鐢宠涓€涓?macOS runner锛屾祴璇曞拰涓や釜鏋舵瀯鐨勬瀯寤洪『搴忔墽琛岋紝
-    # 骞跺皾璇?macOS 26 intel 闀滃儚锛涘鏋滀粛鎺掗槦锛屽彲绋嶅悗閲嶈窇鍚屼竴涓?workflow銆?    runs-on: macos-26-intel
+    # 2026-12 免费 macOS runner 有容量排队问题（arm64 和 macOS 15 intel 都出现过排队
+    # 15 分钟后被取消）。这里只申请一个 macOS runner，测试和两个架构的构建顺序执行，
+    # 并尝试 macOS 26 intel 镜像；如果仍排队，可稍后重跑同一个 workflow。
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +46,9 @@ jobs:
             .build/mac/x86_64/*.manifest.json
           if-no-files-found: error
           retention-days: 30
-      # arm64 鍦?Intel runner 涓婁氦鍙夌粍瑁咃紙2026-12 鍏嶈垂 arm64 runner 缁忓父鍙栦笉鍒版満鍣級銆?      # 璇ユ楠や笉杩愯 arm64 鍘熺敓 smoke test锛泋86_64 姝ラ宸茶繍琛屽悓涓€鍚庣銆俶anifest 浼氭爣璁般€?      - name: Build arm64 unsigned DMG (cross)
+      # arm64 在 Intel runner 上交叉组装（2026-12 免费 arm64 runner 经常取不到机器）。
+      # 该步骤不运行 arm64 原生 smoke test；x86_64 步骤已运行同一后端。manifest 会标记。
+      - name: Build arm64 unsigned DMG (cross)
         env:
           VERSION: "1.1.5"
           BUILD_NUMBER: ${{ github.run_number }}
@@ -86,7 +89,7 @@ jobs:
             gh release upload "$TAG" release-assets/* --clobber
           else
             gh release create "$TAG" release-assets/* \
-              --title "楂樻暟 AI 瀛︿範鍖?macOS 鏈叕璇佺増 $TAG" \
+              --title "高数 AI 学习包 macOS 未公证版 $TAG" \
               --notes-file mac/release-notes.md \
               --prerelease
           fi
