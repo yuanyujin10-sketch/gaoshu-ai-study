@@ -35,8 +35,9 @@ def test_no_share_registration_and_every_launch_update_prompt():
 
 
 def test_version_and_panel_css():
-    assert "const APP_VERSION = '1.1.6';" in APP_JS
-    assert "1.1.6" in (ROOT / "desktop" / "app.csproj").read_text(encoding="utf-8")
+    assert "const APP_VERSION = '1.1.7';" in APP_JS
+    assert "const UI_VERSION = '1.1.7';" in APP_JS
+    assert "1.1.7" in (ROOT / "desktop" / "app.csproj").read_text(encoding="utf-8")
     desktop_config = (ROOT / "desktop" / "desktop-config.json").read_text(encoding="utf-8-sig")
     assert "http://127.0.0.1:8000/" in desktop_config
     assert '"auto_start_local": true' in desktop_config

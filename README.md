@@ -13,19 +13,20 @@
 4. 账号由主机账号服务管理：Windows 本地版学生端只接受普通学生账号，**管理员由独立管理员工具创建，不在学生端产生管理员**。本地版首次使用按登录页提示到主机账号服务注册；注册成功后会自动弹出「粘贴 DeepSeek API Key」的引导：**只填一个 Key 就能用**——软件自动把文字模型和视觉模型都设为 `deepseek-flash`（一个 Key 同时支持对话和拍照搜题）；不想配也可以先点「先跳过」。
 5. 以后想换服务商/模型：左下角「设置 → 我的 API Key」→「快速配置」或展开「高级设置」（OpenAI 兼容）。没有 Key 的话，可先双击 `一键配置API.cmd`（前置助手），再回网页点「一键导入」。
 
-### Windows 本地版（v1.1.6 已构建；官网下载已指向 1.1.6 离线安装器）
+### Windows 本地版（v1.1.7 已构建；官网下载已指向 1.1.7 离线安装器）
 
 - 目标：用户下载后在本地独立运行，题库/知识库/教材随包安装，用户数据与 API Key 保存在本机；只有账号握手、注册、公告更新和用户主动反馈会联网。
-- v1.1.6 小更新：暂时隐藏全局「🎤 语音输入」悬浮按钮；后端语音接口、Vosk 模型、Windows 原生语音桥接和前端初始化代码保留，后续可恢复。版本号、桌面 exe、安装器和更新清单同步到 `1.1.6`。
+- v1.1.7 更新：教材包内容支持按文件增量更新；界面静态资源支持独立热更新和回滚，只下载变化的文件，不再为改几行界面重新下载 456MB 引擎。引擎（C# 外壳、Python 运行时/后端、原生依赖）仍需要通过完整安装器升级。
+- v1.1.6 小更新：暂时隐藏全局「🎤 语音输入」悬浮按钮；后端语音接口、Vosk 模型、Windows 原生语音桥接和前端初始化代码保留，后续可恢复。
 - v1.1.5 已同步 Android 0.10.6：AI 面板拖动/双角缩放/最大化/双击回右侧停靠、去掉快捷提示词、视口收缩后恢复原尺寸；侧栏增加打赏和推荐；Windows 注册不再要求 3 位分享；每次启动检查更新，有新版每次提示，无新版短暂提示已是最新。历史本机账号已用 `tools\sync_local_accounts.py` 迁移，当前本机 7/7 已映射。
-- 当前源码版本为 v1.1.6。主下载为完整离线安装器 `dist\GaoshuAI-Setup-Offline-1.1.6.exe`（456,688,344 字节，安装过程不联网，支持目录选择、覆盖更新和卸载，SHA-256 `2CC9F514ADC39C1038C774332B7F6A090E49396317A1E6180E95D6AEB32D3354`），安装教程：`https://viberteach.com/static/intro/install-help.html`；完整包 `dist\GaoshuAI-Windows-Local-1.1.6.zip`（492,644,494 字节，SHA-256 `3C5FC8C59E88A67442D4B363AF05BCBF752D8C6BC0CE759A22781AAC5B8FD342`）作手动备用；官网 `/intro`、`/download/windows` 和 `/api/client/update` 指向 1.1.6 离线安装器；Tunnel、DNS 未改；详见 [docs/本地版.md](docs/本地版.md)。
+- 当前源码版本为 v1.1.7。主下载为完整离线安装器 `dist\GaoshuAI-Setup-Offline-1.1.7.exe`（456,699,485 字节，安装过程不联网，支持目录选择、覆盖更新和卸载，SHA-256 `2764776E631EFD143F736EC65A45923AF3D61310E6B09F60079BD8498CCD85FD`），安装教程：`https://viberteach.com/static/intro/install-help.html`；完整包 `dist\GaoshuAI-Windows-Local-1.1.7.zip`（492,656,119 字节，SHA-256 `DB3E0EBF846D736B880B8B33C0DF9D9A192201FB3C0290D8335F8136C1CD98B2`）作手动备用；官网 `/intro`、`/download/windows` 和 `/api/client/update` 指向 1.1.7 离线安装器；Tunnel、DNS 未改；详见 [docs/本地版.md](docs/本地版.md)。
 - 每版发布前按 [发布前自测清单](docs/发布前自测清单.md) 走收口，并先运行 `tools/release_smoke.ps1` 做官网/Release 自动检查。
 - 包内自带 Python 运行时、后端和题库资源；桌面外壳自动启动 `127.0.0.1:8000`。账号、登录、注册、设备冲突、分享门槛和问卷只由主机账号服务裁决，本地不再自动创建 `local` 用户，也没有本地管理员。
 - 首次启动把初始题库资源复制到 `%LOCALAPPDATA%\GaoshuAI\data`，之后数据库、上传资料、API Key、学习日志都在该目录；旧 `local` 用户的数据只在本机绑定到第一个通过服务端认证的学生账号，不上传。
 - 服务端会话 token 和注册 Cookie 用 Windows DPAPI 保存；本地会话票据只在内存，页面不落盘服务器 token。用户密码不写入本机。
 - 软件左侧栏和网站 `/intro` 桌面侧均展示 QQ 群 617896063 二维码。
 - 本地启动会通过主站读取远端公告和版本信息；每次启动检查更新，有新版每次都弹窗，无新版短暂提示“当前已是最新版本”。反馈通过账号服务 `/api/feedback` 提交。
-- Windows 1.1.6 已构建并发布到官网；公开网站只保留介绍、下载、模块演示和 QQ 群，在线测试入口不对外。GitHub Release 未在本轮创建。
+- Windows 1.1.7 已构建并发布到官网；公开网站只保留介绍、下载、模块演示和 QQ 群，在线测试入口不对外。GitHub Release 未在本轮创建。
 - 详细架构、已验项和已知限制见 [docs/本地版.md](docs/本地版.md)。
 
 ### Windows 桌面版（远程入口 / 调试）
@@ -59,6 +60,8 @@
 | 介绍文章 / 分享落地页 | ✅ | 管理后台可直接编辑文章标题、副标题、封面、Markdown 正文、按钮、下载按钮、联系方式和分享描述；`/intro` 动态渲染，手机/电脑自适应；含软件界面截图、初衷/功能/创意点/需求说明；`/s/{邀请码}` 计数后跳转到文章；`/download/windows` 可下载桌面版 |
 | 学习日志 / 学习报告 | ✅ | 记录打开页面、学习动作、资料/计划/子窗口操作，以及 AI 老师 / AI 客服的完整问答内容；AI 面板有「历史」按钮可加载历史会话；「学习报告」页把日志和 AI 对话合并生成 Markdown 报告/笔记并可导出；管理后台可查看全部用户日志与 AI 对话日志 |
 | 语音输入 | ⏸️ | 1.1.6 起暂时隐藏全局「🎤 语音输入」悬浮按钮；后端 `/api/voice/transcribe`、Vosk 模型和 Windows 原生语音桥接代码保留，后续可恢复 |
+| 教材包增量更新 | ✅ | 1.1.7 起支持按文件校验/增量更新教材内容；服务端暂未发布独立教材包时显示“使用内置内容”，不重新下载引擎 |
+| 界面热更新 | ✅ | 1.1.7 起 UI 静态资源独立版本、按文件增量下载，写入用户数据目录的 overlay；账号页可检查更新和回滚；引擎本体仍需离线安装器升级 |
 | Windows 桌面版 | ✅ | `desktop/` WebView2 外壳（自带 .NET 运行时、WebView2 引导安装程序），可连接小主机或本地 `http://127.0.0.1:8000`；`build-desktop.cmd` 打包到 `dist/desktop` |
 | AI 助手面板 | ✅ | 全局右侧抽屉（约 1/3 宽），任意页面右下角「🤖 AI 老师」打开，只负责高数题目/知识点；**Enter 直接发送、Shift+Enter 换行**；AI 老师与 AI 客服可同时打开，默认右侧上下分屏，可拖动/缩放/双击恢复停靠；划选讲义/考点/资料分析文字 →「引用问 AI」提问（**公式以 TeX 源码自动计入引用，也可点击单个公式引用**）；**输入框可直接上传图片/截图（Ctrl+V 粘贴），也可以把左侧题卡拖进面板**；**截图快捷键 Alt+A（备用 Alt+Shift+A，页面在前台时）→ 浏览器屏幕共享授权 → 拖选区域 → 附到输入框**（Web 端无法注册系统级热键；Alt+A 与微信截图冲突时，改微信快捷键或改用备用键/截图后 Ctrl+V；非 localhost 的 HTTP 地址浏览器会禁用屏幕共享）；带当前页面上下文、最近对话历史和知识库检索；原独立「内置 AI 问答」页已移除 |
 | AI 客服 | ✅ | 独立的右下角「💬 AI 客服」悬浮窗（与 AI 老师分开），清楚各功能与位置，基于独立帮助文档回答软件的用法/配置/分享/问卷/报错问题；**无 API Key 时走离线关键词帮助**，有 Key 时用 AI 回答；抱怨/建议可点「反馈 / 申诉」→ AI 整理成结构化文档 → 提交给开发者（管理后台「反馈 / 申诉」，同时落盘 `data/support/ticket_*.md`，可导出 Markdown） |
@@ -75,7 +78,7 @@
 - `app/` — 后端（FastAPI + SQLite）与前端静态页面 `app/static/`
 - `AI炼化/` — 内置 AI 的三份 Markdown 资料
 - `skills/` — 内置 AI 的 skill 提示词（`内置AI.md`）与 AI 客服提示词（`客服.md`）
-- `tools/` — `build_kb.py` 构建知识库；`build_bank.py` 构建题库题卡（自动）；`build_crops.py` 生成题卡单题截图（`python tools/build_crops.py [--force] [--only id]`; 截图缓存在 `data/question_crops/`，缺失时接口也会按需生成）；`export_bank_coords.py` 导出 md 大小标题坐标表（`docs/题库坐标映射.md`）；`api_key_wizard.py` 一键 Key 助手；`manage.py` 管理 CLI
+- `tools/` — `build_kb.py` 构建知识库；`build_bank.py` 构建题库题卡（自动）；`build_crops.py` 生成题卡单题截图（`python tools/build_crops.py [--force] [--only id]`; 截图缓存在 `data/question_crops/`，缺失时接口也会按需生成）；`export_bank_coords.py` 导出 md 大小标题坐标表（`docs/题库坐标映射.md`）；`build_ui_manifest.py` 生成 UI 热更新清单和文件目录；`api_key_wizard.py` 一键 Key 助手；`manage.py` 管理 CLI
 - `tests/` — pytest 测试（`python -m pytest tests -q`）
 - `data/` — 运行数据（数据库、知识库缓存、加密密钥等），已 `.gitignore`
 - `docs/实现说明.md` — 实现、部署、配置与限制说明

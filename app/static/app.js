@@ -670,6 +670,7 @@ state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 const APP_VERSION = '1.1.7';
+const UI_VERSION = '1.1.7';
 
 function newAISessionId() {
   try {
@@ -980,6 +981,20 @@ function showNormalApp() {
   showView('dashboard');
   loadAIHistories();
   setTimeout(checkClientMessages, 1200);
+  setTimeout(checkUIUpdateNotice, 1600);
+}
+
+let uiNoticeChecked = false;
+
+async function checkUIUpdateNotice() {
+  if (!state.token || !state.user || uiNoticeChecked) return;
+  uiNoticeChecked = true;
+  try {
+    const st = await api('/api/client/ui/current');
+    if (st && st.ok && st.current_version && String(st.current_version) !== UI_VERSION) {
+      toast('界面已热更新到 ' + st.current_version + '，刷新页面后生效', 'success');
+    }
+  } catch (e) { /* 旧引擎或离线时忽略 */ }
 }
 
 function newerVersion(a, b) {
@@ -5232,6 +5247,18 @@ async function viewKey() {
 async function viewAccount() {
   const acc = await api('/api/account');
   state.account = acc;
+  let uiInfo = null;
+  try { uiInfo = await api('/api/client/ui/current'); } catch (e) { /* 旧引擎 */ }
+  const uiVersion = (uiInfo && uiInfo.current_version) || UI_VERSION;
+  const uiPrevious = (uiInfo && uiInfo.previous_version) || '';
+  const uiCard = '<div class="card"><h3>界面版本</h3>' +
+    '<div class="kv"><span>当前界面</span><span>' + esc(uiVersion) + '</span></div>' +
+    (uiPrevious ? '<div class="kv"><span>可回滚到</span><span>' + esc(uiPrevious) + '</span></div>' : '') +
+    '<p class="muted small">界面静态资源可以单独热更新，不需要重新下载完整安装包。</p>' +
+    '<div class="chips" style="margin-top:8px">' +
+      '<button class="btn small" id="btn-ui-check" type="button">检查界面更新</button>' +
+      (uiPrevious ? '<button class="btn small ghost" id="btn-ui-rollback" type="button">回滚界面</button>' : '') +
+    '</div><div id="ui-msg" class="muted small"></div></div>';
   const u = acc.user;
   const dev = acc.active_device || {};
   const planLine = u.is_admin ? '管理员' : '免费使用';
@@ -5258,6 +5285,7 @@ async function viewAccount() {
       '</div>' +
       passwordCard +
     '</div>' +
+    uiCard +
     '<div class="card"><h3>单设备登录说明</h3>' +
       '<p class="muted small">同一账号同时只能在一台设备登录。在另一台设备登录时，系统会提示并强制下线原设备。这样能防止账号被多人共用；请勿把账号密码或 API Key 转发给他人。</p>' +
       '<button class="btn danger" id="btn-account-logout">退出登录</button>' +
@@ -5276,6 +5304,47 @@ async function viewAccount() {
     const logoutPath = state.platformMode ? '/api/platform/logout' : '/api/auth/logout';
     try { await api(logoutPath, { method: 'POST' }); } catch (e) { /* 忽略 */ }
     logoutLocal();
+  };
+  const uiCheck = $('#btn-ui-check');
+  if (uiCheck) uiCheck.onclick = async () => {
+    uiCheck.disabled = true;
+    const msg = $('#ui-msg');
+    if (msg) msg.textContent = '正在检查并下载界面更新…';
+    try {
+      const r = await api('/api/client/ui/update', { method: 'POST' });
+      if (r && r.ok) {
+        if (r.updated) {
+          toast('界面更新完成，正在刷新…', 'success');
+          setTimeout(() => location.reload(), 800);
+        } else {
+          if (msg) msg.textContent = r.message || '当前界面已是最新版本';
+        }
+      } else {
+        if (msg) msg.textContent = (r && (r.message || r.error)) || '界面更新失败';
+      }
+    } catch (e) {
+      if (msg) msg.textContent = e.message || '界面更新失败';
+    }
+    uiCheck.disabled = false;
+  };
+  const uiRollback = $('#btn-ui-rollback');
+  if (uiRollback) uiRollback.onclick = async () => {
+    uiRollback.disabled = true;
+    try {
+      const r = await api('/api/client/ui/rollback', { method: 'POST' });
+      if (r && r.ok) {
+        toast('界面已回滚，正在刷新…', 'success');
+        setTimeout(() => location.reload(), 800);
+      } else {
+        const msg = $('#ui-msg');
+        if (msg) msg.textContent = (r && (r.message || r.error)) || '回滚界面失败';
+        uiRollback.disabled = false;
+      }
+    } catch (e) {
+      const msg = $('#ui-msg');
+      if (msg) msg.textContent = e.message || '回滚界面失败';
+      uiRollback.disabled = false;
+    }
   };
 }
 
@@ -5856,6 +5925,13 @@ async function viewPack() {
       '<button class="btn" id="btn-pack-refresh" type="button">重试</button></div>';
     const retry = $('#btn-pack-refresh');
     if (retry) retry.onclick = () => viewPack();
+    return;
+  }
+  if (st && st.no_pack) {
+    main.innerHTML =
+      '<div class="page-head"><div><h2>教材包</h2><div class="sub">只更新教材内容，不重新下载软件本体。</div></div></div>' +
+      '<div class="card"><div class="notice">' + esc(st.message || '服务端尚未发布独立教材包，当前使用内置内容。') + '</div>' +
+      '<p class="muted small">题库、知识点、页图、速成讲义等仍使用内置版本；服务端发布教材包后，这里会只下载变化的文件。</p></div>';
     return;
   }
   const mb = (n) => (Number(n || 0) / 1048576).toFixed(1) + ' MB';

@@ -66,6 +66,9 @@ else:
 PACK_UPDATE_URL = os.environ.get("GAOSHU_PACK_UPDATE_URL") or "https://viberteach.com/static/updates/latest.json"
 PACK_BASE_URL = os.environ.get("GAOSHU_PACK_BASE_URL") or "https://viberteach.com/static/packs/gaoshu-tongji-7"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+UI_ROOT = Path(os.environ.get("GAOSHU_UI_ROOT") or (DATA_DIR / "ui"))
+UI_UPDATE_URL = os.environ.get("GAOSHU_UI_UPDATE_URL") or "https://viberteach.com/static/updates/windows-ui.json"
+UI_AUTO_UPDATE = os.environ.get("GAOSHU_UI_AUTO_UPDATE", "1").lower() not in ("0", "false", "no", "off")
 
 DB_PATH = DATA_DIR / "app.db"
 KB_PATH = CONTENT_DATA_DIR / "kb.json"
