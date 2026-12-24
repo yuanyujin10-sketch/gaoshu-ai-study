@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 import os
+import platform as python_platform
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import platform as platform_module
 from ..db import connect
 from ..deps import admin_user
 from ..utils import now_iso
@@ -80,29 +80,52 @@ def _messages() -> dict:
 @router.get("/update")
 def check_update():
     if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
-        # 公告/更新仍由主站轻量接口提供；账号接口地址单独由 GAOSHU_PLATFORM_URL 控制。
         base_url = (os.environ.get("GAOSHU_UPDATE_URL") or "https://viberteach.com").rstrip("/")
-        try:
-            import httpx
+        import httpx
 
+        # 公告仍由主站统一提供；Mac 的版本信息固定读 Mac 专用清单，不消费 Windows 的 update。
+        host_data = {}
+        host_ok = False
+        try:
             resp = httpx.get(base_url + "/api/client/update", timeout=6)
-            if resp.status_code != 200:
-                return {"ok": False, "error": "平台暂时不可用"}
-            data = resp.json()
+            if resp.status_code == 200 and isinstance(resp.json(), dict):
+                host_data = resp.json()
+                host_ok = True
         except Exception:
-            return {"ok": False, "error": "暂时无法连接平台"}
-        # 主站更新清单目前只发布 Windows 安装器。Mac 第一版不消费 Windows 更新地址，
-        # 保留公告、隐藏更新提示，避免把 macOS 用户引向 Windows 安装器。
-        if platform_module.client_platform() == "macos-local":
-            if isinstance(data, dict):
-                data = dict(data)
-                data["update"] = {
-                    "version": platform_module.APP_VERSION,
-                    "download_url": "",
-                    "notes": "macOS 第一版暂不支持应用内自动更新",
-                    "mandatory": False,
+            pass
+
+        mac_update = {"version": "", "download_url": "", "notes": "", "mandatory": False}
+        mac_ok = False
+        try:
+            resp = httpx.get(base_url + "/static/updates/macos.json", timeout=6)
+            if resp.status_code == 200 and isinstance(resp.json(), dict):
+                data = resp.json()
+                mac_update = {
+                    "version": str(data.get("version") or "").strip()[:40],
+                    "download_url": str(data.get("download_url") or "").strip()[:800],
+                    "notes": str(data.get("notes") or "").strip()[:4000],
+                    "mandatory": bool(data.get("mandatory")),
                 }
-        return data
+                downloads = data.get("downloads")
+                if isinstance(downloads, dict):
+                    machine = python_platform.machine().lower()
+                    arch = "arm64" if machine in ("arm64", "aarch64") else "x86_64"
+                    direct = downloads.get(arch)
+                    if isinstance(direct, str) and direct.startswith(("https://", "http://")):
+                        mac_update["download_url"] = direct[:800]
+                mac_ok = True
+        except Exception:
+            pass
+
+        if not host_ok and not mac_ok:
+            return {"ok": False, "error": "暂时无法连接平台"}
+        announcement = host_data.get("announcement") if isinstance(host_data.get("announcement"), dict) else {}
+        return {
+            "ok": True,
+            "announcement": announcement,
+            "update": mac_update,
+            "server_time": now_iso(),
+        }
     return _messages()
 
 
