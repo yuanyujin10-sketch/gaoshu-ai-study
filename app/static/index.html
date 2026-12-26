@@ -44,6 +44,7 @@
       <label>用户名<input id="reg-username" autocomplete="off" required placeholder="2-32 位中文/字母/数字/下划线"></label>
       <label>密码<input id="reg-password" type="password" autocomplete="new-password" required placeholder="至少 6 位"></label>
       <label>邮箱（可选）<input id="reg-email" type="email" autocomplete="off"></label>
+      <label>手机号（可选，之后可短信验证）<input id="reg-phone" type="tel" autocomplete="off" placeholder="例如 13800138000"></label>
       <label>密保问题（用于找回密码）<input id="reg-question" autocomplete="off" placeholder="例如：你的小学叫什么？"></label>
       <label>密保答案<input id="reg-answer" autocomplete="off" placeholder="至少 2 个字符"></label>
       <label>邀请码（可选）<input id="reg-ref" autocomplete="off" placeholder="好友的邀请码，有 10% 欢迎减免"></label>
@@ -61,6 +62,21 @@
         <button type="submit" class="btn primary block">重置密码</button>
       </div>
       <div class="form-foot"><a href="#" id="link-back-login">← 返回登录</a></div>
+    </form>
+
+    <form id="phone-forgot-form" class="form hidden" autocomplete="off">
+      <p class="muted">先提交申请；管理员核实本人后，才会向已绑定的验证手机号发送 6 位重置验证码。</p>
+      <label>用户名<input id="phone-forgot-username" required></label>
+      <label>手机号<input id="phone-forgot-phone" type="tel" required placeholder="例如 13800138000"></label>
+      <button type="button" id="phone-forgot-request" class="btn block">提交找回申请</button>
+      <div id="phone-forgot-step2" class="hidden">
+        <p class="muted">管理员核实并发送后，在这里填写收到的验证码和新密码。</p>
+        <label>短信验证码<input id="phone-forgot-code" inputmode="numeric" maxlength="6" required placeholder="6 位数字"></label>
+        <label>新密码<input id="phone-forgot-newpass" type="password" required placeholder="至少 6 位"></label>
+        <button type="submit" class="btn primary block">重置密码</button>
+      </div>
+      <div id="phone-forgot-msg" class="muted small"></div>
+      <div class="form-foot"><a href="#" id="link-back-login-phone">← 返回登录</a></div>
     </form>
   </div>
 </div>

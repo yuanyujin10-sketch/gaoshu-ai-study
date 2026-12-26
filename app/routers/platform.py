@@ -1,10 +1,11 @@
 """本地版账号握手：只代理主机账号服务，不在本地保存密码。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import platform
+from ..deps import current_user
 
 router = APIRouter(prefix="/api/platform", tags=["platform"])
 
@@ -23,8 +24,30 @@ class RegisterIn(BaseModel):
     email: str | None = None
     recovery_question: str | None = None
     recovery_answer: str | None = None
+    phone: str | None = None
     device_id: str
     device_name: str | None = None
+
+
+class PasswordResetRequestIn(BaseModel):
+    username: str
+    phone: str
+
+
+class PasswordResetConfirmIn(BaseModel):
+    username: str
+    phone: str
+    code: str
+    new_password: str
+
+
+class PhoneSendIn(BaseModel):
+    phone: str
+
+
+class PhoneVerifyIn(BaseModel):
+    phone: str
+    code: str
 
 
 def _raise(err: platform.PlatformError) -> None:
@@ -92,6 +115,48 @@ def platform_login(payload: LoginIn):
     try:
         server_user = svc.login(payload.model_dump())
         return _finish_auth(server_user)
+    except platform.PlatformError as exc:
+        _raise(exc)
+
+
+@router.post("/password-reset/request")
+def platform_password_reset_request(payload: PasswordResetRequestIn):
+    try:
+        return platform.service().password_reset_request(payload.username, payload.phone)
+    except platform.PlatformError as exc:
+        _raise(exc)
+
+
+@router.post("/password-reset/confirm")
+def platform_password_reset_confirm(payload: PasswordResetConfirmIn):
+    try:
+        return platform.service().password_reset_confirm(
+            payload.username, payload.phone, payload.code, payload.new_password
+        )
+    except platform.PlatformError as exc:
+        _raise(exc)
+
+
+@router.get("/phone/status")
+def platform_phone_status(_user: dict = Depends(current_user)):
+    try:
+        return platform.service().phone_status()
+    except platform.PlatformError as exc:
+        _raise(exc)
+
+
+@router.post("/phone/send-code")
+def platform_phone_send(payload: PhoneSendIn, _user: dict = Depends(current_user)):
+    try:
+        return platform.service().phone_send_code(payload.phone)
+    except platform.PlatformError as exc:
+        _raise(exc)
+
+
+@router.post("/phone/verify")
+def platform_phone_verify(payload: PhoneVerifyIn, _user: dict = Depends(current_user)):
+    try:
+        return platform.service().phone_verify(payload.phone, payload.code)
     except platform.PlatformError as exc:
         _raise(exc)
 

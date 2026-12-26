@@ -647,6 +647,7 @@ const state = {
   account: null,
   providers: null,
   platformMode: false,
+  platformName: '',
 };
 
 function defaultQuizState() {
@@ -678,6 +679,7 @@ async function loadEngineVersion() {
   try {
     const b = await api('/api/platform/build');
     if (b && b.version) APP_VERSION = String(b.version);
+    if (b && b.platform) state.platformName = String(b.platform);
   } catch (e) { /* 旧后端没有 build 接口时保留兜底值 */ }
   engineVersionLoaded = true;
   return APP_VERSION;
@@ -917,6 +919,7 @@ function logoutLocal() {
   $('#login-form').classList.remove('hidden');
   $('#register-form').classList.add('hidden');
   $('#forgot-form').classList.add('hidden');
+  $('#phone-forgot-form').classList.add('hidden');
   $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
 }
 
@@ -1292,8 +1295,9 @@ function updateChip() {
 function clearAuthForms() {
   [
     'login-username', 'login-password',
-    'reg-username', 'reg-password', 'reg-email', 'reg-question', 'reg-answer', 'reg-ref',
+    'reg-username', 'reg-password', 'reg-email', 'reg-phone', 'reg-question', 'reg-answer', 'reg-ref',
     'forgot-username', 'forgot-answer', 'forgot-newpass',
+    'phone-forgot-username', 'phone-forgot-phone', 'phone-forgot-code', 'phone-forgot-newpass',
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -1303,6 +1307,10 @@ function clearAuthForms() {
   if (question) question.textContent = '';
   const step2 = document.getElementById('forgot-step2');
   if (step2) step2.classList.add('hidden');
+  const phoneStep2 = document.getElementById('phone-forgot-step2');
+  if (phoneStep2) phoneStep2.classList.add('hidden');
+  const phoneMsg = document.getElementById('phone-forgot-msg');
+  if (phoneMsg) phoneMsg.textContent = '';
 }
 
 function showPlatformAuth(message, unavailable) {
@@ -1312,14 +1320,16 @@ function showPlatformAuth(message, unavailable) {
   const login = $('#login-form');
   const reg = $('#register-form');
   const forgot = $('#forgot-form');
+  const phoneForgot = $('#phone-forgot-form');
   clearAuthForms();
   if (!auth) return;
   $('#app-view').classList.add('hidden');
   auth.classList.remove('hidden');
   if (reg) reg.classList.add('hidden');
   if (forgot) forgot.classList.add('hidden');
+  if (phoneForgot) phoneForgot.classList.add('hidden');
   const forgotLink = $('#link-forgot');
-  if (forgotLink) forgotLink.classList.toggle('hidden', !!state.platformMode);
+  if (forgotLink) forgotLink.classList.remove('hidden');
   if (tabs) tabs.classList.remove('hidden');
   if (tabs) $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
   if (login) login.classList.remove('hidden');
@@ -1349,6 +1359,10 @@ function showPlatformAuth(message, unavailable) {
 async function platformHandshake() {
   state.platformMode = true;
   try {
+    const b = await api('/api/platform/build');
+    if (b && b.platform) state.platformName = String(b.platform);
+  } catch (e) { /* build 接口不可用时保留空值 */ }
+  try {
     const s = await api('/api/platform/session');
     if (!s.server_available) {
       logoutLocal();
@@ -1372,8 +1386,10 @@ function platformShowRegisterForm() {
   const reg = $('#register-form');
   const login = $('#login-form');
   const forgot = $('#forgot-form');
+  const phoneForgot = $('#phone-forgot-form');
   if (login) login.classList.add('hidden');
   if (forgot) forgot.classList.add('hidden');
+  if (phoneForgot) phoneForgot.classList.add('hidden');
   if (reg) reg.classList.remove('hidden');
   const ref = $('#reg-ref');
   if (ref && ref.closest('label')) ref.closest('label').classList.add('hidden');
@@ -1394,6 +1410,7 @@ async function platformRegisterSubmit(ev) {
       email: $('#reg-email').value.trim() || null,
       recovery_question: $('#reg-question').value.trim() || null,
       recovery_answer: $('#reg-answer').value.trim() || null,
+      phone: $('#reg-phone').value.trim() || null,
       device_id: getDeviceId(),
       device_name: getDeviceName(),
     };
@@ -1411,6 +1428,7 @@ function bindAuth() {
       const name = tab.dataset.tab;
       $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
       $('#forgot-form').classList.add('hidden');
+      $('#phone-forgot-form').classList.add('hidden');
       if (state.platformMode && name === 'register') {
         $('#login-form').classList.add('hidden');
         $('#register-form').classList.add('hidden');
@@ -1461,6 +1479,7 @@ function bindAuth() {
       email: $('#reg-email').value.trim() || null,
       recovery_question: $('#reg-question').value.trim() || null,
       recovery_answer: $('#reg-answer').value.trim() || null,
+      phone: $('#reg-phone').value.trim() || null,
       referral_code: $('#reg-ref').value.trim() || null,
       device_id: getDeviceId(),
       device_name: getDeviceName(),
@@ -1479,14 +1498,63 @@ function bindAuth() {
     ev.preventDefault();
     $('#login-form').classList.add('hidden');
     $('#register-form').classList.add('hidden');
-    $('#forgot-form').classList.remove('hidden');
-    $('#forgot-step2').classList.add('hidden');
+    if (state.platformMode && state.platformName === 'windows-local') {
+      $('#forgot-form').classList.add('hidden');
+      $('#phone-forgot-form').classList.remove('hidden');
+      $('#phone-forgot-step2').classList.add('hidden');
+    } else {
+      $('#phone-forgot-form').classList.add('hidden');
+      $('#forgot-form').classList.remove('hidden');
+      $('#forgot-step2').classList.add('hidden');
+    }
   };
   $('#link-back-login').onclick = (ev) => {
     ev.preventDefault();
     $('#forgot-form').classList.add('hidden');
     $('#login-form').classList.remove('hidden');
     $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
+  };
+  $('#link-back-login-phone').onclick = (ev) => {
+    ev.preventDefault();
+    $('#phone-forgot-form').classList.add('hidden');
+    $('#login-form').classList.remove('hidden');
+    $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
+  };
+  $('#phone-forgot-request').onclick = async () => {
+    const msg = $('#phone-forgot-msg');
+    const username = $('#phone-forgot-username').value.trim();
+    const phone = $('#phone-forgot-phone').value.trim();
+    if (!username || !phone) { if (msg) msg.textContent = '请填写用户名和手机号'; return; }
+    if (msg) msg.textContent = '正在提交申请…';
+    try {
+      const r = await api('/api/platform/password-reset/request', { method: 'POST', body: { username, phone } });
+      if (msg) msg.textContent = r.message || '申请已提交，请等待管理员核实';
+      $('#phone-forgot-step2').classList.remove('hidden');
+    } catch (e) {
+      if (msg) msg.textContent = e.message || '提交失败';
+    }
+  };
+  $('#phone-forgot-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const msg = $('#phone-forgot-msg');
+    try {
+      await api('/api/platform/password-reset/confirm', {
+        method: 'POST',
+        body: {
+          username: $('#phone-forgot-username').value.trim(),
+          phone: $('#phone-forgot-phone').value.trim(),
+          code: $('#phone-forgot-code').value.trim(),
+          new_password: $('#phone-forgot-newpass').value,
+        },
+      });
+      toast('密码已重置，请用新密码登录', 'success');
+      clearAuthForms();
+      $('#phone-forgot-form').classList.add('hidden');
+      $('#login-form').classList.remove('hidden');
+      $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
+    } catch (e) {
+      toast(e.message || '重置失败', 'error');
+    }
   };
   $('#forgot-load').onclick = async () => {
     const username = $('#forgot-username').value.trim();
@@ -5264,6 +5332,11 @@ async function viewAccount() {
   state.account = acc;
   let uiInfo = null;
   try { uiInfo = await api('/api/client/ui/current'); } catch (e) { /* 旧引擎 */ }
+  let phoneInfo = null;
+  const showPhoneBinding = state.platformMode && state.platformName === 'windows-local';
+  if (showPhoneBinding) {
+    try { phoneInfo = await api('/api/platform/phone/status'); } catch (e) { phoneInfo = { error: e.message || '手机号状态暂不可用' }; }
+  }
   const uiVersion = (uiInfo && uiInfo.current_version) || UI_VERSION;
   const uiPrevious = (uiInfo && uiInfo.previous_version) || '';
   const uiCard = '<div class="card"><h3>界面版本</h3>' +
@@ -5277,6 +5350,25 @@ async function viewAccount() {
   const u = acc.user;
   const dev = acc.active_device || {};
   const planLine = u.is_admin ? '管理员' : '免费使用';
+  const phoneStatus = phoneInfo && phoneInfo.phone_masked
+    ? (phoneInfo.phone_verified ? '已验证：' + phoneInfo.phone_masked : '已填写，未验证：' + phoneInfo.phone_masked)
+    : '未绑定';
+  const phoneCard = showPhoneBinding
+    ? '<div class="card"><h3>手机号与找回密码</h3>' +
+        '<div class="kv"><span>当前状态</span><span>' + esc(phoneStatus) + '</span></div>' +
+        (phoneInfo && phoneInfo.error ? '<div class="notice red">' + esc(phoneInfo.error) + '</div>' : '') +
+        '<p class="muted small">绑定手机号需要短信验证。手机号只用于身份核实和密码找回，界面只显示脱敏号码。</p>' +
+        '<form id="phone-bind-form">' +
+          '<label>手机号<input id="bind-phone" type="tel" autocomplete="off" placeholder="例如 13800138000"></label>' +
+          '<button type="button" class="btn" id="btn-phone-send">发送验证码</button>' +
+          '<div id="phone-code-row" class="hidden" style="margin-top:10px">' +
+            '<label>短信验证码<input id="bind-code" inputmode="numeric" maxlength="6" placeholder="6 位数字"></label>' +
+            '<button type="submit" class="btn primary">验证并绑定</button>' +
+          '</div>' +
+        '</form>' +
+        '<p class="muted small" style="margin-top:8px">忘记密码时，请在登录页点「忘记密码」，先提交申请，由管理员核实后发送重置验证码。</p>' +
+      '</div>'
+    : '';
   const passwordCard = state.platformMode
     ? '<div class="card"><h3>账号密码</h3><p class="muted small">账号、密码和授权由主机账号服务管理，Windows 与 Android 共用该账号服务，本机不保存密码。</p>' +
         '<p class="muted small" style="margin-top:8px">早期版本创建的“仅本机”旧账号如果尚未迁移，无法直接在其他设备登录。请使用管理员提供的迁移工具同步；迁移前本机学习数据仍保留，但跨端登录会失败。</p></div>'
@@ -5300,6 +5392,7 @@ async function viewAccount() {
       '</div>' +
       passwordCard +
     '</div>' +
+    phoneCard +
     uiCard +
     '<div class="card"><h3>单设备登录说明</h3>' +
       '<p class="muted small">同一账号同时只能在一台设备登录。在另一台设备登录时，系统会提示并强制下线原设备。这样能防止账号被多人共用；请勿把账号密码或 API Key 转发给他人。</p>' +
@@ -5315,6 +5408,29 @@ async function viewAccount() {
       $('#pwd-new').value = '';
     } catch (e) { toast(e.message, 'error'); }
   };
+  const phoneForm = $('#phone-bind-form');
+  if (phoneForm) {
+    $('#btn-phone-send').onclick = async () => {
+      const phone = $('#bind-phone').value.trim();
+      if (!phone) { toast('请填写手机号', 'error'); return; }
+      try {
+        const r = await api('/api/platform/phone/send-code', { method: 'POST', body: { phone } });
+        toast(r.message || '验证码已发送', 'success');
+        $('#phone-code-row').classList.remove('hidden');
+      } catch (e) { toast(e.message || '发送失败', 'error'); }
+    };
+    phoneForm.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const phone = $('#bind-phone').value.trim();
+      const code = $('#bind-code').value.trim();
+      if (!phone || !code) { toast('请填写手机号和验证码', 'error'); return; }
+      try {
+        const r = await api('/api/platform/phone/verify', { method: 'POST', body: { phone, code } });
+        toast(r.message || '手机号绑定成功', 'success');
+        await viewAccount();
+      } catch (e) { toast(e.message || '验证失败', 'error'); }
+    };
+  }
   $('#btn-account-logout').onclick = async () => {
     const logoutPath = state.platformMode ? '/api/platform/logout' : '/api/auth/logout';
     try { await api(logoutPath, { method: 'POST' }); } catch (e) { /* 忽略 */ }

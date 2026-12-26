@@ -248,6 +248,53 @@ class PlatformService:
                 pass
         self.store.clear_token()
 
+    def password_reset_request(self, username: str, phone: str) -> dict:
+        data, _ = self._request(
+            "POST", "/api/auth/password-reset/request",
+            json_body={"username": username, "phone": phone},
+        )
+        return data
+
+    def password_reset_confirm(self, username: str, phone: str, code: str, new_password: str) -> dict:
+        data, _ = self._request(
+            "POST", "/api/auth/password-reset/confirm",
+            json_body={
+                "username": username, "phone": phone, "code": code,
+                "new_password": new_password,
+            },
+        )
+        return data
+
+    def _service_token(self) -> str:
+        token = self.store.token()
+        if not token:
+            raise PlatformError("session_expired", "请先登录", 401)
+        return token
+
+    def phone_send_code(self, phone: str) -> dict:
+        data, _ = self._request(
+            "POST", "/api/account/phone/send-code",
+            json_body={"phone": phone}, token=self._service_token(),
+        )
+        return data
+
+    def phone_verify(self, phone: str, code: str) -> dict:
+        data, _ = self._request(
+            "POST", "/api/account/phone/verify",
+            json_body={"phone": phone, "code": code}, token=self._service_token(),
+        )
+        return data
+
+    def phone_status(self) -> dict:
+        user = self.me()
+        if not user:
+            raise PlatformError("session_expired", "请先登录", 401)
+        return {
+            "phone_masked": user.get("phone") or "",
+            "phone_verified": bool(user.get("phone_verified")),
+            "phone_verified_at": user.get("phone_verified_at"),
+        }
+
     @staticmethod
     def _client_registration_state() -> dict:
         """Windows 客户端不设分享前置；保留原接口形状，供旧前端平滑升级。"""
