@@ -1401,7 +1401,7 @@ function showPlatformAuth(message, unavailable) {
   if (reg) reg.classList.add('hidden');
   if (forgot) forgot.classList.add('hidden');
   const forgotLink = $('#link-forgot');
-  if (forgotLink) forgotLink.classList.toggle('hidden', !!state.platformMode);
+  if (forgotLink) forgotLink.classList.remove('hidden');
   if (tabs) tabs.classList.remove('hidden');
   if (tabs) $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
   if (login) login.classList.remove('hidden');
