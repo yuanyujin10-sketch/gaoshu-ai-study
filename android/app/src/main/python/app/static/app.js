@@ -1454,7 +1454,11 @@ function platformShowRegisterForm() {
   stopPlatformRegistrationPolling();
   const panel = $('#platform-reg-panel');
   const reg = $('#register-form');
+  const login = $('#login-form');
+  const forgot = $('#forgot-form');
   if (panel) panel.classList.add('hidden');
+  if (login) login.classList.add('hidden');
+  if (forgot) forgot.classList.add('hidden');
   if (reg) reg.classList.remove('hidden');
   const ref = $('#reg-ref');
   if (ref && ref.closest('label')) ref.closest('label').classList.add('hidden');
