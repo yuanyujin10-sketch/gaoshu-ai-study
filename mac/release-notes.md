@@ -16,7 +16,12 @@
 
 ## 下载文件
 
-构建完成后以 GitHub Release 实际文件名、大小和 SHA-256 为准。每个 DMG 旁有同名 `.sha256` 和 `.manifest.json`。
+- Apple Silicon (arm64)：`GaoshuAI-Mac-1.1.8-unsigned-arm64.dmg`（282,994,124 字节，约 270 MB）
+  - SHA-256：`746d43ec1c529fed98cd4ba37c7c9036eeb808138a52dd4284f2349e528ab9a7`
+- Intel (x86_64)：`GaoshuAI-Mac-1.1.8-unsigned-x86_64.dmg`（320,254,425 字节，约 305 MB）
+  - SHA-256：`1d412e1abded13d4dc1578dab8a3e74faf19233992b27041a9577f6cccc2bf2f`
+
+每个 DMG 旁有同名 `.sha256` 和 `.manifest.json`；GitHub Release：<https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/tag/mac-1.1.8>。
 
 ## 验证与限制
 

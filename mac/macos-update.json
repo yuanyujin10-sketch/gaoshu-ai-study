@@ -4,7 +4,7 @@
   "notes": "Mac 1.1.8：同步 Windows 1.1.8 的界面热更新、教材包增量更新、账号服务健康检查与登录表单修复。请按芯片下载对应 DMG。",
   "mandatory": false,
   "downloads": {
-    "arm64": "https://viberteach.com/downloads/GaoshuAI-Mac-1.1.5-unsigned-arm64-build11.dmg",
-    "x86_64": "https://viberteach.com/downloads/GaoshuAI-Mac-1.1.5-unsigned-x86_64-build11.dmg"
+    "arm64": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/mac-1.1.8/GaoshuAI-Mac-1.1.8-unsigned-arm64.dmg",
+    "x86_64": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/mac-1.1.8/GaoshuAI-Mac-1.1.8-unsigned-x86_64.dmg"
   }
 }
