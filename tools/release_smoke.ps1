@@ -1,4 +1,4 @@
-﻿param(
+param(
   [Parameter(Mandatory = $true)][string]$Version,
   [string]$ZipPath = "",
   [string]$ExpectedSha256 = "",
@@ -6,7 +6,8 @@
   [string]$HostBase = "https://viberteach.com",
   [string]$InstallerAsset = "",
   [string]$InstallerUrl = "",
-  [switch]$SkipGitHub
+  [switch]$SkipGitHub,
+  [switch]$SkipPayload
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,6 +53,9 @@ function Curl-Result {
 try {
   $base = $HostBase.TrimEnd("/")
   $expectedSetupUrl = if ($InstallerUrl) { $InstallerUrl.Trim() } else { "$base/downloads/$asset" }
+  # 更新弹窗统一走稳定的 latest 跳转，下载时拿当时最新安装包；
+  # 同时兼容还没有切换稳定链接的旧发布。
+  $stableUpdateUrl = "$base/download/windows"
 
   $intro = Web-Request "$base/intro"
   $introOk = $intro.Content.Contains($expectedSetupUrl)
@@ -66,8 +70,16 @@ try {
   Add-Result "官网 /download/windows" $redirectOk ("code=" + $redirect.Code + " location=" + $redirect.Location)
 
   $update = Web-Request "$base/api/client/update" | Select-Object -ExpandProperty Content | ConvertFrom-Json
-  $updateOk = ($update.update.version -eq $norm) -and ($update.update.download_url -eq $expectedSetupUrl)
+  $updateOk = ($update.update.version -eq $norm) -and (($update.update.download_url -eq $expectedSetupUrl) -or ($update.update.download_url -eq $stableUpdateUrl))
   Add-Result "官网 /api/client/update" $updateOk ("version=" + $update.update.version + " url=" + $update.update.download_url)
+
+  $uiLocalMetaPath = Join-Path $PSScriptRoot "..\app\static\ui-version.json"
+  $uiLocalAppPath = Join-Path $PSScriptRoot "..\app\static\app.js"
+  $uiLocalVersion = (Get-Content $uiLocalMetaPath -Raw | ConvertFrom-Json).version
+  $uiLocalHash = (Get-FileHash $uiLocalAppPath -Algorithm SHA256).Hash.ToLower()
+  $uiRemote = Web-Request "$base/static/updates/windows-ui.json" | Select-Object -ExpandProperty Content | ConvertFrom-Json
+  $uiOk = ($uiRemote.version -eq $uiLocalVersion) -and ($uiRemote.files.'app.js'.sha256.ToLower() -eq $uiLocalHash)
+  Add-Result "官网 windows-ui.json" $uiOk ("version=" + $uiRemote.version + " local=" + $uiLocalVersion + " app_sha=" + $uiRemote.files.'app.js'.sha256)
 
   $siteHealth = Web-Request "$base/api/health"
   Add-Result "网站 /api/health" ($siteHealth.StatusCode -eq 200) ("status=" + $siteHealth.StatusCode)
@@ -76,8 +88,10 @@ try {
   Add-Result "账号服务 /account-api/health" ($accountHealth.StatusCode -eq 200) ("status=" + $accountHealth.StatusCode)
   $hostSetup = Curl-Result $expectedSetupUrl -Head
   Add-Result "主机 Setup 资产" ($hostSetup.Code -eq "200") ("HTTP " + $hostSetup.Code)
-  $hostPayload = Curl-Result "$base/downloads/$payloadAsset" -Head
-  Add-Result "主机安装器载荷" ($hostPayload.Code -eq "200") ("HTTP " + $hostPayload.Code)
+  if (-not $SkipPayload) {
+    $hostPayload = Curl-Result "$base/downloads/$payloadAsset" -Head
+    Add-Result "主机安装器载荷" ($hostPayload.Code -eq "200") ("HTTP " + $hostPayload.Code)
+  }
 
   if (-not $SkipGitHub) {
     $gh = Curl-Result $repoAsset -Follow -Head

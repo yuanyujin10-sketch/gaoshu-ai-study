@@ -31,7 +31,7 @@ jobs:
         run: python -m pytest -q
       - name: Build x86_64 unsigned DMG
         env:
-          VERSION: "1.1.5"
+          VERSION: "1.1.8"
           BUILD_NUMBER: ${{ github.run_number }}
           TARGET_ARCH: x86_64
           HOST_PYTHON: python
@@ -50,7 +50,7 @@ jobs:
       # 该步骤不运行 arm64 原生 smoke test；x86_64 步骤已运行同一后端。manifest 会标记。
       - name: Build arm64 unsigned DMG (cross)
         env:
-          VERSION: "1.1.5"
+          VERSION: "1.1.8"
           BUILD_NUMBER: ${{ github.run_number }}
           TARGET_ARCH: arm64
           HOST_PYTHON: python

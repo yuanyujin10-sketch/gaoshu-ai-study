@@ -87,7 +87,7 @@ def test_local_build_identity(client):
     assert r.status_code == 200
     data = r.json()
     assert data["name"] == "gaoshu-ai-study"
-    assert data["version"] == "1.1.5"
+    assert data["version"] == "1.1.8"
 
 
 def test_platform_url_rejects_insecure_or_internal_port(monkeypatch, tmp_path):

@@ -1,7 +1,7 @@
 {
-  "version": "1.1.5",
+  "version": "1.1.8",
   "download_url": "https://viberteach.com/static/intro/mac.html",
-  "notes": "Mac 1.1.5：注册不再要求先分享给 3 位访客；加入 Mac 专用更新检测。请按芯片下载对应 DMG。",
+  "notes": "Mac 1.1.8：同步 Windows 1.1.8 的界面热更新、教材包增量更新、账号服务健康检查与登录表单修复。请按芯片下载对应 DMG。",
   "mandatory": false,
   "downloads": {
     "arm64": "https://viberteach.com/downloads/GaoshuAI-Mac-1.1.5-unsigned-arm64-build11.dmg",

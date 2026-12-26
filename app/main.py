@@ -10,10 +10,34 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import bank, kb
+from . import bank, kb, ui_update
 from .config import STATIC_DIR
 from .db import connect, init_db
-from .routers import access, account, activity as activity_router, admin, auth, bank as bank_router, billing, client_feedback, client_update, custom_bank, mock_exam, platform, preflight, share, site as site_router, study, support, voice
+from .routers import access, account, activity as activity_router, admin, auth, bank as bank_router, billing, client_feedback, client_ui, client_update, custom_bank, mock_exam, pack, platform, preflight, share, site as site_router, study, support, voice
+
+
+class _OverlayStaticFiles(StaticFiles):
+    """Serve the active UI overlay first, then the packaged static files."""
+
+    def lookup_path(self, path: str):
+        if path.startswith(("/", "\\")):
+            return "", None
+        for root in ui_update.static_roots():
+            directory = str(root)
+            joined_path = os.path.join(directory, path)
+            if self.follow_symlink:
+                full_path = os.path.abspath(joined_path)
+                base = os.path.abspath(directory)
+            else:
+                full_path = os.path.realpath(joined_path)
+                base = os.path.realpath(directory)
+            if os.path.commonpath([full_path, base]) != base:
+                continue
+            try:
+                return full_path, os.stat(full_path)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+        return "", None
 
 
 def _start_parent_watchdog() -> None:
@@ -51,6 +75,8 @@ async def lifespan(app: FastAPI):
             conn.commit()
     kb.ensure_kb()
     bank.ensure_bank()
+    if os.environ.get("GAOSHU_LOCAL_MODE") == "1":
+        ui_update.start_auto_update()
     yield
 
 
@@ -73,19 +99,21 @@ app.include_router(support.router)
 app.include_router(support.admin_router)
 app.include_router(platform.router)
 app.include_router(client_feedback.router)
+app.include_router(client_ui.router)
 app.include_router(client_update.router)
 app.include_router(client_update.admin_router)
 app.include_router(bank_router.router)
+app.include_router(pack.router)
 app.include_router(share.router)
 
 if STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    app.mount("/static", _OverlayStaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 @app.get("/")
 def index():
-    index_file = STATIC_DIR / "index.html"
-    if not index_file.exists():
+    index_file = ui_update.find_static_file("index.html")
+    if index_file is None:
         return {"message": "前端尚未构建，请查看 README"}
     return FileResponse(str(index_file))
 

@@ -25,12 +25,54 @@ def _load_dotenv() -> None:
 _load_dotenv()
 DATA_DIR = Path(os.environ.get("GAOSHU_DATA_DIR") or (BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-MD_DIR = BASE_DIR / "AI炼化"
+PACK_ROOT = Path(os.environ.get("GAOSHU_PACK_ROOT") or (DATA_DIR / "packs"))
+
+
+def _resolve_active_pack() -> Path | None:
+    """Resolve an explicitly installed textbook pack; fall back to bundled data when absent."""
+    candidates: list[Path] = []
+    explicit = os.environ.get("GAOSHU_PACK_DIR")
+    if explicit:
+        candidates.append(Path(explicit))
+    active_record = PACK_ROOT / "active.json"
+    if active_record.exists():
+        try:
+            record = json.loads(active_record.read_text(encoding="utf-8-sig"))
+            pack_id = str(record.get("id") or "").strip()
+            rel = str(record.get("path") or "").strip()
+            if rel:
+                candidates.append(Path(rel) if Path(rel).is_absolute() else PACK_ROOT / rel)
+            elif pack_id:
+                candidates.append(PACK_ROOT / pack_id)
+        except (OSError, ValueError, TypeError):
+            pass
+    for candidate in candidates:
+        try:
+            candidate = candidate.resolve()
+            if (candidate / "manifest.json").is_file() and (candidate / "data").is_dir():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+PACK_DIR = _resolve_active_pack()
+if PACK_DIR:
+    CONTENT_DATA_DIR = PACK_DIR / "data"
+    MD_DIR = PACK_DIR / "source" if (PACK_DIR / "source").is_dir() else (BASE_DIR / "AI炼化")
+else:
+    CONTENT_DATA_DIR = DATA_DIR
+    MD_DIR = DATA_DIR / "AI炼化" if (DATA_DIR / "AI炼化").is_dir() else (BASE_DIR / "AI炼化")
+PACK_UPDATE_URL = os.environ.get("GAOSHU_PACK_UPDATE_URL") or "https://viberteach.com/static/updates/latest.json"
+PACK_BASE_URL = os.environ.get("GAOSHU_PACK_BASE_URL") or "https://viberteach.com/static/packs/gaoshu-tongji-7"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+UI_ROOT = Path(os.environ.get("GAOSHU_UI_ROOT") or (DATA_DIR / "ui"))
+UI_UPDATE_URL = os.environ.get("GAOSHU_UI_UPDATE_URL") or "https://viberteach.com/static/updates/windows-ui.json"
+UI_AUTO_UPDATE = os.environ.get("GAOSHU_UI_AUTO_UPDATE", "1").lower() not in ("0", "false", "no", "off")
 
 DB_PATH = DATA_DIR / "app.db"
-KB_PATH = DATA_DIR / "kb.json"
-CHUNKS_PATH = DATA_DIR / "kb_chunks.json"
+KB_PATH = CONTENT_DATA_DIR / "kb.json"
+CHUNKS_PATH = CONTENT_DATA_DIR / "kb_chunks.json"
 PRICING_PATH = DATA_DIR / "pricing.json"
 SECRET_PATH = DATA_DIR / "secret.key"
 LOCAL_SETUP_PATH = DATA_DIR / "apikey_setup.json"

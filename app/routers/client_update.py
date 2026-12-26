@@ -17,9 +17,9 @@ admin_router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depe
 
 DEFAULT_ANNOUNCEMENT = {"id": "", "title": "", "body": "", "active": False}
 DEFAULT_UPDATE = {
-    "version": "1.0.2",
-    "download_url": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.0.2-local/GaoshuAI-Windows-Local-1.0.2.zip",
-    "notes": "高数 AI 学习包 Windows 本地版 v1.0.2",
+    "version": "1.1.8",
+    "download_url": "https://viberteach.com/download/windows",
+    "notes": "高数 AI 学习包 Windows 本地版 v1.1.8：修复首次连接账号服务超时导致的“账号服务暂时不可用”",
     "mandatory": False,
 }
 

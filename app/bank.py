@@ -19,7 +19,8 @@ from pathlib import Path
 
 from . import config, kb
 
-BANK_PATH = config.DATA_DIR / "question_bank.json"
+BANK_PATH = config.CONTENT_DATA_DIR / "question_bank.json"
+PAGE_CACHE_DIR = config.CONTENT_DATA_DIR / "page_cache"
 # PDFium 的页面渲染不是线程安全的；两个页请求并发时可能偶发失败。
 _PDF_RENDER_LOCK = threading.Lock()
 
@@ -556,7 +557,7 @@ def render_page(card_id: str) -> bytes | None:
     if not pdf:
         return None
     page_no = int(card["pdf_page"])
-    cache = config.DATA_DIR / "page_cache" / f"{card['type']}_{page_no}.png"
+    cache = PAGE_CACHE_DIR / f"{card['type']}_{page_no}.png"
     if cache.exists():
         return cache.read_bytes()
     try:
@@ -602,7 +603,7 @@ def render_source_page(kind: str, page_no: int, scale: float = 1.5) -> bytes | N
     pdf = _find_pdf(kind)
     if not pdf or page_no < 1:
         return None
-    cache = config.DATA_DIR / "page_cache" / f"source_{kind}_{page_no}.png"
+    cache = PAGE_CACHE_DIR / f"source_{kind}_{page_no}.png"
     if cache.exists():
         try:
             return cache.read_bytes()
@@ -643,7 +644,7 @@ def render_source_pages(kind: str, pages: list[int], cache_key: str, scale: floa
     pdf = _find_pdf(kind)
     if not pdf:
         return None
-    cache = config.DATA_DIR / "page_cache" / f"{cache_key}.png"
+    cache = PAGE_CACHE_DIR / f"{cache_key}.png"
     if cache.exists():
         try:
             return cache.read_bytes()

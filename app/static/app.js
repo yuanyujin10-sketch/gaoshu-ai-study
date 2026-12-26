@@ -1,4 +1,4 @@
-/* 高数 AI 学习包 · 前端 SPA（无构建依赖） */
+﻿/* 高数 AI 学习包 · 前端 SPA（无构建依赖） */
 'use strict';
 
 /* ============================================================ 基础工具 */
@@ -340,7 +340,9 @@ function copyText(text) {
   }
 }
 
-/* ============================================================ 全局语音输入（任何文本输入框 / 文本域 / 可编辑区） */
+/* ============================================================ 全局语音输入（2026-12-24 起 1.1.6 暂时隐藏悬浮入口）
+   按钮、WebView 桥接和后端语音识别逻辑仍然保留，后续恢复时放回 #voice-btn 即可。
+   当前 initVoiceInput 会因找不到按钮直接返回，不再注册语音监听。 */
 let voiceTarget = null;
 let voiceListening = false;
 let voiceBusy = false;
@@ -667,7 +669,19 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.5';
+let APP_VERSION = '1.1.8';
+const UI_VERSION = '1.1.7.2';
+let engineVersionLoaded = false;
+
+async function loadEngineVersion() {
+  if (engineVersionLoaded) return APP_VERSION;
+  try {
+    const b = await api('/api/platform/build');
+    if (b && b.version) APP_VERSION = String(b.version);
+  } catch (e) { /* 旧后端没有 build 接口时保留兜底值 */ }
+  engineVersionLoaded = true;
+  return APP_VERSION;
+}
 
 function newAISessionId() {
   try {
@@ -978,6 +992,20 @@ function showNormalApp() {
   showView('dashboard');
   loadAIHistories();
   setTimeout(checkClientMessages, 1200);
+  setTimeout(checkUIUpdateNotice, 1600);
+}
+
+let uiNoticeChecked = false;
+
+async function checkUIUpdateNotice() {
+  if (!state.token || !state.user || uiNoticeChecked) return;
+  uiNoticeChecked = true;
+  try {
+    const st = await api('/api/client/ui/current');
+    if (st && st.ok && st.current_version && String(st.current_version) !== UI_VERSION) {
+      toast('界面已热更新到 ' + st.current_version + '，刷新页面后生效', 'success');
+    }
+  } catch (e) { /* 旧引擎或离线时忽略 */ }
 }
 
 function newerVersion(a, b) {
@@ -1004,7 +1032,7 @@ async function checkClientMessages() {
   const a = r.announcement || {};
   const u = r.update || {};
   const annVisible = !!(a.active && a.id && localStorage.getItem('gs_announcement_seen') !== String(a.id));
-  // 每次启动都提示新版本（只在本进程检查一次），不再用 localStorage 记住“已提醒过”。
+  // 每次启动都提示新版本；不再用 localStorage 记住“已提醒过”。同一进程只检查一次。
   const updateVisible = !!(u.version && newerVersion(u.version, APP_VERSION));
   if (!annVisible && !updateVisible) {
     toast('当前已是最新版本 ' + APP_VERSION);
@@ -1346,6 +1374,10 @@ async function platformHandshake() {
 
 function platformShowRegisterForm() {
   const reg = $('#register-form');
+  const login = $('#login-form');
+  const forgot = $('#forgot-form');
+  if (login) login.classList.add('hidden');
+  if (forgot) forgot.classList.add('hidden');
   if (reg) reg.classList.remove('hidden');
   const ref = $('#reg-ref');
   if (ref && ref.closest('label')) ref.closest('label').classList.add('hidden');
@@ -1385,11 +1417,12 @@ function bindAuth() {
       $('#forgot-form').classList.add('hidden');
       if (state.platformMode && name === 'register') {
         $('#login-form').classList.add('hidden');
+        $('#register-form').classList.add('hidden');
         platformShowRegisterForm();
         return;
       }
       $('#login-form').classList.toggle('hidden', name !== 'login');
-      if (!state.platformMode) $('#register-form').classList.toggle('hidden', name !== 'register');
+      $('#register-form').classList.toggle('hidden', name !== 'register');
     };
   });
 
@@ -1492,7 +1525,8 @@ function bindAuth() {
   };
 
   $('#btn-logout').onclick = async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    const logoutPath = state.platformMode ? '/api/platform/logout' : '/api/auth/logout';
+    try { await api(logoutPath, { method: 'POST' }); } catch (e) { /* 忽略 */ }
     logoutLocal();
   };
   $('#menu-toggle').onclick = () => $('#sidebar').classList.toggle('open');
@@ -1519,6 +1553,7 @@ const NAV = [
 ];
 const SETTINGS_NAV = [
   { id: 'key', label: '我的 API Key', icon: '🔑' },
+  { id: 'pack', label: '教材包', icon: '📦' },
   { id: 'account', label: '账号与设备', icon: '👤' },
   // 邀请与反馈、管理后台不在 Windows 本地学生端展示；账号/邀请/管理由主机侧独立工具负责。
 ];
@@ -1534,13 +1569,22 @@ function buildSidebar() {
     .filter((n) => !n.admin || (state.user && state.user.is_admin))
     .filter((n) => !(state.platformMode && n.id === 'billing'))
     .map(itemHtml).join('');
+  const recommend = '<div class="sidebar-note" aria-label="推荐给同学">' +
+    '<strong>推荐给同学</strong>' +
+    '觉得好用的话，欢迎把高数 AI 学习包推荐给身边正在备考高数的朋友。' +
+    '</div>';
   const qq = '<div class="sidebar-qq" aria-label="QQ群">' +
     '<a href="/static/intro/qq-group.png?v=2" target="_blank" rel="noopener">' +
     '<img src="/static/intro/qq-group.png?v=2" alt="QQ群二维码"></a>' +
     '<div class="sidebar-qq-text"><strong>加入QQ群</strong><span>617896063</span><small>扫码进群</small></div>' +
     '</div>';
+  const donate = '<div class="sidebar-donate" aria-label="支持作者">' +
+    '<strong>支持作者</strong>' +
+    '<img src="/static/donate-wechat.jpg" alt="微信打赏二维码">' +
+    '<p>做这个软件熬了三个通宵，也烧了不少 Token。如果它用着舒服、对你有帮助，欢迎扫码打赏支持后续维护；如果收支平衡，还会继续做更多系列作品。</p>' +
+    '</div>';
   sb.innerHTML = main +
-    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>' + qq;
+    '<div class="nav-settings"><div class="nav-section-title">⚙ 设置</div>' + settings + '</div>' + recommend + qq + donate;
   $$('.nav-item', sb).forEach((b) => {
     b.onclick = () => { sb.classList.remove('open'); showView(b.dataset.view); };
   });
@@ -1557,6 +1601,7 @@ const VIEW_LABELS = {
   lectures: '速成课',
   mock: '模拟卷生成',
   key: '我的 API Key',
+  pack: '教材包',
   account: '账号与设备',
   billing: '邀请与反馈',
   admin: '管理后台',
@@ -4138,10 +4183,6 @@ function solveResultHtml(r) {
 }
 
 /* ============================================================ 全局 AI 助手面板（AI 老师 + AI 客服，随处可调用 + 划选引用） */
-const AI_SUGGEST = {
-  teacher: ['这段话没看懂，帮我讲清楚', '这个考点的常考题型有哪些？', '给我出一道同类型例题并讲解', '这一步为什么可以这样做？'],
-  support: ['怎么配置 API Key？', '在哪里上传复习资料？', '怎么生成复习计划？', '拍照搜题用不了怎么办？'],
-};
 const AI_EMPTY = {
   teacher: '我是你的高数 AI 老师。<br>选中讲义或考点里的任意一段文字，点「引用问 AI」，就能针对它提问；<br>也可以直接在下面输入问题、上传/拖入图片，或把左边的题卡拖过来。我会结合当前页面、教材、习题和速成课回答。',
   support: '我是高数 AI 学习包的 AI 客服。<br>软件怎么用、功能在哪里、API Key 怎么配，都可以问我；<br>有不满或建议，点右上角「反馈 / 申诉」，我会整理成文档提交给开发者。',
@@ -4212,10 +4253,20 @@ function bringPanelFront(panel) {
 function initPanelWindow(panel) {
   if (!panel) return;
   const head = panel.querySelector('.ai-panel-head');
-  const handle = panel.querySelector('.panel-resize');
+  const handles = panel.querySelectorAll('.panel-resize');
+  const maxBtn = panel.querySelector('.panel-max-btn');
   if (!head) return;
-  const floatPanel = () => {
+  let maximized = false;
+  let beforeMax = null;
+  let desiredLeft = null;
+  let desiredTop = null;
+  let desiredWidth = null;
+  let desiredHeight = null;
+  let dragCancel = null;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const floatPanel = (captureSize = false) => {
     const r = panel.getBoundingClientRect();
+    const wasFloating = panel.classList.contains('floating');
     panel.classList.add('floating');
     panel.style.left = r.left + 'px';
     panel.style.top = r.top + 'px';
@@ -4223,13 +4274,70 @@ function initPanelWindow(panel) {
     panel.style.height = r.height + 'px';
     panel.style.right = 'auto';
     panel.style.bottom = 'auto';
+    if (!wasFloating || captureSize || desiredWidth == null || desiredHeight == null) {
+      desiredLeft = r.left;
+      desiredTop = r.top;
+      desiredWidth = r.width;
+      desiredHeight = r.height;
+    }
     return r;
   };
+  const setMaxButton = () => {
+    if (!maxBtn) return;
+    maxBtn.textContent = maximized ? '⤡' : '⤢';
+    maxBtn.title = maximized ? '还原窗口' : '最大化窗口';
+  };
+  const cancelMax = () => {
+    if (!maximized) return;
+    const r = panel.getBoundingClientRect();
+    desiredLeft = r.left;
+    desiredTop = r.top;
+    desiredWidth = r.width;
+    desiredHeight = r.height;
+    maximized = false;
+    beforeMax = null;
+    setMaxButton();
+  };
+  const resetPanel = () => {
+    panel.classList.remove('floating');
+    ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    desiredLeft = null;
+    desiredTop = null;
+    desiredWidth = null;
+    desiredHeight = null;
+    maximized = false;
+    beforeMax = null;
+    setMaxButton();
+  };
+  const keepInView = () => {
+    if (panel.classList.contains('hidden')) return;
+    if (!panel.classList.contains('floating')) return;
+    const r = panel.getBoundingClientRect();
+    const wantedWidth = desiredWidth != null ? desiredWidth : (parseFloat(panel.style.width) || r.width);
+    const wantedHeight = desiredHeight != null ? desiredHeight : (parseFloat(panel.style.height) || r.height);
+    const viewportHeight = Math.min(window.innerHeight, window.visualViewport ? window.visualViewport.height : window.innerHeight);
+    const width = Math.min(wantedWidth, window.innerWidth - 8);
+    const height = Math.min(wantedHeight, viewportHeight - 8);
+    const wantedLeft = desiredLeft != null ? desiredLeft : (parseFloat(panel.style.left) || r.left);
+    const wantedTop = desiredTop != null ? desiredTop : (parseFloat(panel.style.top) || r.top);
+    const left = clamp(wantedLeft, 4, Math.max(4, window.innerWidth - width - 4));
+    const top = clamp(wantedTop, 4, Math.max(4, viewportHeight - height - 4));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+    panel.style.width = width + 'px';
+    panel.style.height = height + 'px';
+  };
+  window.addEventListener('resize', keepInView);
+  window.addEventListener('orientationchange', keepInView);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', keepInView);
+  panel.addEventListener('focusout', () => setTimeout(keepInView, 300));
   panel.addEventListener('pointerdown', () => bringPanelFront(panel), true);
 
   head.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     if (ev.target.closest('button, a, input, textarea, select, .panel-resize')) return;
+    if (dragCancel) return;
+    cancelMax();
     const r = floatPanel();
     const sx = ev.clientX;
     const sy = ev.clientY;
@@ -4238,25 +4346,38 @@ function initPanelWindow(panel) {
     ev.preventDefault();
     head.setPointerCapture(ev.pointerId);
     const move = (e) => {
-      const left = Math.max(0, Math.min(window.innerWidth - 120, left0 + e.clientX - sx));
-      const top = Math.max(0, Math.min(window.innerHeight - 60, top0 + e.clientY - sy));
+      const left = Math.max(0, Math.min(window.innerWidth - 96, left0 + e.clientX - sx));
+      const top = Math.max(0, Math.min(window.innerHeight - 48, top0 + e.clientY - sy));
+      desiredLeft = left;
+      desiredTop = top;
       panel.style.left = left + 'px';
       panel.style.top = top + 'px';
     };
-    const up = (e) => {
+    const endDrag = (e) => {
       try { head.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
       head.removeEventListener('pointermove', move);
-      head.removeEventListener('pointerup', up);
-      head.removeEventListener('pointercancel', up);
+      head.removeEventListener('pointerup', endDrag);
+      head.removeEventListener('pointercancel', endDrag);
+      dragCancel = null;
+      keepInView();
+    };
+    dragCancel = () => {
+      try { head.releasePointerCapture(ev.pointerId); } catch (err) { /* 忽略 */ }
+      head.removeEventListener('pointermove', move);
+      head.removeEventListener('pointerup', endDrag);
+      head.removeEventListener('pointercancel', endDrag);
+      dragCancel = null;
+      keepInView();
     };
     head.addEventListener('pointermove', move);
-    head.addEventListener('pointerup', up);
-    head.addEventListener('pointercancel', up);
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
   });
 
-  if (handle) {
+  handles.forEach((handle) => {
     handle.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
+      cancelMax();
       const r = floatPanel();
       const sx = ev.clientX;
       const sy = ev.clientY;
@@ -4264,15 +4385,29 @@ function initPanelWindow(panel) {
       const top0 = r.top;
       const w0 = r.width;
       const h0 = r.height;
+      const dir = handle.dataset.resize === 'br' ? 'br' : 'bl';
       ev.preventDefault();
       ev.stopPropagation();
       handle.setPointerCapture(ev.pointerId);
       const move = (e) => {
-        let width = Math.max(320, w0 - (e.clientX - sx));
-        width = Math.min(width, window.innerWidth - 8);
-        const left = Math.max(0, Math.min(left0 + (w0 - width), window.innerWidth - width));
-        const height = Math.max(220, Math.min(window.innerHeight - top0, h0 + (e.clientY - sy)));
-        panel.style.left = left + 'px';
+        const minW = Math.min(320, Math.max(220, window.innerWidth * 0.55));
+        const minH = Math.min(280, Math.max(160, window.innerHeight * 0.30));
+        const maxH = window.innerHeight - top0 - 8;
+        let width;
+        let left;
+        if (dir === 'br') {
+          width = clamp(w0 + e.clientX - sx, minW, window.innerWidth - left0 - 8);
+          left = left0;
+        } else {
+          width = clamp(w0 - (e.clientX - sx), minW, Math.min(window.innerWidth - 8, w0 + left0));
+          left = left0 + (w0 - width);
+        }
+        const height = clamp(h0 + (e.clientY - sy), minH, maxH);
+        desiredLeft = Math.max(0, left);
+        desiredTop = top0;
+        desiredWidth = width;
+        desiredHeight = height;
+        panel.style.left = desiredLeft + 'px';
         panel.style.top = top0 + 'px';
         panel.style.width = width + 'px';
         panel.style.height = height + 'px';
@@ -4282,17 +4417,76 @@ function initPanelWindow(panel) {
         handle.removeEventListener('pointermove', move);
         handle.removeEventListener('pointerup', up);
         handle.removeEventListener('pointercancel', up);
+        keepInView();
       };
       handle.addEventListener('pointermove', move);
       handle.addEventListener('pointerup', up);
       handle.addEventListener('pointercancel', up);
     });
+  });
+
+  if (maxBtn) {
+    maxBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (maximized) {
+        if (beforeMax && beforeMax.floating) {
+          panel.classList.add('floating');
+          panel.style.left = beforeMax.left;
+          panel.style.top = beforeMax.top;
+          panel.style.width = beforeMax.width;
+          panel.style.height = beforeMax.height;
+          panel.style.right = 'auto';
+          panel.style.bottom = 'auto';
+          desiredLeft = beforeMax.desiredLeft;
+          desiredTop = beforeMax.desiredTop;
+          desiredWidth = beforeMax.desiredWidth;
+          desiredHeight = beforeMax.desiredHeight;
+        } else {
+          panel.classList.remove('floating');
+          ['left', 'right', 'top', 'bottom', 'width', 'height'].forEach((k) => panel.style.removeProperty(k));
+          desiredLeft = null;
+          desiredTop = null;
+          desiredWidth = null;
+          desiredHeight = null;
+        }
+        maximized = false;
+        beforeMax = null;
+        setMaxButton();
+        keepInView();
+        return;
+      }
+      beforeMax = {
+        floating: panel.classList.contains('floating'),
+        left: panel.style.left,
+        top: panel.style.top,
+        width: panel.style.width,
+        height: panel.style.height,
+        desiredLeft,
+        desiredTop,
+        desiredWidth,
+        desiredHeight,
+      };
+      panel.classList.add('floating');
+      panel.style.left = '8px';
+      panel.style.top = '8px';
+      panel.style.width = (window.innerWidth - 16) + 'px';
+      panel.style.height = (window.innerHeight - 16) + 'px';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+      desiredLeft = 8;
+      desiredTop = 8;
+      desiredWidth = window.innerWidth - 16;
+      desiredHeight = window.innerHeight - 16;
+      maximized = true;
+      setMaxButton();
+      bringPanelFront(panel);
+    });
   }
 
   head.addEventListener('dblclick', (ev) => {
     if (ev.target.closest('button, a, input, textarea, select')) return;
-    panel.classList.remove('floating');
-    ['left', 'right', 'top', 'bottom', 'width', 'height', 'zIndex'].forEach((k) => panel.style.removeProperty(k));
+    resetPanel();
     toast('已恢复右侧停靠', 'success');
   });
 }
@@ -4338,14 +4532,6 @@ function initCSPanel() {
 function updateAIModeUI() {
   const mode = state.ai.mode === 'support' ? 'support' : 'teacher';
   $$('[data-aimode]').forEach((b) => b.classList.toggle('active', b.dataset.aimode === mode));
-  const sug = $('#ai-suggest');
-  if (sug) {
-    sug.innerHTML = AI_SUGGEST[mode].map((q) =>
-      '<button class="chip" type="button" data-ai-q="' + esc(q) + '">' + esc(q) + '</button>').join('');
-    $$('#ai-suggest .chip').forEach((c) => {
-      c.onclick = () => { $('#ai-input').value = c.dataset.aiQ; aiSend(); };
-    });
-  }
   const fb = $('#ai-feedback-btn');
   if (fb) fb.classList.toggle('hidden', mode !== 'support');
   const tools = document.querySelector('.ai-input-tools');
@@ -5080,11 +5266,24 @@ async function viewKey() {
 async function viewAccount() {
   const acc = await api('/api/account');
   state.account = acc;
+  let uiInfo = null;
+  try { uiInfo = await api('/api/client/ui/current'); } catch (e) { /* 旧引擎 */ }
+  const uiVersion = (uiInfo && uiInfo.current_version) || UI_VERSION;
+  const uiPrevious = (uiInfo && uiInfo.previous_version) || '';
+  const uiCard = '<div class="card"><h3>界面版本</h3>' +
+    '<div class="kv"><span>当前界面</span><span>' + esc(uiVersion) + '</span></div>' +
+    (uiPrevious ? '<div class="kv"><span>可回滚到</span><span>' + esc(uiPrevious) + '</span></div>' : '') +
+    '<p class="muted small">界面静态资源可以单独热更新，不需要重新下载完整安装包。</p>' +
+    '<div class="chips" style="margin-top:8px">' +
+      '<button class="btn small" id="btn-ui-check" type="button">检查界面更新</button>' +
+      (uiPrevious ? '<button class="btn small ghost" id="btn-ui-rollback" type="button">回滚界面</button>' : '') +
+    '</div><div id="ui-msg" class="muted small"></div></div>';
   const u = acc.user;
   const dev = acc.active_device || {};
   const planLine = u.is_admin ? '管理员' : '免费使用';
   const passwordCard = state.platformMode
-    ? '<div class="card"><h3>账号密码</h3><p class="muted small">账号、密码和授权由主机账号服务管理，本机不保存密码。当前本地版请使用注册时的账号登录。</p></div>'
+    ? '<div class="card"><h3>账号密码</h3><p class="muted small">账号、密码和授权由主机账号服务管理，Windows 与 Android 共用该账号服务，本机不保存密码。</p>' +
+        '<p class="muted small" style="margin-top:8px">早期版本创建的“仅本机”旧账号如果尚未迁移，无法直接在其他设备登录。请使用管理员提供的迁移工具同步；迁移前本机学习数据仍保留，但跨端登录会失败。</p></div>'
     : '<div class="card"><h3>修改密码</h3>' +
         '<form id="pwd-form">' +
           '<label>原密码<input type="password" id="pwd-old" required autocomplete="current-password"></label>' +
@@ -5105,6 +5304,7 @@ async function viewAccount() {
       '</div>' +
       passwordCard +
     '</div>' +
+    uiCard +
     '<div class="card"><h3>单设备登录说明</h3>' +
       '<p class="muted small">同一账号同时只能在一台设备登录。在另一台设备登录时，系统会提示并强制下线原设备。这样能防止账号被多人共用；请勿把账号密码或 API Key 转发给他人。</p>' +
       '<button class="btn danger" id="btn-account-logout">退出登录</button>' +
@@ -5120,8 +5320,50 @@ async function viewAccount() {
     } catch (e) { toast(e.message, 'error'); }
   };
   $('#btn-account-logout').onclick = async () => {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    const logoutPath = state.platformMode ? '/api/platform/logout' : '/api/auth/logout';
+    try { await api(logoutPath, { method: 'POST' }); } catch (e) { /* 忽略 */ }
     logoutLocal();
+  };
+  const uiCheck = $('#btn-ui-check');
+  if (uiCheck) uiCheck.onclick = async () => {
+    uiCheck.disabled = true;
+    const msg = $('#ui-msg');
+    if (msg) msg.textContent = '正在检查并下载界面更新…';
+    try {
+      const r = await api('/api/client/ui/update', { method: 'POST' });
+      if (r && r.ok) {
+        if (r.updated) {
+          toast('界面更新完成，正在刷新…', 'success');
+          setTimeout(() => location.reload(), 800);
+        } else {
+          if (msg) msg.textContent = r.message || '当前界面已是最新版本';
+        }
+      } else {
+        if (msg) msg.textContent = (r && (r.message || r.error)) || '界面更新失败';
+      }
+    } catch (e) {
+      if (msg) msg.textContent = e.message || '界面更新失败';
+    }
+    uiCheck.disabled = false;
+  };
+  const uiRollback = $('#btn-ui-rollback');
+  if (uiRollback) uiRollback.onclick = async () => {
+    uiRollback.disabled = true;
+    try {
+      const r = await api('/api/client/ui/rollback', { method: 'POST' });
+      if (r && r.ok) {
+        toast('界面已回滚，正在刷新…', 'success');
+        setTimeout(() => location.reload(), 800);
+      } else {
+        const msg = $('#ui-msg');
+        if (msg) msg.textContent = (r && (r.message || r.error)) || '回滚界面失败';
+        uiRollback.disabled = false;
+      }
+    } catch (e) {
+      const msg = $('#ui-msg');
+      if (msg) msg.textContent = e.message || '回滚界面失败';
+      uiRollback.disabled = false;
+    }
   };
 }
 
@@ -5690,6 +5932,74 @@ function bindBankFileDrop() {
   document.addEventListener('dragend', () => setOverlay(false));
 }
 
+async function viewPack() {
+  const main = $('#main');
+  main.innerHTML = '<div class="empty"><span class="spinner"></span>正在检查教材包…</div>';
+  let st;
+  try {
+    st = await api('/api/pack/status');
+  } catch (e) {
+    main.innerHTML = '<div class="page-head"><div><h2>教材包</h2><div class="sub">只更新教材内容，不重新下载软件本体。</div></div></div>' +
+      '<div class="card"><div class="notice red">检查教材包失败：' + esc(e.message || e) + '</div>' +
+      '<button class="btn" id="btn-pack-refresh" type="button">重试</button></div>';
+    const retry = $('#btn-pack-refresh');
+    if (retry) retry.onclick = () => viewPack();
+    return;
+  }
+  if (st && st.no_pack) {
+    main.innerHTML =
+      '<div class="page-head"><div><h2>教材包</h2><div class="sub">只更新教材内容，不重新下载软件本体。</div></div></div>' +
+      '<div class="card"><div class="notice">' + esc(st.message || '服务端尚未发布独立教材包，当前使用内置内容。') + '</div>' +
+      '<p class="muted small">题库、知识点、页图、速成讲义等仍使用内置版本；服务端发布教材包后，这里会只下载变化的文件。</p></div>';
+    return;
+  }
+  const mb = (n) => (Number(n || 0) / 1048576).toFixed(1) + ' MB';
+  const version = st.remote_version || '未知';
+  const changed = Number(st.changed_files || 0);
+  const changedText = changed ? ('需要下载 ' + changed + ' 个变化文件，约 ' + mb(st.download_bytes)) : '当前内容已是最新';
+  main.innerHTML =
+    '<div class="page-head"><div><h2>教材包</h2>' +
+      '<div class="sub">教材包更新只下载变化的题库、知识点、课图和讲义，不需要重新下载完整软件。</div></div></div>' +
+    '<div class="card">' +
+      '<h3>当前教材包</h3>' +
+      '<div class="grid cols-2">' +
+        '<div><strong>版本</strong><div class="muted small">远端 ' + esc(version) + (st.installed_version ? '，上次更新 ' + esc(st.installed_version) : '') + '</div></div>' +
+        '<div><strong>状态</strong><div class="muted small">' + esc(changedText) + '</div></div>' +
+      '</div>' +
+      (st.active_pack ? '<p class="muted small">当前使用外部 pack：' + esc(st.active_pack) + '</p>' : '<p class="muted small">当前使用内置内容；更新内容会写入本机数据目录，不会改软件本体。</p>') +
+      '<div class="chips" style="margin-top:12px">' +
+        '<button class="btn primary" id="btn-pack-update" type="button" ' + (changed ? '' : 'disabled') + '>更新教材包</button>' +
+        '<button class="btn" id="btn-pack-refresh" type="button">重新检查</button>' +
+      '</div>' +
+      '<div id="pack-msg" style="margin-top:10px"></div>' +
+    '</div>' +
+    '<div class="card"><h3>说明</h3><p class="muted small">题库、知识点、页图、速成讲义等放进了独立的教材包。' +
+      '以后这些内容变化只更新变化文件；AI 老师、界面、Python 引擎等软件本体变化仍然需要完整安装包。' +
+      '更新完成后重新打开软件即可生效。</p></div>';
+  $('#btn-pack-refresh').onclick = () => viewPack();
+  $('#btn-pack-update').onclick = async () => {
+    const btn = $('#btn-pack-update');
+    const msg = $('#pack-msg');
+    if (btn) { btn.disabled = true; btn.textContent = '正在更新…'; }
+    if (msg) msg.innerHTML = '<div class="notice">正在下载并校验变化的教材文件，请不要关闭软件…</div>';
+    try {
+      const r = await api('/api/pack/update', { method: 'POST' });
+      if (r && r.ok) {
+        if (msg) msg.innerHTML = '<div class="notice green">' + esc(r.message || '教材包更新完成') +
+          (r.updated ? '（' + esc(String(r.updated)) + ' 个文件，' + esc(mb(r.bytes)) + '）' : '') + '</div>';
+        if (r.updated) setTimeout(() => { location.reload(); }, 1500);
+        else viewPack();
+      } else {
+        if (msg) msg.innerHTML = '<div class="notice red">' + esc((r && (r.message || r.error)) || '更新失败') + '</div>';
+        if (btn) { btn.disabled = false; btn.textContent = '更新教材包'; }
+      }
+    } catch (e) {
+      if (msg) msg.innerHTML = '<div class="notice red">更新失败：' + esc(e.message || e) + '</div>';
+      if (btn) { btn.disabled = false; btn.textContent = '更新教材包'; }
+    }
+  };
+}
+
 /* ============================================================ 启动 */
 const VIEWS = {
   dashboard: viewDashboard,
@@ -5702,6 +6012,7 @@ const VIEWS = {
   mock: viewMock,
   lectures: viewLectures,
   key: viewKey,
+  pack: viewPack,
   account: viewAccount,
   billing: viewBilling,
   admin: viewAdmin,
@@ -5719,6 +6030,7 @@ async function init() {
     }
   } catch (e) { /* 旧后端没有该接口时不影响启动 */ }
   bindAuth();
+  await loadEngineVersion();
   initAIPanel();
   initCSPanel();
   initVoiceInput();
@@ -5761,3 +6073,4 @@ async function init() {
 }
 
 document.addEventListener('DOMContentLoaded', init);
+

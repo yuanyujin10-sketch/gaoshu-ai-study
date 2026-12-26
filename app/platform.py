@@ -11,6 +11,9 @@ import ctypes
 import json
 import os
 import sys
+import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -22,7 +25,7 @@ from .security import new_referral_code, new_token, sha256_hex
 from .utils import add_days_iso, now_iso
 
 DEFAULT_PLATFORM_URL = "https://viberteach.com/account-api"
-APP_VERSION = "1.1.5"
+APP_VERSION = "1.1.8"
 PLATFORM_NAME = "windows-local"
 REGISTRATION_COOKIE = "gs_registration"
 
@@ -260,13 +263,21 @@ class PlatformService:
         return data if isinstance(data, dict) else {}, new_cookie
 
     def health(self) -> dict:
-        try:
-            data, _ = self._request("GET", "/health", timeout=6)
-        except PlatformError:
-            raise
-        if data.get("ok") is not True or data.get("name") != "gaoshu-ai-study":
-            raise PlatformError("platform_unavailable", "账号服务健康检查未通过", 503)
-        return data
+        # 首次出网会做 DNS/TLS/系统代理初始化，6 秒可能误报；健康检查幂等，放宽并重试一次。
+        last: PlatformError | None = None
+        for attempt in range(2):
+            try:
+                data, _ = self._request("GET", "/health", timeout=15)
+                if data.get("ok") is not True or data.get("name") != "gaoshu-ai-study":
+                    raise PlatformError("platform_unavailable", "账号服务健康检查未通过", 503)
+                return data
+            except PlatformError as exc:
+                last = exc
+                if exc.code != "platform_unavailable" or exc.status != 503:
+                    raise
+                if attempt == 0:
+                    time.sleep(0.6)
+        raise last or PlatformError("platform_unavailable", "账号服务暂时不可用，请稍后重试", 503)
 
     def _auth_user(self, token: str) -> dict:
         data, _ = self._request("GET", "/api/auth/me", token=token)
@@ -444,7 +455,7 @@ class PlatformService:
             conn.execute(
                 "INSERT INTO platform_accounts (platform_user_id, local_user_id, username, created_at) "
                 "VALUES (?, ?, ?, ?)",
-                (platform_id, local_id, username, now_iso()),
+                (platform_id, local_id, username, datetime.now(timezone.utc).isoformat(timespec="microseconds")),
             )
         # 旧本地 profile 的 API Key 不能静默继承到新绑定/新映射的主机账号。
         # 只清理映射建立之前保存的旧 Key；用户绑定后重新保存的 Key 不受影响。
@@ -475,8 +486,18 @@ class PlatformService:
         return token, public_user(row)
 
 
+_service_lock = threading.Lock()
+_service_instance: PlatformService | None = None
+
+
 def service() -> PlatformService:
-    return PlatformService()
+    """复用同一个 httpx.Client，避免每次请求都重新建连/走代理探测。"""
+    global _service_instance
+    if _service_instance is None:
+        with _service_lock:
+            if _service_instance is None:
+                _service_instance = PlatformService()
+    return _service_instance
 
 
 def clear_local_sessions() -> None:

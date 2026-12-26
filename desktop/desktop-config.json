@@ -1,4 +1,4 @@
-﻿{
-    "auto_start_local":  false,
-    "url":  "https://viberteach.com/"
+{
+    "auto_start_local": true,
+    "url": "http://127.0.0.1:8000/"
 }
