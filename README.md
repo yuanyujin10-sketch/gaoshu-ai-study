@@ -20,7 +20,7 @@
 - v1.1.7 更新：教材包内容支持按文件增量更新；界面静态资源支持独立热更新和回滚，只下载变化的文件，不再为改几行界面重新下载 456MB 引擎。引擎（C# 外壳、Python 运行时/后端、原生依赖）仍需要通过完整安装器升级。
 - v1.1.6 小更新：暂时隐藏全局「🎤 语音输入」悬浮按钮；后端语音接口、Vosk 模型、Windows 原生语音桥接和前端初始化代码保留，后续可恢复。
 - v1.1.5 已同步 Android 0.10.6：AI 面板拖动/双角缩放/最大化/双击回右侧停靠、去掉快捷提示词、视口收缩后恢复原尺寸；侧栏增加打赏和推荐；Windows 注册不再要求 3 位分享；每次启动检查更新，有新版每次提示，无新版短暂提示已是最新。历史本机账号已用 `tools\sync_local_accounts.py` 迁移，当前本机 7/7 已映射。
-- 当前源码版本为 v1.1.8。主下载为完整离线安装器 `dist\GaoshuAI-Setup-Offline-1.1.8.exe`（459,825,457 字节，安装过程不联网，支持目录选择、覆盖更新和卸载，SHA-256 `88DC72EF66E7656CC99BF33909EE049E87482B5B33E6963E98A5BE4F8C56D1A7`），安装教程：`https://viberteach.com/static/intro/install-help.html`；完整包 `dist\GaoshuAI-Windows-Local-1.1.8.zip`（495,991,183 字节，SHA-256 `59E532CEBA12CFE1A29A8891CADEEEC960005115DF9FB2CC41DBF867A81B7343`）作手动备用；官网 `/intro`、`/download/windows` 和 `/api/client/update` 指向 1.1.8 离线安装器；Tunnel、DNS 未改；详见 [docs/本地版.md](docs/本地版.md)。
+- 当前源码版本为 v1.1.8。主下载为完整离线安装器 `dist\GaoshuAI-Setup-Offline-1.1.8.exe`（459,825,457 字节，安装过程不联网，支持目录选择、覆盖更新和卸载，SHA-256 `88DC72EF66E7656CC99BF33909EE049E87482B5B33E6963E98A5BE4F8C56D1A7`），安装教程：`https://viberteach.com/static/intro/install-help.html`；完整包 `dist\GaoshuAI-Windows-Local-1.1.8.zip`（495,991,183 字节，SHA-256 `59E532CEBA12CFE1A29A8891CADEEEC960005115DF9FB2CC41DBF867A81B7343`）作手动备用；官网 `/intro`、`/download/windows` 指向 1.1.8 离线安装器；更新弹窗 `/api/client/update` 的 `download_url` 使用稳定 `/download/windows`，点“下载新版本”时取当时最新安装包；Tunnel、DNS 未改；详见 [docs/本地版.md](docs/本地版.md)。
 - 每版发布前按 [发布前自测清单](docs/发布前自测清单.md) 走收口，并先运行 `tools/release_smoke.ps1` 做官网/Release 自动检查。
 - 包内自带 Python 运行时、后端和题库资源；桌面外壳自动启动 `127.0.0.1:8000`。账号、登录、注册、设备冲突、分享门槛和问卷只由主机账号服务裁决，本地不再自动创建 `local` 用户，也没有本地管理员。
 - 首次启动把初始题库资源复制到 `%LOCALAPPDATA%\GaoshuAI\data`，之后数据库、上传资料、API Key、学习日志都在该目录；旧 `local` 用户的数据只在本机绑定到第一个通过服务端认证的学生账号，不上传。

@@ -53,6 +53,9 @@ function Curl-Result {
 try {
   $base = $HostBase.TrimEnd("/")
   $expectedSetupUrl = if ($InstallerUrl) { $InstallerUrl.Trim() } else { "$base/downloads/$asset" }
+  # 更新弹窗统一走稳定的 latest 跳转，下载时拿当时最新安装包；
+  # 同时兼容还没有切换稳定链接的旧发布。
+  $stableUpdateUrl = "$base/download/windows"
 
   $intro = Web-Request "$base/intro"
   $introOk = $intro.Content.Contains($expectedSetupUrl)
@@ -67,7 +70,7 @@ try {
   Add-Result "官网 /download/windows" $redirectOk ("code=" + $redirect.Code + " location=" + $redirect.Location)
 
   $update = Web-Request "$base/api/client/update" | Select-Object -ExpandProperty Content | ConvertFrom-Json
-  $updateOk = ($update.update.version -eq $norm) -and ($update.update.download_url -eq $expectedSetupUrl)
+  $updateOk = ($update.update.version -eq $norm) -and (($update.update.download_url -eq $expectedSetupUrl) -or ($update.update.download_url -eq $stableUpdateUrl))
   Add-Result "官网 /api/client/update" $updateOk ("version=" + $update.update.version + " url=" + $update.update.download_url)
 
   $siteHealth = Web-Request "$base/api/health"
