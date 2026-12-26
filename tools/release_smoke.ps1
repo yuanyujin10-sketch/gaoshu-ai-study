@@ -73,6 +73,14 @@ try {
   $updateOk = ($update.update.version -eq $norm) -and (($update.update.download_url -eq $expectedSetupUrl) -or ($update.update.download_url -eq $stableUpdateUrl))
   Add-Result "官网 /api/client/update" $updateOk ("version=" + $update.update.version + " url=" + $update.update.download_url)
 
+  $uiLocalMetaPath = Join-Path $PSScriptRoot "..\app\static\ui-version.json"
+  $uiLocalAppPath = Join-Path $PSScriptRoot "..\app\static\app.js"
+  $uiLocalVersion = (Get-Content $uiLocalMetaPath -Raw | ConvertFrom-Json).version
+  $uiLocalHash = (Get-FileHash $uiLocalAppPath -Algorithm SHA256).Hash.ToLower()
+  $uiRemote = Web-Request "$base/static/updates/windows-ui.json" | Select-Object -ExpandProperty Content | ConvertFrom-Json
+  $uiOk = ($uiRemote.version -eq $uiLocalVersion) -and ($uiRemote.files.'app.js'.sha256.ToLower() -eq $uiLocalHash)
+  Add-Result "官网 windows-ui.json" $uiOk ("version=" + $uiRemote.version + " local=" + $uiLocalVersion + " app_sha=" + $uiRemote.files.'app.js'.sha256)
+
   $siteHealth = Web-Request "$base/api/health"
   Add-Result "网站 /api/health" ($siteHealth.StatusCode -eq 200) ("status=" + $siteHealth.StatusCode)
 

@@ -669,8 +669,19 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.8';
-const UI_VERSION = '1.1.7';
+let APP_VERSION = '1.1.8';
+const UI_VERSION = '1.1.7.2';
+let engineVersionLoaded = false;
+
+async function loadEngineVersion() {
+  if (engineVersionLoaded) return APP_VERSION;
+  try {
+    const b = await api('/api/platform/build');
+    if (b && b.version) APP_VERSION = String(b.version);
+  } catch (e) { /* 旧后端没有 build 接口时保留兜底值 */ }
+  engineVersionLoaded = true;
+  return APP_VERSION;
+}
 
 function newAISessionId() {
   try {
@@ -1359,6 +1370,10 @@ async function platformHandshake() {
 
 function platformShowRegisterForm() {
   const reg = $('#register-form');
+  const login = $('#login-form');
+  const forgot = $('#forgot-form');
+  if (login) login.classList.add('hidden');
+  if (forgot) forgot.classList.add('hidden');
   if (reg) reg.classList.remove('hidden');
   const ref = $('#reg-ref');
   if (ref && ref.closest('label')) ref.closest('label').classList.add('hidden');
@@ -1403,7 +1418,7 @@ function bindAuth() {
         return;
       }
       $('#login-form').classList.toggle('hidden', name !== 'login');
-      if (!state.platformMode) $('#register-form').classList.toggle('hidden', name !== 'register');
+      $('#register-form').classList.toggle('hidden', name !== 'register');
     };
   });
 
@@ -6002,6 +6017,7 @@ const VIEWS = {
 async function init() {
   if (EMBED) document.body.classList.add('embed-mode');
   bindAuth();
+  await loadEngineVersion();
   initAIPanel();
   initCSPanel();
   initVoiceInput();
