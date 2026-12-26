@@ -669,7 +669,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-const APP_VERSION = '1.1.7';
+const APP_VERSION = '1.1.8';
 const UI_VERSION = '1.1.7';
 
 function newAISessionId() {
