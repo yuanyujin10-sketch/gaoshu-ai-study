@@ -51,3 +51,7 @@
 - AI 老师、AI 客服、反馈
 - 语音输入
 - 本地数据目录、更新、卸载/数据保留
+
+## Windows 1.1.8 同步说明（2026-12-27）
+
+Windows 1.1.8 修复的是 Windows 客户端访问主机账号服务 `/account-api` 时首次健康检查 6 秒超时误报的问题；Android 0.13.1 的注册/登录使用本机 `platform.py` 中的本地账号库，不经过该主机健康检查，因此不需要新增 APK 版本。Android 端仍保持 0.13.1；主线账号同步只走 `android_cloud` 的 `/api/android/accounts` 镜像，和这次修复的链路不同。
