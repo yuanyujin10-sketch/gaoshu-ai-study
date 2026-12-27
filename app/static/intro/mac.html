@@ -23,6 +23,12 @@
   .steps li { margin: 7px 0; }
   .key { background: #eef2ff; color: #243b8f; border-radius: 6px; padding: 2px 6px; font-weight: 600; }
   .back { display: inline-block; margin-top: 26px; font-weight: 600; text-decoration: none; }
+  .verify { margin: 10px 0 4px; padding: 10px 14px; background: #f8faff; border: 1px solid #e8ecf6; border-radius: 10px; }
+  .verify summary { cursor: pointer; color: #3454d1; font-size: 14px; font-weight: 600; list-style: none; }
+  .verify summary::-webkit-details-marker { display: none; }
+  .verify summary::after { content: "展开"; float: right; color: #6b7280; font-size: 12px; font-weight: 500; }
+  .verify[open] summary::after { content: "收起"; }
+  .verify .hash { margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -43,16 +49,22 @@
       <a class="download" href="https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/mac-1.1.8/GaoshuAI-Mac-1.1.8-unsigned-arm64.dmg" download>下载 Apple Silicon 版 DMG（约 270 MB）</a>
       <a class="download alt" href="https://viberteach.com/downloads/GaoshuAI-Mac-1.1.8-unsigned-arm64.dmg" download>小主机备用</a>
     </p>
-    <p class="muted">SHA-256：</p>
-    <span class="hash">746d43ec1c529fed98cd4ba37c7c9036eeb808138a52dd4284f2349e528ab9a7</span>
+    <details class="verify">
+      <summary>校验信息（高级）· Apple Silicon</summary>
+      <p class="muted">SHA-256：</p>
+      <span class="hash">746d43ec1c529fed98cd4ba37c7c9036eeb808138a52dd4284f2349e528ab9a7</span>
+    </details>
 
     <h3>Intel / x86_64</h3>
     <p>
       <a class="download" href="https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/mac-1.1.8/GaoshuAI-Mac-1.1.8-unsigned-x86_64.dmg" download>下载 Intel 版 DMG（约 305 MB）</a>
       <a class="download alt" href="https://viberteach.com/downloads/GaoshuAI-Mac-1.1.8-unsigned-x86_64.dmg" download>小主机备用</a>
     </p>
-    <p class="muted">SHA-256：</p>
-    <span class="hash">1d412e1abded13d4dc1578dab8a3e74faf19233992b27041a9577f6cccc2bf2f</span>
+    <details class="verify">
+      <summary>校验信息（高级）· Intel</summary>
+      <p class="muted">SHA-256：</p>
+      <span class="hash">1d412e1abded13d4dc1578dab8a3e74faf19233992b27041a9577f6cccc2bf2f</span>
+    </details>
 
     <h2>安装与首次打开</h2>
     <ol class="steps">
