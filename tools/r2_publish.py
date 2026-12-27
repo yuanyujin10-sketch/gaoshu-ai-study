@@ -42,7 +42,7 @@ def load_env_file(path: str | None) -> None:
     env_path = Path(path)
     if not env_path.is_file():
         raise SystemExit(f"env 文件不存在：{env_path}")
-    for raw in env_path.read_text(encoding="utf-8").splitlines():
+    for raw in env_path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
