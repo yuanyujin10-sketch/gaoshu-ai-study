@@ -15,11 +15,25 @@ router = APIRouter(prefix="/api/client", tags=["client"])
 admin_router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_user)])
 
 DEFAULT_ANNOUNCEMENT = {"id": "", "title": "", "body": "", "active": False}
+# 镜像按优先级排列：GitHub 第一，小主机第二。客户端没实现回退时继续用 download_url，
+# 该字段保持不变以兼容旧客户端。
 DEFAULT_UPDATE = {
     "version": "1.1.8",
     "download_url": "https://viberteach.com/download/windows",
     "notes": "高数 AI 学习包 Windows 本地版 v1.1.8：修复首次连接账号服务超时导致的“账号服务暂时不可用”",
     "mandatory": False,
+    "sha256": "88dc72ef66e7656cc99bf33909ee049e87482b5b33e6963e98a5be4f8c56d1a7",
+    "size": 459825457,
+    "mirrors": [
+        {
+            "name": "github",
+            "url": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.8-local/GaoshuAI-Setup-Offline-1.1.8.exe",
+        },
+        {
+            "name": "viberteach",
+            "url": "https://viberteach.com/downloads/GaoshuAI-Setup-Offline-1.1.8.exe",
+        },
+    ],
 }
 
 
@@ -30,11 +44,19 @@ class AnnouncementIn(BaseModel):
     active: bool = False
 
 
+class MirrorIn(BaseModel):
+    name: str = Field(default="", max_length=40)
+    url: str = Field(default="", max_length=800)
+
+
 class UpdateIn(BaseModel):
     version: str = Field(default="", max_length=40)
     download_url: str = Field(default="", max_length=800)
     notes: str = Field(default="", max_length=4000)
     mandatory: bool = False
+    sha256: str | None = Field(default=None, max_length=64)
+    size: int | None = Field(default=None, ge=0)
+    mirrors: list[MirrorIn] | None = None
 
 
 class MessagesIn(BaseModel):
@@ -111,12 +133,37 @@ def _safe_url(url: str) -> str:
 def save_messages(payload: MessagesIn):
     announcement = payload.announcement.model_dump()
     update = payload.update.model_dump()
+    current = _load("client_update", DEFAULT_UPDATE)
+    # 旧的更新控制台只提交 version/download_url/notes/mandatory；没提交的镜像字段沿用已保存值，
+    # 避免管理后台保存一次就把 mirrors/sha256/size 清空。
+    for key in ("sha256", "size", "mirrors"):
+        if key not in payload.update.model_fields_set:
+            update[key] = current.get(key, DEFAULT_UPDATE.get(key))
     announcement["id"] = announcement["id"].strip()[:100]
     announcement["title"] = announcement["title"].strip()[:160]
     announcement["body"] = announcement["body"].strip()[:4000]
     update["version"] = update["version"].strip()[:40]
     update["download_url"] = _safe_url(update["download_url"])[:800]
     update["notes"] = update["notes"].strip()[:4000]
+    update["sha256"] = "".join(
+        ch for ch in str(update.get("sha256") or "").strip().lower() if ch in "0123456789abcdef"
+    )[:64]
+    try:
+        update["size"] = max(0, int(update.get("size") or 0))
+    except (TypeError, ValueError):
+        update["size"] = 0
+    mirrors = []
+    for item in (update.get("mirrors") or [])[:5]:
+        if isinstance(item, MirrorIn):
+            item = item.model_dump()
+        if not isinstance(item, dict):
+            continue
+        url = _safe_url(item.get("url", ""))
+        if not url:
+            continue
+        name = str(item.get("name") or "").strip()[:40] or f"mirror{len(mirrors) + 1}"
+        mirrors.append({"name": name, "url": url[:800]})
+    update["mirrors"] = mirrors
     if not update["version"]:
         raise HTTPException(400, detail={"code": "bad_version", "message": "版本号不能为空"})
     _save("client_announcement", announcement)

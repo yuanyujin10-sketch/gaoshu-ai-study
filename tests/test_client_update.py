@@ -30,6 +30,13 @@ def test_client_update_public_default(client):
     assert data["ok"] is True
     assert data["update"]["version"] == "1.1.8"
     assert data["announcement"]["active"] is False
+    update = data["update"]
+    assert update["sha256"] == "88dc72ef66e7656cc99bf33909ee049e87482b5b33e6963e98a5be4f8c56d1a7"
+    assert update["size"] == 459825457
+    assert [m["name"] for m in update["mirrors"]] == ["github", "viberteach"]
+    assert update["mirrors"][0]["url"].startswith("https://github.com/")
+    # 旧客户端继续读 download_url，字段不能消失
+    assert update["download_url"] == "https://viberteach.com/download/windows"
 
 
 def test_admin_can_set_announcement_and_version(client):
@@ -59,4 +66,52 @@ def test_admin_can_set_announcement_and_version(client):
     assert data["announcement"]["active"] is True
     assert data["update"]["version"] == "1.0.2"
     assert data["update"]["notes"] == "修复问题"
+
+
+def test_admin_update_mirrors_survive_legacy_console_save(client):
+    token = _admin_token(client)
+    headers = {"Authorization": "Bearer " + token}
+    full = {
+        "announcement": {"id": "mirror", "title": "", "body": "", "active": False},
+        "update": {
+            "version": "1.1.8",
+            "download_url": "https://viberteach.com/download/windows",
+            "notes": "镜像测试",
+            "mandatory": False,
+            "sha256": "AA" * 32,
+            "size": 123,
+            "mirrors": [
+                {"name": "github", "url": "https://github.com/example/releases/a.exe"},
+                {"name": "viberteach", "url": "/downloads/a.exe"},
+                {"name": "bad", "url": "javascript:alert(1)"},
+            ],
+        },
+    }
+    r = client.put("/api/admin/client-messages", headers=headers, json=full)
+    assert r.status_code == 200, r.text
+    update = client.get("/api/client/update").json()["update"]
+    assert update["sha256"] == "aa" * 32
+    assert update["size"] == 123
+    assert update["mirrors"] == [
+        {"name": "github", "url": "https://github.com/example/releases/a.exe"},
+        {"name": "viberteach", "url": "/downloads/a.exe"},
+    ]
+
+    # 旧更新控制台不提交镜像字段，保存时不能把已有的 mirrors/sha256/size 清掉
+    legacy = {
+        "announcement": {"id": "mirror", "title": "", "body": "", "active": False},
+        "update": {
+            "version": "1.1.8",
+            "download_url": "https://viberteach.com/download/windows",
+            "notes": "旧控制台保存",
+            "mandatory": False,
+        },
+    }
+    r = client.put("/api/admin/client-messages", headers=headers, json=legacy)
+    assert r.status_code == 200, r.text
+    update = client.get("/api/client/update").json()["update"]
+    assert update["notes"] == "旧控制台保存"
+    assert update["sha256"] == "aa" * 32
+    assert update["size"] == 123
+    assert len(update["mirrors"]) == 2
 

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory = $true)][string]$Version,
   [string]$ZipPath = "",
   [string]$ExpectedSha256 = "",
@@ -6,6 +6,8 @@ param(
   [string]$HostBase = "https://viberteach.com",
   [string]$InstallerAsset = "",
   [string]$InstallerUrl = "",
+  [string]$ExpectedSetupSha256 = "",
+  [long]$ExpectedSetupSize = 0,
   [switch]$SkipGitHub,
   [switch]$SkipPayload
 )
@@ -37,7 +39,7 @@ function Web-Request {
 
 function Curl-Result {
   param([string]$Url, [switch]$Follow, [switch]$Head)
-  $curlArgs = @("-sS", "-o", "NUL", "-w", "%{http_code}|%{redirect_url}", "--max-time", "40")
+  $curlArgs = @("-sS", "-o", "NUL", "-w", "%{http_code}|%{redirect_url}", "--max-time", "90", "--http1.1", "--retry", "3", "--retry-delay", "2", "--retry-all-errors")
   if ($Follow) { $curlArgs += "-L" }
   if ($Head) { $curlArgs += "-I" }
   if ($Proxy) { $curlArgs += @("--proxy", $Proxy) }
@@ -58,20 +60,35 @@ try {
   $stableUpdateUrl = "$base/download/windows"
 
   $intro = Web-Request "$base/intro"
-  $introOk = $intro.Content.Contains($expectedSetupUrl)
+  $introOk = $intro.Content.Contains($expectedSetupUrl) -or $intro.Content.Contains($stableUpdateUrl) -or $intro.Content.Contains("/download/windows")
   $releasePattern = 'https://github\.com/[^"''\s<]+/releases/download/[^"''\s<]+'
   $issueLinks = [regex]::Matches($intro.Content, $releasePattern) |
     ForEach-Object { $_.Value } | Sort-Object -Unique
   $badLinks = @($issueLinks | Where-Object { $_ -ne $repoAsset })
-  Add-Result "官网 /intro 下载链接" $introOk ("期望链接存在；页面 Release 链接数=" + $issueLinks.Count + "，非当前版本=" + $badLinks.Count)
+  Add-Result "官网 /intro 下载链接" $introOk ("期望链接或 /download/windows 存在；页面 Release 链接数=" + $issueLinks.Count + "，非当前版本=" + $badLinks.Count)
 
-  $redirect = Curl-Result "$base/download/windows"
-  $redirectOk = $redirect.Location -eq $expectedSetupUrl
-  Add-Result "官网 /download/windows" $redirectOk ("code=" + $redirect.Code + " location=" + $redirect.Location)
+  # /download/windows 现在是选择页：GitHub + 小主机两个入口，不再直接 302 到安装包。
+  $download = Curl-Result "$base/download/windows"
+  $downloadOk = $false
+  $downloadDetail = "code=" + $download.Code + " location=" + $download.Location
+  if ($download.Code -eq "200") {
+    $downloadPage = Web-Request "$base/download/windows"
+    $hasGithub = $downloadPage.Content.Contains($repoAsset)
+    $hasHost = $downloadPage.Content.Contains($expectedSetupUrl)
+    $downloadOk = $hasGithub -and $hasHost
+    $downloadDetail = "code=200 github=" + $hasGithub + " host=" + $hasHost
+  }
+  Add-Result "官网 /download/windows" $downloadOk $downloadDetail
 
   $update = Web-Request "$base/api/client/update" | Select-Object -ExpandProperty Content | ConvertFrom-Json
   $updateOk = ($update.update.version -eq $norm) -and (($update.update.download_url -eq $expectedSetupUrl) -or ($update.update.download_url -eq $stableUpdateUrl))
   Add-Result "官网 /api/client/update" $updateOk ("version=" + $update.update.version + " url=" + $update.update.download_url)
+  $mirrors = @($update.update.mirrors)
+  $mirrorOk = ($mirrors.Count -ge 2) -and ($mirrors[0].name -eq "github") -and ($mirrors[$mirrors.Count - 1].name -eq "viberteach")
+  $manifestHashOk = ($update.update.sha256 -match '^[0-9a-f]{64}$') -and ($update.update.size -gt 0)
+  if ($ExpectedSetupSha256) { $manifestHashOk = $manifestHashOk -and ($update.update.sha256 -ieq $ExpectedSetupSha256.Trim()) }
+  if ($ExpectedSetupSize -gt 0) { $manifestHashOk = $manifestHashOk -and ($update.update.size -eq $ExpectedSetupSize) }
+  Add-Result "官网 /api/client/update 镜像清单" ($mirrorOk -and $manifestHashOk) ("mirrors=" + (($mirrors | ForEach-Object { $_.name }) -join ",") + " sha256=" + $update.update.sha256 + " size=" + $update.update.size)
 
   $uiLocalMetaPath = Join-Path $PSScriptRoot "..\app\static\ui-version.json"
   $uiLocalAppPath = Join-Path $PSScriptRoot "..\app\static\app.js"
@@ -105,8 +122,10 @@ try {
     Add-Result "GitHub Setup 资产" ($gh.Code -eq "200") ("HTTP " + $gh.Code)
     $ghZip = Curl-Result $repoZipAsset -Follow -Head
     Add-Result "GitHub ZIP 资产" ($ghZip.Code -eq "200") ("HTTP " + $ghZip.Code)
-    $ghPayload = Curl-Result $repoPayloadAsset -Follow -Head
-    Add-Result "GitHub 安装器载荷" ($ghPayload.Code -eq "200") ("HTTP " + $ghPayload.Code)
+    if (-not $SkipPayload) {
+      $ghPayload = Curl-Result $repoPayloadAsset -Follow -Head
+      Add-Result "GitHub 安装器载荷" ($ghPayload.Code -eq "200") ("HTTP " + $ghPayload.Code)
+    }
   }
 
   if ($ZipPath) {
