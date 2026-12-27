@@ -49,6 +49,12 @@ def main() -> int:
     if str(meta.get("version") or "").strip() != version:
         raise SystemExit(f"ui-version.json 版本是 {meta.get('version')}，与 --version {version} 不一致")
     app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    for needle in (r"['\\(', '\\)']", r"['\\[', '\\]']"):
+        if needle not in index_html:
+            raise SystemExit("MathJax 未同时配置 $/$$ 与 \\(...\\)/\\[...\\]，拒绝发布界面")
+    if r"\\\[([\s\S]+?)\\\]" not in app_js or r"\\\(([\s\S]+?)\\\)" not in app_js:
+        raise SystemExit("公式引用/划选包装未兼容原始 LaTeX 分隔符，拒绝发布界面")
     match = APP_JS_VERSION_RE.search(app_js)
     if not match or match.group(1) != version:
         raise SystemExit("app.js 的 UI_VERSION 与 --version 不一致")
