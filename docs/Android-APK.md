@@ -32,7 +32,7 @@
 ## 当前状态
 
 - 2026-12-21：项目已登记 Android 本地 APK 长期任务；尚未完成工具链安装或最小 APK。
-- 当前 Windows 版本：v1.1.4；安装器主下载源已改为主机镜像 `https://viberteach.com/downloads/`。
+- 当前 Windows 版本：v1.1.8.1；安装器主下载源已改为主机镜像 `https://viberteach.com/downloads/`。
 - Android 第一目标：先完成“能安装、能打开、本地 Python 服务能启动”的最小 APK，再逐项接入功能。
 
 ## 构建与测试记录
@@ -59,3 +59,13 @@ Windows 1.1.8 修复的是 Windows 客户端访问主机账号服务 `/account-a
 ## AI 公式渲染同步（2026-12-27）
 
 AI 返回的 `\(...\)` / `\[...\]` 在 Windows/Mac/Android 前端都曾原样显示。三端已同时支持 `$`、`$$`、`\(...\)`、`\[...\]` 四种公式分隔符，并同步强化 AI 提示词。Windows/Mac 通过界面热更新 `1.1.7.3` 下发；Android 发布 `0.13.2`（versionCode 24），保留 0.13.1 的全部扫描功能。
+
+## 注册密保/QQ 邮箱与找回页同步（2026-12-27）
+
+Windows 1.1.8.1 与 Android 0.13.3（versionCode 25）都已把注册规则改为：密保问题（问题 + 答案）与 QQ 邮箱至少填一项。后端和注册页同时校验；只填问题不填答案、或只填答案不填问题会被拒绝。
+
+- Windows 安装包 1.1.8.1 随包界面 1.1.7.6；线上 UI 热更新仍为 1.1.7.5，供 1.1.8 旧引擎使用。
+- 平台模式登录页「忘记密码？」打开找回密码页（`https://viberteach.com/static/recover.html`，密保问题 / QQ 邮箱验证码）。
+- Android APK：`dist/GaoshuAI-Android-0.13.3-release.apk`，354,663,335 字节，SHA-256 `0f35f544df1e529dac48c1fac4de5a026f1ed8e54a9aeba4f8a9fc62a58bc4aa`；GitHub Release `android-0.13.3`，下载页 `https://viberteach.com/static/intro/android-0.13.3.html`。
+- Android 本地账号联网同步到 8100 后可用网页找回密码；纯本地、未同步账号仍以密保问题找回为主；只填邮箱且从未同步的本地账号暂时无法通过邮箱找回。
+- Android 0.13.3 本轮只完成构建、签名、版本校验，未在 Android 真机上重新做完整回归。

@@ -4,6 +4,7 @@
 
 - 仓库：<https://github.com/yuanyujin10-sketch/gaoshu-ai-study>（公开）
 - 主分支：`main`
+- 当前三端版本：Windows 本地版 1.1.8.1；Android 0.13.3（versionCode 25）；macOS 未公证版 1.1.8.1。
 
 ## 快速开始（Windows）
 
