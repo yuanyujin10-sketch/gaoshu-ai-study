@@ -1,4 +1,4 @@
-﻿"""远端公告和版本信息。"""
+"""远端公告和版本信息。"""
 import uuid
 
 from app.db import connect
@@ -28,7 +28,7 @@ def test_client_update_public_default(client):
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["ok"] is True
-    assert data["update"]["version"] == "1.0.2"
+    assert data["update"]["version"] == "1.1.8"
     assert data["announcement"]["active"] is False
 
 

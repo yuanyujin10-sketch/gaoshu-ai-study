@@ -81,6 +81,13 @@ try {
   $uiOk = ($uiRemote.version -eq $uiLocalVersion) -and ($uiRemote.files.'app.js'.sha256.ToLower() -eq $uiLocalHash)
   Add-Result "官网 windows-ui.json" $uiOk ("version=" + $uiRemote.version + " local=" + $uiLocalVersion + " app_sha=" + $uiRemote.files.'app.js'.sha256)
 
+  $staticRoot = Join-Path $PSScriptRoot "..\app\static"
+  $indexText = Get-Content (Join-Path $staticRoot "index.html") -Raw -Encoding UTF8
+  $appText = Get-Content (Join-Path $staticRoot "app.js") -Raw -Encoding UTF8
+  $mathOk = $indexText.Contains("['\\(', '\\)']") -and $indexText.Contains("['\\[', '\\]']") -and
+    $appText.Contains("\\\[([\s\S]+?)\\\]") -and $appText.Contains("\\\(([\s\S]+?)\\\)")
+  Add-Result "公式渲染四分隔符" $mathOk ("MathJax 配置与引用包装")
+
   $siteHealth = Web-Request "$base/api/health"
   Add-Result "网站 /api/health" ($siteHealth.StatusCode -eq 200) ("status=" + $siteHealth.StatusCode)
 
