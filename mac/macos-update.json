@@ -1,10 +1,10 @@
 {
-  "version": "1.1.8",
+  "version": "1.1.8.1",
   "download_url": "https://viberteach.com/static/intro/mac.html",
-  "notes": "Mac 1.1.8：同步 Windows 1.1.8 的界面热更新、教材包增量更新、账号服务健康检查与登录表单修复。请按芯片下载对应 DMG。",
+  "notes": "Mac 1.1.8.1：同步界面 1.1.7.5；注册时密保问题（含答案）或 QQ 邮箱至少填一项；登录页开启找回密码页（密保问题 / QQ 邮箱验证码）。请按芯片下载对应 DMG。",
   "mandatory": false,
   "downloads": {
-    "arm64": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/mac-1.1.8/GaoshuAI-Mac-1.1.8-unsigned-arm64.dmg",
-    "x86_64": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/mac-1.1.8/GaoshuAI-Mac-1.1.8-unsigned-x86_64.dmg"
+    "arm64": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/mac-1.1.8.1/GaoshuAI-Mac-1.1.8.1-unsigned-arm64.dmg",
+    "x86_64": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/mac-1.1.8.1/GaoshuAI-Mac-1.1.8.1-unsigned-x86_64.dmg"
   }
 }
