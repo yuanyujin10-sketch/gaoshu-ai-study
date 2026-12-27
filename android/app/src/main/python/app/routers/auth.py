@@ -23,6 +23,7 @@ from ..utils import add_days_iso, now_iso
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff]{2,32}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class RegisterIn(BaseModel):
@@ -101,8 +102,22 @@ def register(payload: RegisterIn):
         raise HTTPException(400, detail={"code": "bad_password", "message": "密码至少 6 位"})
     if not payload.device_id.strip():
         raise HTTPException(400, detail={"code": "bad_device", "message": "缺少设备标识"})
-    if payload.recovery_question and payload.recovery_answer and len(payload.recovery_answer.strip()) < 2:
+    recovery_question = (payload.recovery_question or "").strip()
+    recovery_answer = (payload.recovery_answer or "").strip()
+    email = (payload.email or "").strip().lower()
+    if bool(recovery_question) != bool(recovery_answer):
+        raise HTTPException(400, detail={"code": "recovery_incomplete", "message": "密保问题和密保答案需要同时填写"})
+    if recovery_question and len(recovery_question) < 2:
+        raise HTTPException(400, detail={"code": "bad_question", "message": "密保问题至少 2 个字符"})
+    if recovery_answer and len(recovery_answer) < 2:
         raise HTTPException(400, detail={"code": "bad_answer", "message": "密保答案至少 2 个字符"})
+    if email and not EMAIL_RE.match(email):
+        raise HTTPException(400, detail={"code": "bad_email", "message": "QQ 邮箱格式不正确"})
+    if not recovery_question and not email:
+        raise HTTPException(
+            400,
+            detail={"code": "recovery_required", "message": "密保问题和 QQ 邮箱至少填写一项，用于找回密码"},
+        )
 
     with connect() as conn:
         exists = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
@@ -138,9 +153,9 @@ def register(payload: RegisterIn):
             (
                 username,
                 hash_password(payload.password),
-                (payload.email or "").strip() or None,
-                (payload.recovery_question or "").strip() or None,
-                hash_password(payload.recovery_answer.strip()) if payload.recovery_question and payload.recovery_answer else None,
+                email or None,
+                recovery_question or None,
+                hash_password(recovery_answer) if recovery_question else None,
                 is_admin,
                 code,
                 referred_by,
