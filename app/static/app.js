@@ -202,7 +202,7 @@ function wrapMathIn(root) {
   if (!root || !document.createTreeWalker) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
-      if (!node.nodeValue || node.nodeValue.indexOf('$') === -1) return NodeFilter.FILTER_REJECT;
+      if (!node.nodeValue || (node.nodeValue.indexOf('$') === -1 && node.nodeValue.indexOf('\\') === -1)) return NodeFilter.FILTER_REJECT;
       const p = node.parentElement;
       if (!p) return NodeFilter.FILTER_REJECT;
       if (p.closest('pre, code, script, style, textarea, mjx-container, .math-src')) return NodeFilter.FILTER_REJECT;
@@ -214,13 +214,17 @@ function wrapMathIn(root) {
   while ((n = walker.nextNode())) nodes.push(n);
   nodes.forEach((node) => {
     const text = node.nodeValue;
-    const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+    const re = /\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
     let last = 0;
     let m;
     let frag = null;
     while ((m = re.exec(text))) {
-      const display = m[1] !== undefined;
-      const tex = (display ? m[1] : m[2]).trim();
+      let display, tex;
+      if (m[1] !== undefined) { display = true; tex = m[1]; }
+      else if (m[2] !== undefined) { display = false; tex = m[2]; }
+      else if (m[3] !== undefined) { display = true; tex = m[3]; }
+      else { display = false; tex = m[4]; }
+      tex = tex.trim();
       if (!tex) continue;
       if (!frag) frag = document.createDocumentFragment();
       if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
@@ -671,7 +675,7 @@ state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 let APP_VERSION = '1.1.8';
-const UI_VERSION = '1.1.7.2';
+const UI_VERSION = '1.1.7.3';
 let engineVersionLoaded = false;
 
 async function loadEngineVersion() {
