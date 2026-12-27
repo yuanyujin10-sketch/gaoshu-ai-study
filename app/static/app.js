@@ -675,7 +675,7 @@ state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 let APP_VERSION = '1.1.8';
-const UI_VERSION = '1.1.7.5';
+const UI_VERSION = '1.1.7.6';
 let engineVersionLoaded = false;
 
 async function loadEngineVersion() {
@@ -1334,6 +1334,8 @@ function showPlatformAuth(message, unavailable) {
   if (phoneForgot) phoneForgot.classList.add('hidden');
   const forgotLink = $('#link-forgot');
   if (forgotLink) forgotLink.classList.remove('hidden');
+  const recoverLink = $('#link-recover');
+  if (recoverLink) recoverLink.classList.toggle('hidden', !state.platformMode);
   if (tabs) tabs.classList.remove('hidden');
   if (tabs) $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
   if (login) login.classList.remove('hidden');
@@ -1513,6 +1515,13 @@ function bindAuth() {
     }
   };
 
+  const recoverLink = $('#link-recover');
+  if (recoverLink) {
+    recoverLink.onclick = (ev) => {
+      ev.preventDefault();
+      window.open('https://viberteach.com/static/recover.html', '_blank', 'noopener');
+    };
+  }
   $('#link-forgot').onclick = (ev) => {
     ev.preventDefault();
     $('#login-form').classList.add('hidden');
