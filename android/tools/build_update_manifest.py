@@ -29,11 +29,27 @@ def main() -> None:
     parser.add_argument("--apk-url", default="")
     parser.add_argument("--pack-url", default="")
     parser.add_argument("--changelog", default="")
+    parser.add_argument(
+        "--mirror",
+        action="append",
+        default=[],
+        metavar="NAME=URL",
+        help="Download mirror in priority order, e.g. github=https://... . May be repeated.",
+    )
     parser.add_argument("--out", default=str(ROOT / "dist" / "updates" / "latest.json"))
     args = parser.parse_args()
     apk = Path(args.apk).resolve()
     if not apk.exists():
         raise SystemExit(f"APK not found: {apk}")
+    mirrors = []
+    for raw in args.mirror:
+        name, sep, url = raw.partition("=")
+        name, url = name.strip(), url.strip()
+        if not sep or not name or not url:
+            raise SystemExit(f"Bad --mirror value (expected NAME=URL): {raw}")
+        if not (url.startswith("https://") or url.startswith("http://") or url.startswith("/")):
+            raise SystemExit(f"Bad --mirror URL: {url}")
+        mirrors.append({"name": name[:40], "url": url[:800]})
     data = {
         "schema": 1,
         "generated_at": datetime.now().astimezone().replace(microsecond=0).isoformat(),
@@ -43,6 +59,7 @@ def main() -> None:
             "url": args.apk_url,
             "sha256": sha256(apk),
             "size": apk.stat().st_size,
+            "mirrors": mirrors,
             "changelog": args.changelog,
             "minSupportedVersionCode": 10,
         },
