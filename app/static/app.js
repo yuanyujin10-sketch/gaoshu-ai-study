@@ -675,7 +675,7 @@ state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 let APP_VERSION = '1.1.8';
-const UI_VERSION = '1.1.7.3';
+const UI_VERSION = '1.1.7.5';
 let engineVersionLoaded = false;
 
 async function loadEngineVersion() {
@@ -1405,9 +1405,22 @@ function platformShowRegisterForm() {
   $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'register'));
 }
 
+function recoveryValidationError() {
+  const email = ($('#reg-email').value || '').trim();
+  const question = ($('#reg-question').value || '').trim();
+  const answer = ($('#reg-answer').value || '').trim();
+  if (!!question !== !!answer) return '密保问题和密保答案需要同时填写';
+  if (question && answer.length < 2) return '密保答案至少 2 个字符';
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return 'QQ 邮箱格式不正确';
+  if (!(question && answer) && !email) return '密保问题和 QQ 邮箱至少填写一项，用于找回密码';
+  return '';
+}
+
 async function platformRegisterSubmit(ev) {
   try {
     if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+    const invalid = recoveryValidationError();
+    if (invalid) { toast(invalid, 'error'); return; }
     const payload = {
       username: $('#reg-username').value.trim(),
       password: $('#reg-password').value,
@@ -1477,6 +1490,8 @@ function bindAuth() {
   $('#register-form').onsubmit = async (ev) => {
     ev.preventDefault();
     if (state.platformMode) return platformRegisterSubmit(ev);
+    const invalid = recoveryValidationError();
+    if (invalid) { toast(invalid, 'error'); return; }
     const payload = {
       username: $('#reg-username').value.trim(),
       password: $('#reg-password').value,

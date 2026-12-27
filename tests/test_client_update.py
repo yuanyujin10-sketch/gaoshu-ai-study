@@ -13,6 +13,8 @@ def _admin_token(client):
             "password": "pass1234",
             "device_id": str(uuid.uuid4()),
             "device_name": "测试设备",
+            "recovery_question": "我的小学",
+            "recovery_answer": "第一小学",
         },
     )
     assert r.status_code == 200, r.text
