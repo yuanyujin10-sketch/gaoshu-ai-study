@@ -7,6 +7,15 @@ plugins {
 val targetAbi = (findProperty("targetAbi") as String?) ?: "arm64-v8a"
 val androidSyncToken = System.getenv("GAOSHU_ANDROID_SYNC_TOKEN") ?: ""
 
+val checkAiMathRendering by tasks.registering(Exec::class) {
+    workingDir = rootProject.projectDir
+    commandLine(
+        System.getenv("GAOSHU_PYTHON") ?: "python",
+        "tools/check_ai_math_rendering.py"
+    )
+}
+tasks.named("preBuild") { dependsOn(checkAiMathRendering) }
+
 android {
     namespace = "com.viberteach.gaoshu"
     compileSdk = 34

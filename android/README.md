@@ -85,6 +85,14 @@ $env:GAOSHU_PYTHON='C:\Users\Administrator\AppData\Local\Programs\Python\Python3
 & 'C:\dsww\toolchains\gradle-8.7\bin\gradle.bat' :app:assembleDebug --no-daemon
 ```
 
+发布前先运行公式渲染门禁（`preBuild` 也会自动执行）：
+
+```powershell
+& 'D:\Python312\python.exe' tools\check_ai_math_rendering.py
+```
+
+门禁会检查 MathJax 是否同时支持 `$`、`$$`、`\(...\)`、`\[...\]`，以及公式引用包装和 AI 提示词；缺任一项时 Android 构建直接失败。
+
 说明：
 
 - Android 构建曾因用户目录下 `.android`/临时目录访问受限而失败；当前使用工作区内的
