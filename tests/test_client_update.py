@@ -30,11 +30,11 @@ def test_client_update_public_default(client):
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["ok"] is True
-    assert data["update"]["version"] == "1.1.8"
+    assert data["update"]["version"] == "1.1.8.1"
     assert data["announcement"]["active"] is False
     update = data["update"]
-    assert update["sha256"] == "88dc72ef66e7656cc99bf33909ee049e87482b5b33e6963e98a5be4f8c56d1a7"
-    assert update["size"] == 459825457
+    assert update["sha256"] == "931babef036187133d3db45de0c638c08d392b00700a185d620445ae83f298f3"
+    assert update["size"] == 456710585
     assert [m["name"] for m in update["mirrors"]] == ["github", "viberteach"]
     assert update["mirrors"][0]["url"].startswith("https://github.com/")
     # 旧客户端继续读 download_url，字段不能消失
@@ -76,7 +76,7 @@ def test_admin_update_mirrors_survive_legacy_console_save(client):
     full = {
         "announcement": {"id": "mirror", "title": "", "body": "", "active": False},
         "update": {
-            "version": "1.1.8",
+            "version": "1.1.8.1",
             "download_url": "https://viberteach.com/download/windows",
             "notes": "镜像测试",
             "mandatory": False,
@@ -103,7 +103,7 @@ def test_admin_update_mirrors_survive_legacy_console_save(client):
     legacy = {
         "announcement": {"id": "mirror", "title": "", "body": "", "active": False},
         "update": {
-            "version": "1.1.8",
+            "version": "1.1.8.1",
             "download_url": "https://viberteach.com/download/windows",
             "notes": "旧控制台保存",
             "mandatory": False,

@@ -18,20 +18,20 @@ DEFAULT_ANNOUNCEMENT = {"id": "", "title": "", "body": "", "active": False}
 # 镜像按优先级排列：GitHub 第一，小主机第二。客户端没实现回退时继续用 download_url，
 # 该字段保持不变以兼容旧客户端。
 DEFAULT_UPDATE = {
-    "version": "1.1.8",
+    "version": "1.1.8.1",
     "download_url": "https://viberteach.com/download/windows",
-    "notes": "高数 AI 学习包 Windows 本地版 v1.1.8：修复首次连接账号服务超时导致的“账号服务暂时不可用”",
+    "notes": "高数 AI 学习包 Windows 本地版 v1.1.8.1：注册时密保问题（含答案）或 QQ 邮箱至少填一项；登录页可打开找回密码页（密保问题 / QQ 邮箱验证码）",
     "mandatory": False,
-    "sha256": "88dc72ef66e7656cc99bf33909ee049e87482b5b33e6963e98a5be4f8c56d1a7",
-    "size": 459825457,
+    "sha256": "931babef036187133d3db45de0c638c08d392b00700a185d620445ae83f298f3",
+    "size": 456710585,
     "mirrors": [
         {
             "name": "github",
-            "url": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.8-local/GaoshuAI-Setup-Offline-1.1.8.exe",
+            "url": "https://github.com/yuanyujin10-sketch/gaoshu-ai-study/releases/download/v1.1.8.1-local/GaoshuAI-Setup-Offline-1.1.8.1.exe",
         },
         {
             "name": "viberteach",
-            "url": "https://viberteach.com/downloads/GaoshuAI-Setup-Offline-1.1.8.exe",
+            "url": "https://viberteach.com/downloads/GaoshuAI-Setup-Offline-1.1.8.1.exe",
         },
     ],
 }

@@ -674,7 +674,7 @@ function defaultQuizState() {
 state.quiz = defaultQuizState();
 
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-let APP_VERSION = '1.1.8';
+let APP_VERSION = '1.1.8.1';
 const UI_VERSION = '1.1.7.6';
 let engineVersionLoaded = false;
 
@@ -1335,7 +1335,7 @@ function showPlatformAuth(message, unavailable) {
   const forgotLink = $('#link-forgot');
   if (forgotLink) forgotLink.classList.remove('hidden');
   const recoverLink = $('#link-recover');
-  if (recoverLink) recoverLink.classList.toggle('hidden', !state.platformMode);
+  if (recoverLink) recoverLink.classList.toggle('hidden', !(state.platformMode && state.platformName === 'windows-local'));
   if (tabs) tabs.classList.remove('hidden');
   if (tabs) $$('.auth-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'login'));
   if (login) login.classList.remove('hidden');
@@ -1519,22 +1519,25 @@ function bindAuth() {
   if (recoverLink) {
     recoverLink.onclick = (ev) => {
       ev.preventDefault();
-      window.open('https://viberteach.com/static/recover.html', '_blank', 'noopener');
+      $('#login-form').classList.add('hidden');
+      $('#register-form').classList.add('hidden');
+      $('#forgot-form').classList.add('hidden');
+      $('#forgot-step2').classList.add('hidden');
+      $('#phone-forgot-form').classList.remove('hidden');
+      $('#phone-forgot-step2').classList.add('hidden');
     };
   }
   $('#link-forgot').onclick = (ev) => {
     ev.preventDefault();
+    if (state.platformMode) {
+      window.open('https://viberteach.com/static/recover.html', '_blank', 'noopener');
+      return;
+    }
     $('#login-form').classList.add('hidden');
     $('#register-form').classList.add('hidden');
-    if (state.platformMode && state.platformName === 'windows-local') {
-      $('#forgot-form').classList.add('hidden');
-      $('#phone-forgot-form').classList.remove('hidden');
-      $('#phone-forgot-step2').classList.add('hidden');
-    } else {
-      $('#phone-forgot-form').classList.add('hidden');
-      $('#forgot-form').classList.remove('hidden');
-      $('#forgot-step2').classList.add('hidden');
-    }
+    $('#phone-forgot-form').classList.add('hidden');
+    $('#forgot-form').classList.remove('hidden');
+    $('#forgot-step2').classList.add('hidden');
   };
   $('#link-back-login').onclick = (ev) => {
     ev.preventDefault();
