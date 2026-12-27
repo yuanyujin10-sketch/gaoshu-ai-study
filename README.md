@@ -26,6 +26,7 @@
 - v1.1.5 已同步 Android 0.10.6：AI 面板拖动/双角缩放/最大化/双击回右侧停靠、去掉快捷提示词、视口收缩后恢复原尺寸；侧栏增加打赏和推荐；Windows 注册不再要求 3 位分享；每次启动检查更新，有新版每次提示，无新版短暂提示已是最新。历史本机账号已用 `tools\sync_local_accounts.py` 迁移，当前本机 7/7 已映射。
 - 当前源码版本为 v1.1.8.1。主下载为完整离线安装器 `dist\GaoshuAI-Setup-Offline-1.1.8.1.exe`（456,710,585 字节，安装过程不联网，支持目录选择、覆盖更新和卸载，SHA-256 `931BABEF036187133D3DB45DE0C638C08D392B00700A185D620445AE83F298F3`），安装教程：`https://viberteach.com/static/intro/install-help.html`；完整包 `dist\GaoshuAI-Windows-Local-1.1.8.1.zip`（493,086,454 字节，SHA-256 `B1854D88EB3D47071BBA333CCF54A511605465C958B2C0A178D5D1F0C92CAE63`）作手动备用；官网 `/intro` 的 Windows 按钮与更新弹窗的 `download_url` 都使用稳定 `/download/windows`，该页提供“GitHub 下载（推荐）/ 小主机备用下载”两个 1.1.8.1 安装器入口；GitHub Release `v1.1.8.1-local` 已发布，`/api/client/update` 返回 `mirrors`、`sha256`、`size`，旧客户端仍走小主机回退；Tunnel、DNS 未改；详见 [docs/本地版.md](docs/本地版.md) 和 [GitHub 优先下载与镜像清单](docs/GitHub-优先下载与镜像清单.md)。
 - 每版发布前按 [发布前自测清单](docs/发布前自测清单.md) 走收口，并先运行 `tools/release_smoke.ps1` 做官网/Release 自动检查。
+- 新科目/衍生品复用模板与踩坑清单：[模板复用与衍生品开发经验](docs/模板复用与衍生品开发经验.md)。
 - 包内自带 Python 运行时、后端和题库资源；桌面外壳自动启动 `127.0.0.1:8000`。账号、登录、注册、设备冲突、分享门槛和问卷只由主机账号服务裁决，本地不再自动创建 `local` 用户，也没有本地管理员。
 - 首次启动把初始题库资源复制到 `%LOCALAPPDATA%\GaoshuAI\data`，之后数据库、上传资料、API Key、学习日志都在该目录；旧 `local` 用户的数据只在本机绑定到第一个通过服务端认证的学生账号，不上传。
 - 服务端会话 token 和注册 Cookie 用 Windows DPAPI 保存；本地会话票据只在内存，页面不落盘服务器 token。用户密码不写入本机。
