@@ -2,7 +2,7 @@
 import uuid
 
 from app.db import connect
-from app.site import md_to_html
+from app.site import md_to_html, render_intro_page
 
 
 def _register(client, username):
@@ -30,6 +30,25 @@ def test_intro_markdown_table_is_safe():
     assert "<td><strong>重点</strong></td>" in html
     assert "<script>x</script>" not in html
     assert "&lt;script&gt;x&lt;/script&gt;" in html
+
+
+def test_intro_hero_platform_buttons_are_uniform():
+    html = render_intro_page({
+        "title": "测试",
+        "subtitle": "副标题",
+        "cta_text": "下载 Windows 本地版",
+        "cta_url": "/download/windows",
+        "download_text": "下载 Android 版",
+        "download_url": "/static/intro/android.html",
+        "contact": "",
+        "body": "## 正文",
+        "cover": "",
+        "share_desc": "",
+    })
+    assert '<div class="actions platforms">' in html
+    assert html.count('class="btn primary"') == 3
+    assert 'href="/static/intro/mac.html">下载 macOS 版</a>' in html
+    assert '<div class="actions actions-sub"><a class="btn ghost" href="/demo">查看模块演示</a></div>' in html
 
 
 def test_intro_preview_anchor_button():

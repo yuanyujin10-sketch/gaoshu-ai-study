@@ -302,9 +302,10 @@ def render_intro_page(data: dict | None = None) -> str:
     download_text = html.escape(d.get("download_text", "") or "下载 Windows 桌面版")
     contact = html.escape(d.get("contact", "") or "")
     download_html = (
-        '<a class="btn ghost" href="' + html.escape(download_url) + '">' + download_text + '</a>'
+        '<a class="btn primary" href="' + html.escape(download_url) + '">' + download_text + '</a>'
         if download_url and download_url != cta_url else ""
     )
+    mac_html = '<a class="btn primary" href="/static/intro/mac.html">下载 macOS 版</a>'
     contact_html = (
         '<div class="contact">联系方式：' + contact + '</div>'
         if contact else ""
@@ -332,7 +333,7 @@ def render_intro_page(data: dict | None = None) -> str:
         '<meta property="og:description" content="' + description + '">'
         + ('<meta property="og:image" content="' + html.escape(cover) + '">' if cover else "") +
         '<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%233b5bfd%22/><text x=%2250%22 y=%2272%22 font-size=%2266%22 text-anchor=%22middle%22 fill=%22white%22>∫</text></svg>">'
-        '<link rel="stylesheet" href="/static/intro.css?v=5">'
+        '<link rel="stylesheet" href="/static/intro.css?v=6">'
         '</head><body>'
         '<header class="top"><a class="brand" href="/"><span class="mark">∫</span><span>' + title + '</span></a>'
         '<a class="login" href="/demo">模块演示</a></header>'
@@ -341,10 +342,13 @@ def render_intro_page(data: dict | None = None) -> str:
         '<div class="eyebrow">高数 · 应考 · AI 学习</div>'
         '<h1>' + title + '</h1>'
         '<p class="sub">' + subtitle + '</p>'
-        '<div class="actions"><a class="btn primary" href="' + html.escape(cta_url) + '">' + cta_text + '</a>'
-        '<a class="btn ghost" href="/demo">查看模块演示</a>' + download_html + '</div>'
+        '<div class="actions platforms">'
+        '<a class="btn primary" href="' + html.escape(cta_url) + '">' + cta_text + '</a>'
+        + download_html + mac_html + '</div>'
+        '<div class="actions actions-sub"><a class="btn ghost" href="/demo">查看模块演示</a></div>'
         '<div class="hero-note">'
         '<p>下载后解压，双击 GaoshuAI.exe 即可使用；无需安装 Python，题库和资料都在本地。</p>'
+        '<p>macOS 版为未公证 DMG，首次打开需右键 App → 打开。</p>'
         + ('<p>' + html.escape(contact).replace("\n", " · ") + '</p>' if contact else '')
         + '<p>后续更新在 QQ 群通知。</p>'
         '</div>'
