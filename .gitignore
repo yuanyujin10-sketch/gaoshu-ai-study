@@ -37,6 +37,8 @@ temp/
 .env
 .env.*
 !.env.example
+r2.env
+*.r2.env
 # 运行数据（数据库、生成的索引、密钥、本机助手配置）不提交
 data/
 *.key
